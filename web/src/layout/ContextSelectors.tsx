@@ -8,26 +8,8 @@ import TodayIcon from "@mui/icons-material/Today";
 import { listAcademicYears, type AcademicYearResponse } from "../api/academicYears";
 import { listCampuses, type CampusResponse } from "../api/campuses";
 import { TopbarPill } from "./TopbarParts";
+import { readStoredAcademicYear, resolveAcademicYearSelection, setSelectedAcademicYearId, writeStoredAcademicYear } from "./selectedAcademicYear";
 import { readStoredCampus, resolveCampusSelection, setSelectedCampusId, writeStoredCampus } from "./selectedCampus";
-
-const ACADEMIC_YEAR_KEY = "operion.selectedAcademicYearId";
-
-function readStored(key: string): number | null {
-	try {
-		const raw = localStorage.getItem(key);
-		return raw ? Number(raw) : null;
-	} catch {
-		return null;
-	}
-}
-
-function writeStored(key: string, id: number) {
-	try {
-		localStorage.setItem(key, String(id));
-	} catch {
-		// per-viewer convenience only - fine to no-op when storage is unavailable
-	}
-}
 
 const TODAY_FORMATTER = new Intl.DateTimeFormat("en-IN", { weekday: "short", day: "numeric", month: "short", year: "numeric" });
 
@@ -86,7 +68,8 @@ function PillSelect({ icon, label, options, selectedId, onSelect, allLabel, onSe
 
 /** Campus and Academic Year context pickers in the top bar. The campus choice is shared via
  * selectedCampus.ts (class lists filter by it; "All campuses" - the first entry, only offered when
- * there is more than one campus - turns the filter off); the year choice is still display-only.
+ * there is more than one campus - turns the filter off); the year choice is shared the same way via
+ * selectedAcademicYear.ts (the Academics class lists filter by it).
  * Selection persists per-browser only. */
 export function ContextSelectors({ search }: { search?: ReactNode }) {
 	const [campuses, setCampuses] = useState<CampusResponse[]>([]);
@@ -108,9 +91,10 @@ export function ContextSelectors({ search }: { search?: ReactNode }) {
 		listAcademicYears()
 			.then((result) => {
 				setAcademicYears(result);
-				const stored = readStored(ACADEMIC_YEAR_KEY);
-				const current = result.find((y) => y.current)?.id ?? result[0]?.id ?? null;
-				setAcademicYearId(result.some((y) => y.id === stored) ? stored : current);
+				const resolved = resolveAcademicYearSelection(readStoredAcademicYear(), result);
+				setAcademicYearId(resolved);
+				setSelectedAcademicYearId(resolved);
+				if (resolved !== null) writeStoredAcademicYear(resolved);
 			})
 			.catch(() => {});
 	}, []);
@@ -146,7 +130,8 @@ export function ContextSelectors({ search }: { search?: ReactNode }) {
 				selectedId={academicYearId}
 				onSelect={(id) => {
 					setAcademicYearId(id);
-					writeStored(ACADEMIC_YEAR_KEY, id);
+					setSelectedAcademicYearId(id);
+					writeStoredAcademicYear(id);
 				}}
 			/>
 			<Box sx={{ display: { xs: "none", lg: "block" } }}>

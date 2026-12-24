@@ -70,6 +70,7 @@ function GradeLevelFormFields({ value, onChange }: { value: GradeLevelFormState;
 export function GradeLevelsPanel() {
 	const [gradeLevels, setGradeLevels] = useState<GradeLevelResponse[]>([]);
 	const [error, setError] = useState<string | null>(null);
+	const [loaded, setLoaded] = useState(false);
 	const [dialogOpen, setDialogOpen] = useState(false);
 	const [form, setForm] = useState<GradeLevelFormState>(EMPTY_FORM);
 	const [editTarget, setEditTarget] = useState<GradeLevelResponse | null>(null);
@@ -78,7 +79,10 @@ export function GradeLevelsPanel() {
 
 	function refresh() {
 		listGradeLevels()
-			.then((levels) => setGradeLevels(levels.sort((a, b) => a.sequenceOrder - b.sequenceOrder)))
+			.then((levels) => {
+				setGradeLevels(levels.sort((a, b) => a.sequenceOrder - b.sequenceOrder));
+				setLoaded(true);
+			})
 			.catch((err) => setError(err instanceof ApiError ? err.message : "Failed to load grade levels"));
 	}
 
@@ -146,6 +150,7 @@ export function GradeLevelsPanel() {
 
 				{error && <Alert severity="error">{error}</Alert>}
 
+				{loaded && (
 				<TableContainer>
 					<Table size="small">
 						<TableHead>
@@ -181,6 +186,7 @@ export function GradeLevelsPanel() {
 						</TableBody>
 					</Table>
 				</TableContainer>
+				)}
 			</Stack>
 
 			<Dialog open={dialogOpen} onClose={() => setDialogOpen(false)} component="form" onSubmit={handleSubmit} fullWidth maxWidth="xs">

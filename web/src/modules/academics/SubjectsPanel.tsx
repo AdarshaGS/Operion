@@ -25,6 +25,7 @@ import { changeSubjectStatus, createSubject, listSubjects, type SubjectResponse 
 export function SubjectsPanel() {
 	const [subjects, setSubjects] = useState<SubjectResponse[]>([]);
 	const [error, setError] = useState<string | null>(null);
+	const [loaded, setLoaded] = useState(false);
 	const [dialogOpen, setDialogOpen] = useState(false);
 	const [name, setName] = useState("");
 	const [code, setCode] = useState("");
@@ -32,7 +33,10 @@ export function SubjectsPanel() {
 
 	function refresh() {
 		listSubjects()
-			.then(setSubjects)
+			.then((list) => {
+				setSubjects(list);
+				setLoaded(true);
+			})
 			.catch((err) => setError(err instanceof ApiError ? err.message : "Failed to load subjects"));
 	}
 
@@ -77,6 +81,7 @@ export function SubjectsPanel() {
 
 				{error && <Alert severity="error">{error}</Alert>}
 
+				{loaded && (
 				<TableContainer>
 					<Table size="small">
 						<TableHead>
@@ -107,6 +112,7 @@ export function SubjectsPanel() {
 						</TableBody>
 					</Table>
 				</TableContainer>
+				)}
 			</Stack>
 
 			<Dialog open={dialogOpen} onClose={() => setDialogOpen(false)} component="form" onSubmit={handleSubmit} fullWidth maxWidth="xs">

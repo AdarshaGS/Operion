@@ -4,6 +4,7 @@ export class SchoolClassSectionsPage {
 	constructor(private readonly page: Page) {}
 
 	async addSection(input: { name: string; capacity?: number; room?: string }) {
+		await this.page.getByRole("tab", { name: "Sections" }).click();
 		await this.page.getByRole("button", { name: "Add section" }).click();
 		await this.page.getByLabel("Name").fill(input.name);
 		if (input.capacity) await this.page.getByLabel("Capacity").fill(String(input.capacity));
@@ -11,8 +12,9 @@ export class SchoolClassSectionsPage {
 		await this.page.getByRole("button", { name: "Add", exact: true }).click();
 	}
 
-	/** Maps an existing subject onto this class (ClassSubjectsPanel, rendered on the same page). */
+	/** Maps an existing subject onto this class (ClassSubjectsPanel, under the Subjects & Teachers sub-tab). */
 	async assignSubject(input: { subjectName: string; weeklyPeriods?: number }) {
+		await this.page.getByRole("tab", { name: "Subjects & Teachers" }).click();
 		await this.page.getByRole("button", { name: "Assign subject" }).click();
 		await this.page.getByRole("combobox", { name: "Subject" }).click();
 		await this.page.getByRole("option", { name: input.subjectName }).click();

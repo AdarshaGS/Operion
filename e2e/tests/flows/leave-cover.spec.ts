@@ -207,8 +207,8 @@ function uncoveredTable(page: Page) {
 const dataRows = (table: Locator) => table.getByRole("row").filter({ hasNot: table.page().getByRole("columnheader") });
 
 async function openUncovered(page: Page, from: string, to: string) {
-	await page.goto("/academics?tab=uncovered");
-	await expect(page.getByRole("tab", { name: "Uncovered", selected: true })).toBeVisible();
+	await page.goto("/academics?tab=uncovered"); // legacy link: redirected to Timetable > Cover > Needs cover
+	await expect(page.getByRole("tab", { name: /^Needs cover/, selected: true })).toBeVisible();
 	await page.getByRole("textbox", { name: "From", exact: true }).fill(from);
 	await page.getByRole("textbox", { name: "To", exact: true }).fill(to);
 }
@@ -272,7 +272,7 @@ test("b. leave inbox: pending leave shows its timetable cover, Assign cover deep
 
 	await test.step("Assign cover opens Substitutions prefilled, with the slots already shown", async () => {
 		await page.getByRole("link", { name: "Assign cover" }).click();
-		await expect(page).toHaveURL(/\/academics\?tab=substitutions&teacher=\d+&from=2026-11-16&to=2026-11-17/);
+		await expect(page).toHaveURL(/\/academics\?tab=cover&cover=substitutions&teacher=\d+&from=2026-11-16&to=2026-11-17/);
 		await expect(page.getByRole("tab", { name: "Substitutions", selected: true })).toBeVisible();
 		await expect(page.getByRole("combobox", { name: "Absent teacher" })).toContainText(name(PEOPLE.anita));
 		await expect(page.getByRole("textbox", { name: "From", exact: true })).toHaveValue(MON);
@@ -424,7 +424,7 @@ test("a. owner: approve leave, find uncovered periods, auto-suggest (preview, ca
 	});
 
 	await test.step("the confirmed cover appears under Substitutions", async () => {
-		await page.getByRole("tab", { name: "Substitutions" }).click();
+		await page.getByRole("tab", { name: "Substitutions" }).click(); // inner tab under Timetable > Cover
 		await expect(page.getByText(/^Cover arranged for \d{4}-\d{2}-\d{2}$/)).toBeVisible(); // the new panel is mounted (and defaulted to today)
 		await page.getByRole("textbox", { name: "From", exact: true }).fill(MON);
 		const arranged = page.getByRole("table", { name: "Cover arranged" });
@@ -485,8 +485,8 @@ test.describe("c. permissions", () => {
 			const context = await newContext(browser, join(AUTH_DIR, `${fixture}.json`));
 			const page = await context.newPage();
 			await page.goto("/academics?tab=uncovered");
-			await expect(page.getByRole("tab", { name: "Grade levels" }).or(page.getByRole("tab").first())).toBeVisible();
-			await expect(page.getByRole("tab", { name: "Uncovered" }), `${fixture} should not get the Uncovered tab`).toHaveCount(0);
+			await expect(page.getByRole("tab", { name: "Substitutions" }).or(page.getByRole("tab").first())).toBeVisible();
+			await expect(page.getByRole("tab", { name: /^Needs cover/ }), `${fixture} should not get the Needs cover tab`).toHaveCount(0);
 			await expect(page.getByRole("table", { name: "Uncovered periods" })).toHaveCount(0);
 			await shot(page, `c4-${fixture}-no-uncovered-tab`);
 			await context.close();

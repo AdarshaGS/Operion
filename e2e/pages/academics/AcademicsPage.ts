@@ -7,7 +7,16 @@ export class AcademicsPage {
 		await this.page.goto("/academics");
 	}
 
+	/** On /academics, grade levels, subjects, school day and rooms live under the "More" tab, one sub-tab each.
+	 * The /academics/setup wizard shows them as steps instead, so there is nothing to open. */
+	async openMore(subTab: "Grade levels" | "Subject catalogue" | "School day & periods" | "Rooms") {
+		if (new URL(this.page.url()).pathname !== "/academics") return;
+		await this.page.getByRole("tab", { name: "More" }).click();
+		await this.page.getByRole("tab", { name: subTab }).click();
+	}
+
 	async addGradeLevel(input: { name: string; sequenceOrder: number; stage?: string }) {
+		await this.openMore("Grade levels");
 		await this.page.getByRole("button", { name: "Add grade level" }).click();
 		await this.page.getByLabel("Name").fill(input.name);
 		await this.page.getByLabel("Sequence order").fill(String(input.sequenceOrder));
@@ -16,7 +25,7 @@ export class AcademicsPage {
 	}
 
 	gradeLevelRow(name: string) {
-		return this.page.getByRole("table").nth(0).getByRole("row").filter({ hasText: name });
+		return this.page.getByRole("table").filter({ has: this.page.getByRole("columnheader", { name: "Sequence" }) }).getByRole("row").filter({ hasText: name });
 	}
 
 	async addClass(input: { academicYearName: string; campusName: string; gradeLevelName: string; displayName?: string }) {
@@ -31,10 +40,9 @@ export class AcademicsPage {
 		await this.page.getByRole("button", { name: "Add", exact: true }).click();
 	}
 
-	// AcademicsPage.tsx renders GradeLevelsPanel, then SubjectsPanel, then
-	// SchoolClassesPanel (see AcademicsPage.tsx) - the 3rd <table> on the page is Classes.
+	// The Classes tab (the default) shows only the classes table; found by its header, not its position.
 	classRow(name: string) {
-		return this.page.getByRole("table").nth(2).getByRole("row").filter({ hasText: name });
+		return this.page.getByRole("table").filter({ has: this.page.getByRole("columnheader", { name: "Class teacher" }) }).getByRole("row").filter({ hasText: name });
 	}
 
 	async openClass(name: string) {
@@ -42,6 +50,7 @@ export class AcademicsPage {
 	}
 
 	async addSubject(input: { name: string; code: string; elective?: boolean }) {
+		await this.openMore("Subject catalogue");
 		await this.page.getByRole("button", { name: "Add subject" }).click();
 		await this.page.getByLabel("Name").fill(input.name);
 		await this.page.getByLabel("Code").fill(input.code);
@@ -50,7 +59,7 @@ export class AcademicsPage {
 	}
 
 	subjectRow(name: string) {
-		return this.page.getByRole("table").nth(1).getByRole("row").filter({ hasText: name });
+		return this.page.getByRole("table").filter({ has: this.page.getByRole("columnheader", { name: "Code" }) }).getByRole("row").filter({ hasText: name });
 	}
 
 	async toggleSubjectStatus(name: string) {

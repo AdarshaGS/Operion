@@ -45,6 +45,7 @@ export function SectionsPanel({
 }) {
 	const [sections, setSections] = useState<SectionResponse[] | null>(null);
 	const [error, setError] = useState<string | null>(null);
+	const [loadFailed, setLoadFailed] = useState(false);
 	const [dialogOpen, setDialogOpen] = useState(false);
 	const [name, setName] = useState("");
 	const [capacity, setCapacity] = useState("");
@@ -58,8 +59,14 @@ export function SectionsPanel({
 
 	function refresh() {
 		listSections(classId)
-			.then(setSections)
-			.catch((err) => setError(err instanceof ApiError ? err.message : "Failed to load sections"));
+			.then((list) => {
+				setSections(list);
+				setLoadFailed(false);
+			})
+			.catch((err) => {
+				setLoadFailed(true);
+				setError(err instanceof ApiError ? err.message : "Failed to load sections");
+			});
 	}
 
 	useEffect(() => {
@@ -120,6 +127,10 @@ export function SectionsPanel({
 		}
 	}
 
+	// Capacity and Room are optional - drop the column when no section has a value for it.
+	const showCapacity = (sections ?? []).some((s) => s.capacity != null);
+	const showRoom = (sections ?? []).some((s) => s.room);
+
 	return (
 		<Paper sx={{ p: 3 }}>
 			<Stack spacing={2}>
@@ -140,9 +151,9 @@ export function SectionsPanel({
 					</Box>
 				)}
 
-				{sections && sections.length === 0 && <Alert severity="info">No sections yet. Use "Add section" to create the first one.</Alert>}
+				{!loadFailed && sections && sections.length === 0 && <Alert severity="info">No sections yet. Use "Add section" to create the first one.</Alert>}
 
-				{sections && sections.length > 0 && (
+				{!loadFailed && sections && sections.length > 0 && (
 					<TableContainer>
 						<Table size="small">
 							<TableHead>
@@ -150,8 +161,8 @@ export function SectionsPanel({
 									<TableCell>Name</TableCell>
 									{details && <TableCell>Class teacher</TableCell>}
 									{details && <TableCell>Students</TableCell>}
-									<TableCell>Capacity</TableCell>
-									<TableCell>Room</TableCell>
+									{showCapacity && <TableCell>Capacity</TableCell>}
+									{showRoom && <TableCell>Room</TableCell>}
 									<TableCell>Status</TableCell>
 									<TableCell />
 								</TableRow>
@@ -167,8 +178,8 @@ export function SectionsPanel({
 										<TableCell>{section.name}</TableCell>
 										{details && <TableCell>{details.get(section.id)?.classTeacher ?? "—"}</TableCell>}
 										{details && <TableCell>{details.get(section.id)?.students ?? "—"}</TableCell>}
-										<TableCell>{section.capacity ?? "—"}</TableCell>
-										<TableCell>{section.room ?? "—"}</TableCell>
+										{showCapacity && <TableCell>{section.capacity ?? "—"}</TableCell>}
+										{showRoom && <TableCell>{section.room ?? "—"}</TableCell>}
 										<TableCell>
 											<Chip label={section.status} size="small" />
 										</TableCell>

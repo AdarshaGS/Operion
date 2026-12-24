@@ -25,10 +25,10 @@ interface ReviewRow {
 function rowsFrom(preview: SchoolTemplatePreviewResponse): ReviewRow[] {
 	const anyPresent = (items: { alreadyExists: boolean }[]) => items.some((item) => item.alreadyExists);
 	return [
-		{ label: "Grade levels", done: anyPresent(preview.grades), path: "/academics", ctaLabel: "Manage grade levels" },
+		{ label: "Grade levels", done: anyPresent(preview.grades), path: "/academics?tab=gradeLevels", ctaLabel: "Manage grade levels" },
 		{ label: "Classes (current year)", done: anyPresent(preview.classes), path: "/academics", ctaLabel: "Manage classes" },
 		{ label: "Sections", done: anyPresent(preview.sections), path: "/academics", ctaLabel: "Manage sections" },
-		{ label: "Subjects", done: anyPresent(preview.subjects), path: "/academics", ctaLabel: "Manage subjects" },
+		{ label: "Subjects", done: anyPresent(preview.subjects), path: "/academics?tab=subjects", ctaLabel: "Manage subjects" },
 		{ label: "Departments", done: anyPresent(preview.departments), path: "/settings/departments", ctaLabel: "Manage departments" },
 		{ label: "Designations", done: anyPresent(preview.designations), path: "/settings/designations", ctaLabel: "Manage designations" },
 		{ label: "Roles", done: anyPresent(preview.roles), path: "/settings/roles", ctaLabel: "Manage roles" },

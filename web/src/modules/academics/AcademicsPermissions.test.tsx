@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as AuthContext from "../../auth/AuthContext";
@@ -36,6 +36,7 @@ vi.mock("../../api/classSubjects", () => ({
 	changeClassSubjectStatus: vi.fn(),
 	updateClassSubject: vi.fn(),
 }));
+vi.mock("../../api/enrollments", () => ({ listSectionEnrollments: vi.fn(async () => [{ id: 1, current: true }]) }));
 vi.mock("../../api/persons", () => ({ listPersons: vi.fn(async () => [{ id: 7, firstName: "Asha", lastName: "Rao" }]) }));
 vi.mock("../../api/teacherAssignments", () => ({
 	listTeacherAssignmentsForSection: vi.fn(async () => [
@@ -123,6 +124,30 @@ describe("Class structure panels permissions (CLASS_MANAGE)", () => {
 		expect(screen.queryByRole("button", { name: /add class/i })).not.toBeInTheDocument();
 		expect(screen.queryByRole("button", { name: "Edit" })).not.toBeInTheDocument();
 		expect(screen.queryByRole("button", { name: "Deactivate" })).not.toBeInTheDocument();
+	});
+
+	it("Add class dialog: inline New grade level needs GRADE_LEVEL_MANAGE, not just CLASS_MANAGE", async () => {
+		grant("CLASS_MANAGE");
+		const { unmount } = render(
+			<MemoryRouter>
+				<SchoolClassesPanel />
+			</MemoryRouter>,
+		);
+		await screen.findByText("Class Five");
+		fireEvent.click(screen.getByRole("button", { name: /add class/i }));
+		await screen.findByRole("dialog");
+		expect(screen.queryByRole("button", { name: /new grade level/i })).not.toBeInTheDocument();
+		unmount();
+
+		grant("CLASS_MANAGE", "GRADE_LEVEL_MANAGE");
+		render(
+			<MemoryRouter>
+				<SchoolClassesPanel />
+			</MemoryRouter>,
+		);
+		await screen.findByText("Class Five");
+		fireEvent.click(screen.getByRole("button", { name: /add class/i }));
+		expect(await screen.findByRole("button", { name: /new grade level/i })).toBeInTheDocument();
 	});
 
 	it("SectionsPanel: Add section / Edit gated", async () => {

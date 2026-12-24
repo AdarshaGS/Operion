@@ -33,16 +33,23 @@ import {
 	updateSchoolClassDisplayName,
 	type SchoolClassResponse,
 } from "../../api/schoolClasses";
+import { filterByAcademicYear, useSelectedAcademicYearId } from "../../layout/selectedAcademicYear";
 import { filterByCampus, useSelectedCampusId } from "../../layout/selectedCampus";
+import { baseClassName } from "./classLabel";
+import { NewGradeLevelField } from "./NewGradeLevelField";
+import { useClassSummaries } from "./useClassSummaries";
 
 export function SchoolClassesPanel() {
 	const navigate = useNavigate();
 	const selectedCampusId = useSelectedCampusId();
+	const selectedAcademicYearId = useSelectedAcademicYearId();
 	const [classes, setClasses] = useState<SchoolClassResponse[]>([]);
 	const [academicYears, setAcademicYears] = useState<AcademicYearResponse[]>([]);
 	const [campuses, setCampuses] = useState<CampusResponse[]>([]);
 	const [gradeLevels, setGradeLevels] = useState<GradeLevelResponse[]>([]);
+	const [gradesLoaded, setGradesLoaded] = useState(false);
 	const [error, setError] = useState<string | null>(null);
+	const [loadFailed, setLoadFailed] = useState(false);
 	// Failures from inside a dialog show in that dialog: the page's own banner sits behind the modal.
 	const [dialogError, setDialogError] = useState<string | null>(null);
 	const [dialogOpen, setDialogOpen] = useState(false);
@@ -56,14 +63,24 @@ export function SchoolClassesPanel() {
 
 	function refresh() {
 		listSchoolClasses()
-			.then(setClasses)
-			.catch((err) => setError(err instanceof ApiError ? err.message : "Failed to load classes"));
+			.then((list) => {
+				setClasses(list);
+				setLoadFailed(false);
+				setError(null);
+			})
+			.catch((err) => {
+				setLoadFailed(true);
+				setError(err instanceof ApiError ? err.message : "Failed to load classes");
+			});
 	}
 
 	function refreshLookups() {
 		listAcademicYears().then(setAcademicYears).catch(() => {});
 		listCampuses().then(setCampuses).catch(() => {});
-		listGradeLevels().then(setGradeLevels).catch(() => {});
+		listGradeLevels()
+			.then(setGradeLevels)
+			.catch(() => {})
+			.finally(() => setGradesLoaded(true));
 	}
 
 	// Grade levels (and, less often, campuses/academic years) can be added by a sibling
@@ -108,9 +125,12 @@ export function SchoolClassesPanel() {
 	const academicYearsById = new Map(academicYears.map((year) => [year.id, year]));
 	const campusesById = new Map(campuses.map((campus) => [campus.id, campus]));
 	// Org -> campus -> class: with a campus picked in the top bar, only that campus's classes show (and new ones land in it).
-	const visibleClasses = filterByCampus(classes, selectedCampusId);
+	// ...and only the academic year picked in the top bar.
+	const visibleClasses = filterByAcademicYear(filterByCampus(classes, selectedCampusId), selectedAcademicYearId);
 	const activeCampusName = selectedCampusId === null ? null : (campusesById.get(selectedCampusId)?.name ?? null);
-	const gradeLevelsById = new Map(gradeLevels.map((level) => [level.id, level]));
+	const summaries = useClassSummaries(visibleClasses.map((c) => c.id));
+	const showYear = new Set(visibleClasses.map((c) => c.academicYearId)).size > 1;
+	const className = (c: SchoolClassResponse) => baseClassName(c, gradeLevels.find((l) => l.id === c.gradeLevelId)?.name, !gradesLoaded);
 
 	async function handleSubmit(event: FormEvent) {
 		event.preventDefault();
@@ -148,6 +168,8 @@ export function SchoolClassesPanel() {
 							onClick={() => {
 								refreshLookups();
 								setDialogError(null);
+								// Start on the year picked in the top bar, so the new class shows up in the filtered list.
+								if (!academicYearId && selectedAcademicYearId !== null) setAcademicYearId(String(selectedAcademicYearId));
 								setDialogOpen(true);
 							}}
 						>
@@ -158,54 +180,67 @@ export function SchoolClassesPanel() {
 
 				{(academicYears.length === 0 || campuses.length === 0 || gradeLevels.length === 0) && (
 					<Alert severity="info">
-						Add at least one academic year (Settings), campus (Settings), and grade level (above) before creating a class.
+						Add at least one academic year (Settings), campus (Settings), and grade level (under More) before creating a class.
 					</Alert>
 				)}
 
 				{error && <Alert severity="error">{error}</Alert>}
 
-				<TableContainer>
-					<Table size="small">
-						<TableHead>
-							<TableRow>
-								<TableCell>Class</TableCell>
-								<TableCell>Academic year</TableCell>
-								{selectedCampusId === null && <TableCell>Campus</TableCell>}
-								<TableCell>Status</TableCell>
-								<TableCell />
-							</TableRow>
-						</TableHead>
-						<TableBody>
-							{visibleClasses.map((schoolClass) => (
-								<TableRow
-									key={schoolClass.id}
-									hover
-									sx={{ cursor: "pointer" }}
-									onClick={() => navigate(`/academics/classes/${schoolClass.id}`)}
-								>
-									<TableCell>
-										{schoolClass.displayName ?? gradeLevelsById.get(schoolClass.gradeLevelId)?.name ?? `Class #${schoolClass.id}`}
-									</TableCell>
-									<TableCell>{academicYearsById.get(schoolClass.academicYearId)?.name ?? "—"}</TableCell>
-									{selectedCampusId === null && <TableCell>{campusesById.get(schoolClass.campusId)?.name ?? "—"}</TableCell>}
-									<TableCell>
-										<Chip label={schoolClass.status} size="small" />
-									</TableCell>
-									<TableCell onClick={(e) => e.stopPropagation()}>
-										<Can anyOf={["CLASS_MANAGE"]}>
-											<Button size="small" onClick={() => openEdit(schoolClass)}>
-												Edit
-											</Button>
-											<Button size="small" onClick={() => handleToggleStatus(schoolClass)}>
-												{schoolClass.status === "ACTIVE" ? "Deactivate" : "Reactivate"}
-											</Button>
-										</Can>
-									</TableCell>
+				{!loadFailed && (
+					<TableContainer>
+						<Table size="small">
+							<TableHead>
+								<TableRow>
+									<TableCell>Class</TableCell>
+									<TableCell>Campus</TableCell>
+									{showYear && <TableCell>Academic year</TableCell>}
+									<TableCell>Sections</TableCell>
+									<TableCell>Students</TableCell>
+									<TableCell>Class teacher</TableCell>
+									<TableCell>Status</TableCell>
+									<TableCell />
 								</TableRow>
-							))}
-						</TableBody>
-					</Table>
-				</TableContainer>
+							</TableHead>
+							<TableBody>
+								{visibleClasses.map((schoolClass) => {
+									const summary = summaries.get(schoolClass.id);
+									return (
+										<TableRow
+											key={schoolClass.id}
+											hover
+											sx={{ cursor: "pointer" }}
+											onClick={() => navigate(`/academics/classes/${schoolClass.id}`)}
+										>
+											<TableCell>{className(schoolClass)}</TableCell>
+											<TableCell>{schoolClass.campusName || campusesById.get(schoolClass.campusId)?.name || "—"}</TableCell>
+											{showYear && <TableCell>{academicYearsById.get(schoolClass.academicYearId)?.name ?? "—"}</TableCell>}
+											<TableCell>{summary && summary.sections.length > 0 ? summary.sections.map((s) => s.name).join(", ") : "—"}</TableCell>
+											<TableCell>{summary?.students ?? "—"}</TableCell>
+											<TableCell>
+												{summary && summary.classTeachers.length > 0
+													? summary.classTeachers.map((t) => `${t.section}: ${t.name}`).join(", ")
+													: "—"}
+											</TableCell>
+											<TableCell>
+												<Chip label={schoolClass.status} size="small" />
+											</TableCell>
+											<TableCell onClick={(e) => e.stopPropagation()}>
+												<Can anyOf={["CLASS_MANAGE"]}>
+													<Button size="small" onClick={() => openEdit(schoolClass)}>
+														Edit
+													</Button>
+													<Button size="small" onClick={() => handleToggleStatus(schoolClass)}>
+														{schoolClass.status === "ACTIVE" ? "Deactivate" : "Reactivate"}
+													</Button>
+												</Can>
+											</TableCell>
+										</TableRow>
+									);
+								})}
+							</TableBody>
+						</Table>
+					</TableContainer>
+				)}
 			</Stack>
 
 			<Dialog open={dialogOpen} onClose={() => setDialogOpen(false)} component="form" onSubmit={handleSubmit} fullWidth maxWidth="xs">
@@ -236,6 +271,16 @@ export function SchoolClassesPanel() {
 								</MenuItem>
 							))}
 						</TextField>
+						<Can anyOf={["GRADE_LEVEL_MANAGE"]}>
+							<NewGradeLevelField
+								existing={gradeLevels}
+								onCreated={(grade) => {
+									setGradeLevels((prev) => [...prev, grade]);
+									setGradeLevelId(String(grade.id));
+								}}
+								onError={setDialogError}
+							/>
+						</Can>
 						<TextField
 							label="Display name"
 							placeholder="Defaults to the grade level's name"

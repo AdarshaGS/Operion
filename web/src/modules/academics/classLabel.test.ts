@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SchoolClassResponse } from "../../api/schoolClasses";
-import { formatClassLabel } from "./classLabel";
+import { baseClassName, formatClassLabel } from "./classLabel";
 
 const klass = (overrides: Partial<SchoolClassResponse> = {}): SchoolClassResponse => ({
 	id: 5,
@@ -34,5 +34,21 @@ describe("formatClassLabel", () => {
 
 	it("adds no suffix when the campus name is missing", () => {
 		expect(formatClassLabel(klass({ campusName: "" }), "LKG", true)).toBe("LKG");
+	});
+});
+
+describe("loading and baseClassName", () => {
+	it("returns an empty label while grade levels are still loading", () => {
+		expect(formatClassLabel(klass(), undefined, true, true)).toBe("");
+		expect(baseClassName(klass(), undefined, true)).toBe("");
+	});
+
+	it("still uses a known name while loading", () => {
+		expect(formatClassLabel(klass({ displayName: "Little Stars" }), undefined, false, true)).toBe("Little Stars");
+	});
+
+	it("baseClassName never carries the campus suffix", () => {
+		expect(baseClassName(klass(), "LKG")).toBe("LKG");
+		expect(baseClassName(klass(), undefined)).toBe("Class #5");
 	});
 });
