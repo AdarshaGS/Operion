@@ -8,6 +8,7 @@ import { getSystemHealth, type SystemHealthComponent } from "./api/systemHealth"
 import { PlatformApiError } from "./api/platformClient";
 import { BackupsPanel } from "./BackupsPanel";
 import { SecretsPanel } from "./SecretsPanel";
+import { PlatformPageTitle } from "./layout/PlatformPageTitle";
 
 /** Deliberately just API + Database - see SystemHealthController's javadoc for why the
  * mockup's other chips (Auth/Background Jobs/Email) aren't here: there's no scheduler/
@@ -29,14 +30,7 @@ export function SystemHealthPage() {
 
 	return (
 		<Stack spacing={2}>
-			<Stack spacing={0.5}>
-				<Typography variant="overline" color="text.secondary">
-					Operations
-				</Typography>
-				<Typography variant="h4" component="h1">
-					System health
-				</Typography>
-			</Stack>
+			<PlatformPageTitle title="System health" />
 
 			{error && <Alert severity="error">{error}</Alert>}
 

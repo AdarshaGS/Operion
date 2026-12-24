@@ -1,19 +1,23 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { useParams } from "react-router-dom";
+import { Link as RouterLink, useParams } from "react-router-dom";
 import Alert from "@mui/material/Alert";
-import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Chip from "@mui/material/Chip";
 import Paper from "@mui/material/Paper";
 import Stack from "@mui/material/Stack";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
+import { SupportTicketComments } from "../components/SupportTicketComments";
 import { getOrganisation, type OrganisationResponse } from "./api/organisations";
 import { PlatformApiError } from "./api/platformClient";
+import { PlatformPageTitle } from "./layout/PlatformPageTitle";
 import {
+	addSupportTicketComment,
 	assignSupportTicket,
 	changeSupportTicketStatus,
 	getSupportTicket,
+	listSupportTicketComments,
+	type SupportTicketComment,
 	type SupportTicketResponse,
 } from "./api/supportTickets";
 
@@ -32,6 +36,7 @@ export function SupportTicketDetailPage() {
 
 	const [ticket, setTicket] = useState<SupportTicketResponse | null>(null);
 	const [organisation, setOrganisation] = useState<OrganisationResponse | null>(null);
+	const [comments, setComments] = useState<SupportTicketComment[]>([]);
 	const [error, setError] = useState<string | null>(null);
 	const [assigneeInput, setAssigneeInput] = useState("");
 	const [submitting, setSubmitting] = useState(false);
@@ -46,8 +51,20 @@ export function SupportTicketDetailPage() {
 			.catch((err) => setError(err instanceof PlatformApiError ? err.message : "Failed to load support ticket"));
 	}
 
+	function loadComments() {
+		return listSupportTicketComments(id)
+			.then(setComments)
+			.catch((err) => setError(err instanceof PlatformApiError ? err.message : "Failed to load comments"));
+	}
+
+	async function handlePostComment(body: string) {
+		await addSupportTicketComment(id, body);
+		await loadComments();
+	}
+
 	useEffect(() => {
 		refresh();
+		loadComments();
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [id]);
 
@@ -75,21 +92,23 @@ export function SupportTicketDetailPage() {
 
 	return (
 		<Stack spacing={3}>
-			<Stack spacing={0.5}>
-				<Typography variant="overline" color="text.secondary">
-					Support ticket
-				</Typography>
-				<Box sx={{ display: "flex", alignItems: "center", gap: 1.5 }}>
-					<Typography variant="h4" component="h1">
-						{ticket?.subject ?? "—"}
-					</Typography>
-					{ticket && <Chip label={ticket.status} size="small" color={STATUS_COLOR[ticket.status] ?? "default"} />}
-				</Box>
-				<Typography variant="body2" color="text.secondary">
-					{organisation?.name ?? `Organisation #${ticket?.organisationId ?? ""}`} · {ticket?.priority} priority · raised by{" "}
-					{ticket?.requesterEmail}
-				</Typography>
-			</Stack>
+			<PlatformPageTitle
+				title={ticket?.subject ?? "—"}
+				backTo="/platform/support"
+				backLabel="Back to support"
+				actions={
+					<Button variant="outlined" component={RouterLink} to={`/platform/support/${id}/edit`}>
+						Edit
+					</Button>
+				}
+				adornment={ticket && <Chip label={ticket.status} size="small" color={STATUS_COLOR[ticket.status] ?? "default"} />}
+				subtitle={
+					<>
+						{organisation?.name ?? `Organisation #${ticket?.organisationId ?? ""}`} · {ticket?.moduleLabel && <>{ticket.moduleLabel} · </>}{ticket?.priority} priority · raised by{" "}
+						{ticket?.requesterEmail}
+					</>
+				}
+			/>
 
 			{error && <Alert severity="error">{error}</Alert>}
 
@@ -145,6 +164,8 @@ export function SupportTicketDetailPage() {
 					</Stack>
 				</Paper>
 			)}
+
+			{ticket && <SupportTicketComments comments={comments} onPost={handlePostComment} closed={ticket.status === "CLOSED"} viewer="PLATFORM" />}
 		</Stack>
 	);
 }

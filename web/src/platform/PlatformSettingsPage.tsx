@@ -7,6 +7,7 @@ import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import { PlatformApiError } from "./api/platformClient";
 import { getPlatformSettings, updatePlatformSettings } from "./api/settings";
+import { PlatformPageTitle } from "./layout/PlatformPageTitle";
 
 /** Deliberately just the one setting for now (trial length) - see the ticket for why the
  * page isn't a bigger dumping ground yet (notification templates, module catalogue, etc.
@@ -47,14 +48,7 @@ export function PlatformSettingsPage() {
 
 	return (
 		<Stack spacing={2}>
-			<Stack spacing={0.5}>
-				<Typography variant="overline" color="text.secondary">
-					Settings
-				</Typography>
-				<Typography variant="h4" component="h1">
-					Platform settings
-				</Typography>
-			</Stack>
+			<PlatformPageTitle title="Platform settings" />
 
 			{error && <Alert severity="error">{error}</Alert>}
 			{success && <Alert severity="success">Saved.</Alert>}

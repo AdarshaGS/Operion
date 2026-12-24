@@ -16,6 +16,7 @@ import ImportExportIcon from "@mui/icons-material/ImportExport";
 import LocationCityIcon from "@mui/icons-material/LocationCity";
 import NotificationsIcon from "@mui/icons-material/Notifications";
 import RuleIcon from "@mui/icons-material/Rule";
+import SupportAgentIcon from "@mui/icons-material/SupportAgent";
 import SecurityIcon from "@mui/icons-material/Security";
 import TuneIcon from "@mui/icons-material/Tune";
 import GavelIcon from "@mui/icons-material/Gavel";
@@ -44,6 +45,7 @@ import { ProfileChangeRequestsPanel } from "./ProfileChangeRequestsPanel";
 import { PrivacyConsolePanel } from "./PrivacyConsolePanel";
 import { RegulatoryExportsPanel } from "./RegulatoryExportsPanel";
 import { RolesPanel } from "./RolesPanel";
+import { SupportTicketsPanel } from "./SupportTicketsPanel";
 import { TransferConnectorsPanel } from "./TransferConnectorsPanel";
 import { UsersPanel } from "./UsersPanel";
 import { WorkingCalendarPanel } from "./WorkingCalendarPanel";
@@ -60,6 +62,8 @@ export interface SettingsSection {
 	module?: string;
 	/** Hidden when the platform has enabled no third-party integration for the organisation (nothing to configure). */
 	needsIntegrations?: boolean;
+	/** Hidden unless the user holds at least one of these permission codes (the backend still enforces 403). */
+	requiredPermissions?: string[];
 }
 
 export interface SettingsGroup {
@@ -277,6 +281,15 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
 				panel: <ExternalServicesPanel />,
 				needsIntegrations: true,
 			},
+			{
+				key: "support",
+				label: "Support",
+				description: "Report an issue to the Operion team and track its status",
+				icon: <SupportAgentIcon />,
+				panel: <SupportTicketsPanel />,
+				selfTitled: true,
+				requiredPermissions: ["ORGANISATION_MANAGE"],
+			},
 		],
 	},
 ];
@@ -307,10 +320,10 @@ function useIntegrationsAvailable(): boolean | null {
 	return available;
 }
 
-/** SETTINGS_GROUPS minus sections whose module is switched off, or that need an integration none of which is
- * enabled, for this organisation (and any group left empty). */
+/** SETTINGS_GROUPS minus sections whose module is switched off, that need an integration none of which is
+ * enabled, or whose requiredPermissions the user holds none of (and any group left empty). */
 export function useVisibleSettingsGroups(): SettingsGroup[] {
-	const { isModuleEnabled } = useAuth();
+	const { isModuleEnabled, hasAnyPermission } = useAuth();
 	const integrationsAvailable = useIntegrationsAvailable();
 	return useMemo(
 		() =>
@@ -319,9 +332,10 @@ export function useVisibleSettingsGroups(): SettingsGroup[] {
 				sections: group.sections.filter(
 					(section) =>
 						(!section.module || isModuleEnabled(section.module)) &&
-						!(section.needsIntegrations && integrationsAvailable === false),
+						!(section.needsIntegrations && integrationsAvailable === false) &&
+						(!section.requiredPermissions || hasAnyPermission(section.requiredPermissions)),
 				),
 			})).filter((group) => group.sections.length > 0),
-		[isModuleEnabled, integrationsAvailable],
+		[isModuleEnabled, hasAnyPermission, integrationsAvailable],
 	);
 }

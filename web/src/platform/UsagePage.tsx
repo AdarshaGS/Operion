@@ -9,10 +9,10 @@ import TableCell from "@mui/material/TableCell";
 import TableContainer from "@mui/material/TableContainer";
 import TableHead from "@mui/material/TableHead";
 import TableRow from "@mui/material/TableRow";
-import Typography from "@mui/material/Typography";
 import { listOrganisations, type OrganisationResponse } from "./api/organisations";
 import { PlatformApiError } from "./api/platformClient";
 import { listUsage, type UsageResponse } from "./api/usage";
+import { PlatformPageTitle } from "./layout/PlatformPageTitle";
 
 /** "Usage" is approximated as each org's current active-student headcount - see
  * BillingService.usageByOrganisation() for why (no metering/tracking concept exists in
@@ -36,17 +36,7 @@ export function UsagePage() {
 
 	return (
 		<Stack spacing={2}>
-			<Stack spacing={0.5}>
-				<Typography variant="overline" color="text.secondary">
-					Operations
-				</Typography>
-				<Typography variant="h4" component="h1">
-					Usage
-				</Typography>
-				<Typography variant="body2" color="text.secondary">
-					Active students per organisation.
-				</Typography>
-			</Stack>
+			<PlatformPageTitle title="Usage" subtitle="Active students per organisation." />
 
 			{error && <Alert severity="error">{error}</Alert>}
 

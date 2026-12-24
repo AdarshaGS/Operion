@@ -61,6 +61,8 @@ import { ProfilePage } from "./modules/profile/ProfilePage";
 import { SettingsPage } from "./modules/settings/SettingsPage";
 import { SettingsSectionPage } from "./modules/settings/SettingsSectionPage";
 import { UserDetailPage } from "./modules/settings/UserDetailPage";
+import { SupportTicketDetailPage as OrgSupportTicketDetailPage } from "./modules/settings/SupportTicketDetailPage";
+import { RaiseSupportTicketPage } from "./modules/settings/RaiseSupportTicketPage";
 import { RouteDetailPage } from "./modules/transport/RouteDetailPage";
 import { VehicleDetailPage } from "./modules/transport/VehicleDetailPage";
 import { TransportPage } from "./modules/transport/TransportPage";
@@ -85,6 +87,7 @@ import { SupportTicketDetailPage } from "./platform/SupportTicketDetailPage";
 import { SupportTicketsPage } from "./platform/SupportTicketsPage";
 import { SystemHealthPage } from "./platform/SystemHealthPage";
 import { UsagePage } from "./platform/UsagePage";
+import { EditSupportTicketPage } from "./platform/EditSupportTicketPage";
 import { PlatformAuthProvider } from "./platform/auth/PlatformAuthContext";
 import { PlatformLoginPage } from "./platform/auth/PlatformLoginPage";
 import { PlatformProtectedRoute } from "./platform/auth/PlatformProtectedRoute";
@@ -194,6 +197,9 @@ function App() {
 							<Route path="/settings/members/:userId" element={<UserDetailPage />} />
 							<Route path="/settings/users" element={<Navigate to="/settings/members" replace />} />
 							<Route path="/settings/users/:userId" element={<LegacySettingsUserRedirect />} />
+							<Route path="/settings/support/new" element={<RaiseSupportTicketPage />} />
+							<Route path="/settings/support/:ticketId/edit" element={<RaiseSupportTicketPage />} />
+							<Route path="/settings/support/:ticketId" element={<OrgSupportTicketDetailPage />} />
 							<Route path="/settings/:section" element={<SettingsSectionPage />} />
 						</Route>
 						</Route>
@@ -215,6 +221,7 @@ function App() {
 							<Route path="/platform/usage" element={<UsagePage />} />
 							<Route path="/platform/system-health" element={<SystemHealthPage />} />
 							<Route path="/platform/support" element={<SupportTicketsPage />} />
+							<Route path="/platform/support/:ticketId/edit" element={<EditSupportTicketPage />} />
 							<Route path="/platform/support/:ticketId" element={<SupportTicketDetailPage />} />
 							<Route path="/platform/settings" element={<PlatformSettingsPage />} />
 						</Route>

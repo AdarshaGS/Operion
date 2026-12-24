@@ -10,10 +10,10 @@ import TableCell from "@mui/material/TableCell";
 import TableContainer from "@mui/material/TableContainer";
 import TableHead from "@mui/material/TableHead";
 import TableRow from "@mui/material/TableRow";
-import Typography from "@mui/material/Typography";
 import { listOrganisations, type OrganisationResponse } from "./api/organisations";
 import { PlatformApiError } from "./api/platformClient";
 import { listAllInvoices, type PlatformInvoiceResponse } from "./api/platformInvoices";
+import { PlatformPageTitle } from "./layout/PlatformPageTitle";
 
 const STATUS_COLOR: Record<string, "warning" | "success"> = {
 	ISSUED: "warning",
@@ -45,14 +45,7 @@ export function InvoicesPage() {
 
 	return (
 		<Stack spacing={2}>
-			<Stack spacing={0.5}>
-				<Typography variant="overline" color="text.secondary">
-					Billing
-				</Typography>
-				<Typography variant="h4" component="h1">
-					Invoices
-				</Typography>
-			</Stack>
+			<PlatformPageTitle title="Invoices" />
 
 			{error && <Alert severity="error">{error}</Alert>}
 

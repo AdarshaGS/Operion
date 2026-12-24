@@ -24,6 +24,7 @@ import AddIcon from "@mui/icons-material/Add";
 import { createOrganisation, listOrganisations, type CreateOrganisationRequest, type OrganisationResponse } from "./api/organisations";
 import { listPlans, type PlanResponse } from "./api/plans";
 import { PlatformApiError } from "./api/platformClient";
+import { PlatformPageTitle } from "./layout/PlatformPageTitle";
 
 const STATUS_COLOR: Record<string, "success" | "warning" | "error" | "default"> = {
 	TRIAL: "warning",
@@ -138,19 +139,14 @@ export function OrganisationsPage() {
 
 	return (
 		<Stack spacing={2}>
-			<Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end" }}>
-				<Stack spacing={0.5}>
-					<Typography variant="overline" color="text.secondary">
-						Every school on the platform
-					</Typography>
-					<Typography variant="h4" component="h1">
-						Organisations
-					</Typography>
-				</Stack>
-				<Button variant="contained" startIcon={<AddIcon />} onClick={() => setDialogOpen(true)}>
-					Add organisation
-				</Button>
-			</Box>
+			<PlatformPageTitle
+				title="Organisations"
+				actions={
+					<Button variant="contained" startIcon={<AddIcon />} onClick={() => setDialogOpen(true)}>
+						Add organisation
+					</Button>
+				}
+			/>
 
 			{error && <Alert severity="error">{error}</Alert>}
 

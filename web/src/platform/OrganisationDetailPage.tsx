@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useParams } from "react-router-dom";
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
@@ -10,7 +10,6 @@ import DialogContent from "@mui/material/DialogContent";
 import DialogTitle from "@mui/material/DialogTitle";
 import MenuItem from "@mui/material/MenuItem";
 import Paper from "@mui/material/Paper";
-import IconButton from "@mui/material/IconButton";
 import Stack from "@mui/material/Stack";
 import Switch from "@mui/material/Switch";
 import Table from "@mui/material/Table";
@@ -20,10 +19,8 @@ import TableContainer from "@mui/material/TableContainer";
 import TableHead from "@mui/material/TableHead";
 import TableRow from "@mui/material/TableRow";
 import TextField from "@mui/material/TextField";
-import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import AddIcon from "@mui/icons-material/Add";
-import ArrowBackIcon from "@mui/icons-material/ArrowBack";
 import BusinessIcon from "@mui/icons-material/Business";
 import CardMembershipIcon from "@mui/icons-material/CardMembership";
 import ExtensionIcon from "@mui/icons-material/Extension";
@@ -42,6 +39,7 @@ import { PlatformApiError } from "./api/platformClient";
 import { createSubscription, listSubscriptions, type SubscriptionResponse } from "./api/subscriptions";
 import { colors } from "../theme";
 import { IconTile, SectionCard } from "../components/DashboardKit";
+import { PlatformPageTitle } from "./layout/PlatformPageTitle";
 import { ActivityTimeline } from "./crm/ActivityTimeline";
 import { ContactsSection } from "./crm/ContactsSection";
 import { TasksSection } from "./crm/TasksSection";
@@ -97,7 +95,6 @@ function ToggleTile({ label, checked, children }: { label: string; checked: bool
 export function OrganisationDetailPage() {
 	const { organisationId } = useParams<{ organisationId: string }>();
 	const orgId = Number(organisationId);
-	const navigate = useNavigate();
 
 	const [organisation, setOrganisation] = useState<OrganisationResponse | null>(null);
 	const [plans, setPlans] = useState<PlanResponse[]>([]);
@@ -236,23 +233,20 @@ export function OrganisationDetailPage() {
 	return (
 		<Stack spacing={3}>
 			<Box>
-				<Tooltip title="Back to organisations">
-					<IconButton onClick={() => navigate("/platform/organisations")} aria-label="Back to organisations" sx={{ color: colors.inkSoft, mb: 1, ml: -1 }}>
-						<ArrowBackIcon />
-					</IconButton>
-				</Tooltip>
+				<Box sx={{ mb: 1.5 }}>
+					<PlatformPageTitle
+						title={organisation?.name ?? "—"}
+						backTo="/platform/organisations"
+						backLabel="Back to organisations"
+						adornment={organisation && <Chip label={organisation.status} size="small" color={ORG_STATUS_COLOR[organisation.status] ?? "default"} />}
+					/>
+				</Box>
 				<Paper sx={{ p: { xs: 2.5, md: 3 }, background: colors.heroBg, border: `1px solid ${colors.rule}` }}>
 					<Stack direction={{ xs: "column", sm: "row" }} sx={{ alignItems: { sm: "center" }, justifyContent: "space-between", gap: 2 }}>
 						<Stack direction="row" sx={{ alignItems: "center", gap: 2, minWidth: 0 }}>
 							<IconTile icon={<BusinessIcon />} tint="violet" size={56} />
 							<Box sx={{ minWidth: 0 }}>
-								<Stack direction="row" sx={{ alignItems: "center", gap: 1.5, flexWrap: "wrap" }}>
-									<Typography component="h1" sx={{ fontSize: { xs: "1.5rem", md: "1.9rem" }, fontWeight: 800, letterSpacing: "-0.02em", color: colors.ink, lineHeight: 1.2 }}>
-										{organisation?.name ?? "—"}
-									</Typography>
-									{organisation && <Chip label={organisation.status} size="small" color={ORG_STATUS_COLOR[organisation.status] ?? "default"} />}
-								</Stack>
-								<Typography variant="body2" sx={{ color: colors.inkSoft, mt: 0.25 }}>
+								<Typography variant="body2" sx={{ color: colors.inkSoft }}>
 									{organisation?.legalName} · slug: {organisation?.slug}
 								</Typography>
 							</Box>

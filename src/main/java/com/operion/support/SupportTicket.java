@@ -53,14 +53,19 @@ public class SupportTicket extends BaseEntity {
 	@Column(name = "assignee_email")
 	private String assigneeEmail;
 
+	/** "GENERAL" or an AppModule name; null on tickets raised before the field existed. */
+	@Column(length = 40)
+	private String module;
+
 	public SupportTicket(Organisation organisation, String subject, String description, SupportTicketPriority priority,
-			String requesterEmail) {
+			String requesterEmail, String module) {
 		this.organisation = organisation;
 		this.subject = subject;
 		this.description = description;
 		this.status = SupportTicketStatus.OPEN;
 		this.priority = priority;
 		this.requesterEmail = requesterEmail;
+		this.module = module;
 	}
 
 	public void changeStatus(SupportTicketStatus target) {
@@ -69,5 +74,12 @@ public class SupportTicket extends BaseEntity {
 
 	public void assign(String assigneeEmail) {
 		this.assigneeEmail = assigneeEmail;
+	}
+
+	public void update(String subject, String description, SupportTicketPriority priority, String module) {
+		this.subject = subject;
+		this.description = description;
+		this.priority = priority;
+		this.module = module;
 	}
 }

@@ -1,7 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link as RouterLink, useParams } from "react-router-dom";
 import Alert from "@mui/material/Alert";
-import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Chip from "@mui/material/Chip";
 import Dialog from "@mui/material/Dialog";
@@ -33,6 +32,7 @@ import { ActivityTimeline } from "./ActivityTimeline";
 import { ContactsSection } from "./ContactsSection";
 import { STAGE_COLOR, STAGE_LABEL, titleCase } from "./crmFormat";
 import { TasksSection } from "./TasksSection";
+import { PlatformPageTitle } from "../layout/PlatformPageTitle";
 
 function slugify(value: string): string {
 	return value
@@ -152,25 +152,26 @@ export function LeadDetailPage() {
 
 	return (
 		<Stack spacing={3}>
-			<Stack spacing={0.5}>
-				<Link component={RouterLink} to="/platform/crm/leads" variant="overline" underline="hover">
-					← Leads
-				</Link>
-				<Box sx={{ display: "flex", alignItems: "center", gap: 1.5, flexWrap: "wrap" }}>
-					<Typography variant="h4" component="h1">
-						{lead?.schoolName ?? "—"}
-					</Typography>
-					{lead && <Chip label={STAGE_LABEL[lead.stage]} size="small" color={STAGE_COLOR[lead.stage]} />}
-					{lead?.convertedOrganisationId != null && <Chip label="Converted" size="small" color="success" />}
-				</Box>
-				{lead && (
-					<Typography variant="body2" color="text.secondary">
-						{titleCase(lead.source)} source
-						{lead.estimatedStudentCount != null ? ` · ~${lead.estimatedStudentCount.toLocaleString("en-IN")} students` : ""}
-						{` · ${lead.ownerName ? `owned by ${lead.ownerName}` : "unowned"}`}
-					</Typography>
-				)}
-			</Stack>
+			<PlatformPageTitle
+				title={lead?.schoolName ?? "—"}
+				backTo="/platform/crm/leads"
+				backLabel="Back to leads"
+				adornment={
+					<Stack direction="row" spacing={1}>
+						{lead && <Chip label={STAGE_LABEL[lead.stage]} size="small" color={STAGE_COLOR[lead.stage]} />}
+						{lead?.convertedOrganisationId != null && <Chip label="Converted" size="small" color="success" />}
+					</Stack>
+				}
+				subtitle={
+					lead && (
+						<>
+							{titleCase(lead.source)} source
+							{lead.estimatedStudentCount != null ? ` · ~${lead.estimatedStudentCount.toLocaleString("en-IN")} students` : ""}
+							{` · ${lead.ownerName ? `owned by ${lead.ownerName}` : "unowned"}`}
+						</>
+					)
+				}
+			/>
 
 			{error && <Alert severity="error">{error}</Alert>}
 

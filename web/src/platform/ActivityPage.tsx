@@ -10,6 +10,7 @@ import { PlatformApiError } from "./api/platformClient";
 import { listAllInvoices, type PlatformInvoiceResponse } from "./api/platformInvoices";
 import { listPlans, type PlanResponse } from "./api/plans";
 import { listAllSubscriptions, type SubscriptionResponse } from "./api/subscriptions";
+import { PlatformPageTitle } from "./layout/PlatformPageTitle";
 
 function timeAgo(iso: string): string {
 	const ms = Date.now() - new Date(iso).getTime();
@@ -44,14 +45,7 @@ export function ActivityPage() {
 
 	return (
 		<Stack spacing={2}>
-			<Stack spacing={0.5}>
-				<Typography variant="overline" color="text.secondary">
-					Operations
-				</Typography>
-				<Typography variant="h4" component="h1">
-					Activity
-				</Typography>
-			</Stack>
+			<PlatformPageTitle title="Activity" />
 
 			{error && <Alert severity="error">{error}</Alert>}
 
