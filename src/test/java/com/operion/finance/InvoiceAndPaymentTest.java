@@ -265,6 +265,96 @@ class InvoiceAndPaymentTest {
 		assertThatThrownBy(() -> feeService.bouncePayment(bounced)).isInstanceOf(IllegalStateException.class);
 	}
 
+	private Payment payOne(Fixture fixture, Invoice invoice, PaymentMethod method, String amount) {
+		return feeService.recordPayment(fixture.academicYear(), new BigDecimal(amount), method, LocalDate.of(2025, 6, 20), null,
+				List.of(new AllocationInput(invoice.getId(), new BigDecimal(amount))));
+	}
+
+	@Test
+	void cancellingAPaymentReversesAmountPaidAndKeepsTheRecord() {
+		Fixture fixture = setUpFixture("fee-cancel-school", "ADM-310");
+		Invoice invoice = feeService.generateInvoice(fixture.assignment(), fixture.installments().get(0));
+		Payment payment = payOne(fixture, invoice, PaymentMethod.CASH, "4500.00");
+
+		feeService.cancelPayment(payment, "  Entered against wrong student ", 9L);
+
+		Payment reloaded = paymentRepository.findById(payment.getId()).orElseThrow();
+		assertThat(reloaded.getStatus()).isEqualTo(PaymentStatus.CANCELLED);
+		assertThat(reloaded.getCancelReason()).isEqualTo("Entered against wrong student");
+		assertThat(reloaded.getCancelApprovedBy()).isEqualTo(9L);
+		assertThat(reloaded.getCancelledAt()).isNotNull();
+		assertThat(reloaded.getReceiptNumber()).isEqualTo(payment.getReceiptNumber());
+		Invoice reloadedInvoice = invoiceRepository.findById(invoice.getId()).orElseThrow();
+		assertThat(reloadedInvoice.getAmountPaid()).isEqualByComparingTo("0.00");
+		assertThat(paymentAllocationRepository.findByPaymentId(payment.getId())).hasSize(1);
+	}
+
+	@Test
+	void cancellingAPartiallyRefundedPaymentReversesOnlyTheNet() {
+		Fixture fixture = setUpFixture("fee-cancel-refund-school", "ADM-311");
+		Invoice invoice = feeService.generateInvoice(fixture.assignment(), fixture.installments().get(0));
+		Payment payment = payOne(fixture, invoice, PaymentMethod.UPI, "4500.00");
+		feeService.recordRefund(payment, invoiceRepository.findById(invoice.getId()).orElseThrow(), new BigDecimal("1500.00"),
+				"Overpayment", 9L, LocalDate.of(2025, 6, 25), null, null);
+
+		feeService.cancelPayment(paymentRepository.findById(payment.getId()).orElseThrow(), "Mistake", 9L);
+
+		assertThat(invoiceRepository.findById(invoice.getId()).orElseThrow().getAmountPaid()).isEqualByComparingTo("0.00");
+		assertThat(paymentRepository.findById(payment.getId()).orElseThrow().getStatus()).isEqualTo(PaymentStatus.CANCELLED);
+	}
+
+	@Test
+	void anOnlinePaymentCanBeCancelled() {
+		Fixture fixture = setUpFixture("fee-cancel-online-school", "ADM-312");
+		Invoice invoice = feeService.generateInvoice(fixture.assignment(), fixture.installments().get(0));
+		Payment payment = payOne(fixture, invoice, PaymentMethod.ONLINE, "4500.00");
+
+		feeService.cancelPayment(payment, "Duplicate entry", 9L);
+
+		assertThat(paymentRepository.findById(payment.getId()).orElseThrow().getStatus()).isEqualTo(PaymentStatus.CANCELLED);
+		assertThat(invoiceRepository.findById(invoice.getId()).orElseThrow().getAmountPaid()).isEqualByComparingTo("0.00");
+	}
+
+	@Test
+	void aNonClearedPaymentCannotBeCancelled() {
+		Fixture fixture = setUpFixture("fee-cancel-twice-school", "ADM-313");
+		Invoice invoice = feeService.generateInvoice(fixture.assignment(), fixture.installments().get(0));
+		Payment cancelled = payOne(fixture, invoice, PaymentMethod.CASH, "1000.00");
+		feeService.cancelPayment(cancelled, "Mistake", 9L);
+		Payment bounced = payOne(fixture, invoice, PaymentMethod.BANK_TRANSFER, "1000.00");
+		feeService.bouncePayment(bounced);
+
+		assertThatThrownBy(() -> feeService.cancelPayment(paymentRepository.findById(cancelled.getId()).orElseThrow(), "Again", 9L))
+				.isInstanceOf(InvalidRequestException.class);
+		assertThatThrownBy(() -> feeService.cancelPayment(paymentRepository.findById(bounced.getId()).orElseThrow(), "Again", 9L))
+				.isInstanceOf(InvalidRequestException.class);
+		assertThat(invoiceRepository.findById(invoice.getId()).orElseThrow().getAmountPaid()).isEqualByComparingTo("0.00");
+	}
+
+	@Test
+	void cancellingNeedsAReasonAndAnApprover() {
+		Fixture fixture = setUpFixture("fee-cancel-blank-school", "ADM-314");
+		Invoice invoice = feeService.generateInvoice(fixture.assignment(), fixture.installments().get(0));
+		Payment payment = payOne(fixture, invoice, PaymentMethod.CASH, "1000.00");
+
+		assertThatThrownBy(() -> feeService.cancelPayment(payment, "   ", 9L)).isInstanceOf(InvalidRequestException.class);
+		assertThatThrownBy(() -> feeService.cancelPayment(payment, "Mistake", null)).isInstanceOf(InvalidRequestException.class);
+		assertThatThrownBy(() -> feeService.cancelPayment(payment, "x".repeat(501), 9L)).isInstanceOf(InvalidRequestException.class);
+		assertThat(paymentRepository.findById(payment.getId()).orElseThrow().getStatus()).isEqualTo(PaymentStatus.CLEARED);
+		assertThat(invoiceRepository.findById(invoice.getId()).orElseThrow().getAmountPaid()).isEqualByComparingTo("1000.00");
+	}
+
+	@Test
+	void onlyChequeAndBankTransferPaymentsCanBounce() {
+		Fixture fixture = setUpFixture("fee-bounce-cash-school", "ADM-315");
+		Invoice invoice = feeService.generateInvoice(fixture.assignment(), fixture.installments().get(0));
+		Payment cash = payOne(fixture, invoice, PaymentMethod.CASH, "1000.00");
+
+		assertThatThrownBy(() -> feeService.bouncePayment(cash)).isInstanceOf(InvalidRequestException.class);
+		assertThat(paymentRepository.findById(cash.getId()).orElseThrow().getStatus()).isEqualTo(PaymentStatus.CLEARED);
+		assertThat(invoiceRepository.findById(invoice.getId()).orElseThrow().getAmountPaid()).isEqualByComparingTo("1000.00");
+	}
+
 	@Test
 	void refundReducesAmountPaidAsAnAdditiveReversal() {
 		Fixture fixture = setUpFixture("fee-refund-school", "ADM-303");

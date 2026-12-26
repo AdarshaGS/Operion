@@ -38,7 +38,7 @@ describe("FeeCategoriesPanel collect-at-admission", () => {
 		expect(await screen.findByText(HELPER)).toBeInTheDocument();
 		fireEvent.change(screen.getByLabelText(/Code/), { target: { value: "ADM" } });
 		fireEvent.change(screen.getByLabelText(/^Name/), { target: { value: "Admission Fee" } });
-		const box = screen.getByRole("checkbox", { name: "Collect at admission" });
+		const box = screen.getByRole("checkbox", { name: "Apply automatically on enrolment" });
 		expect(box).not.toBeChecked();
 		fireEvent.click(box);
 		fireEvent.click(screen.getByRole("button", { name: "Add" }));
@@ -71,12 +71,12 @@ describe("FeeCategoriesPanel collect-at-admission", () => {
 		vi.mocked(updateFeeCategoryAdmission).mockResolvedValue({ ...TUITION, requiredAtAdmission: true });
 		render(<FeeCategoriesPanel />);
 
-		const box = await screen.findByRole("checkbox", { name: "Collect Tuition Fee at admission" });
+		const box = await screen.findByRole("checkbox", { name: "Apply Tuition Fee automatically on enrolment" });
 		expect(box).not.toBeChecked();
 		vi.mocked(listFeeCategories).mockResolvedValue([{ ...TUITION, requiredAtAdmission: true }]);
 		fireEvent.click(box);
 
 		await waitFor(() => expect(updateFeeCategoryAdmission).toHaveBeenCalledWith(5, true));
-		await waitFor(() => expect(screen.getByRole("checkbox", { name: "Collect Tuition Fee at admission" })).toBeChecked());
+		await waitFor(() => expect(screen.getByRole("checkbox", { name: "Apply Tuition Fee automatically on enrolment" })).toBeChecked());
 	});
 });

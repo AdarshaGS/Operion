@@ -2,6 +2,7 @@ package com.operion.finance;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Comparator;
 import java.util.List;
@@ -311,16 +312,51 @@ public class FeeService {
 		return payment;
 	}
 
-	/** Reverses every allocation's effect on its invoice's amountPaid - never deletes the payment or its allocations. */
+	/**
+	 * Reverses every allocation's effect on its invoice's amountPaid - never deletes the payment or its allocations.
+	 * Only cheque and bank-transfer payments can bounce; anything else is cancelled instead.
+	 */
 	@Transactional
 	public Payment bouncePayment(Payment payment) {
+		if (payment.getPaymentMethod() != PaymentMethod.CHEQUE && payment.getPaymentMethod() != PaymentMethod.BANK_TRANSFER) {
+			throw new InvalidRequestException("Only a cheque or bank transfer payment can be marked bounced; cancel the payment instead");
+		}
+		payment.markBounced();
+		reverseAllocations(payment);
+		Payment saved = paymentRepository.save(payment);
+		audit("Payment", saved.getId(), "PAYMENT_BOUNCED", null, saved.getAmount());
+		return saved;
+	}
+
+	/**
+	 * Cancels a CLEARED payment entered by mistake: reverses its allocations (net of any refunds already made) and
+	 * marks it CANCELLED, keeping the receipt number (never reused). Any method is allowed, including ONLINE - but
+	 * cancelling a gateway payment only reverses the books; it does NOT return money to the payer.
+	 */
+	@Transactional
+	public Payment cancelPayment(Payment payment, String reason, Long approvedBy) {
+		requireReasonAndApprover(reason, approvedBy);
+		String trimmed = reason.trim();
+		if (trimmed.length() > 500) {
+			throw new InvalidRequestException("The cancellation reason must be at most 500 characters");
+		}
+		if (payment.getStatus() != PaymentStatus.CLEARED) {
+			throw new InvalidRequestException("Only a cleared payment can be cancelled (this one is " + payment.getStatus() + ")");
+		}
+		payment.markCancelled(trimmed, approvedBy, TenantContext.getActorId(), Instant.now());
+		reverseAllocations(payment);
+		Payment saved = paymentRepository.save(payment);
+		audit("Payment", saved.getId(), "PAYMENT_CANCELLED", null, saved.getAmount());
+		return saved;
+	}
+
+	private void reverseAllocations(Payment payment) {
 		List<PaymentAllocation> allocations = paymentAllocationRepository.findByPaymentId(payment.getId()).stream()
 				.sorted(Comparator.comparing((PaymentAllocation a) -> a.getInvoice().getId()))
 				.toList();
-		// Lock only - a bounce never reverts a CLEARED student - but taking the enrollment first keeps the lock order
+		// Lock only - a bounce/cancel never reverts a CLEARED student - but taking the enrollment first keeps the lock order
 		// consistent with a concurrent payment that holds it and is about to read this payment's sibling invoices.
 		lockAdmissionEnrollments(allocations.stream().map(a -> a.getInvoice().getId()).toList());
-		payment.markBounced();
 		for (PaymentAllocation allocation : allocations) {
 			Invoice invoice = lockInvoice(allocation.getInvoice().getId());
 			BigDecimal alreadyRefunded = refundRepository.findByPaymentId(payment.getId()).stream()
@@ -330,9 +366,6 @@ public class FeeService {
 			invoice.reversePayment(allocation.getAllocatedAmount().subtract(alreadyRefunded));
 			invoiceRepository.save(invoice);
 		}
-		Payment saved = paymentRepository.save(payment);
-		audit("Payment", saved.getId(), "PAYMENT_BOUNCED", null, saved.getAmount());
-		return saved;
 	}
 
 	@Transactional
@@ -342,8 +375,8 @@ public class FeeService {
 		if (amount == null || amount.signum() <= 0) {
 			throw new InvalidRequestException("A refund amount must be greater than zero");
 		}
-		if (payment.getStatus() == PaymentStatus.BOUNCED) {
-			throw new InvalidRequestException("A bounced payment cannot be refunded");
+		if (payment.getStatus() != PaymentStatus.CLEARED) {
+			throw new InvalidRequestException("A " + payment.getStatus().name().toLowerCase() + " payment cannot be refunded");
 		}
 		BigDecimal paidToInvoice = paymentAllocationRepository.findByPaymentId(payment.getId()).stream()
 				.filter(a -> a.getInvoice().getId().equals(invoice.getId()))

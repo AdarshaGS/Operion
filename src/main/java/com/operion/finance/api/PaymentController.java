@@ -37,10 +37,12 @@ public class PaymentController {
 	private final PaymentAllocationRepository paymentAllocationRepository;
 	private final AcademicYearRepository academicYearRepository;
 	private final ReceiptService receiptService;
+	private final FeeApproverPolicy feeApproverPolicy;
 
 	public PaymentController(FeeService feeService, PaymentRepository paymentRepository,
 			PaymentAllocationRepository paymentAllocationRepository, AcademicYearRepository academicYearRepository,
-			ReceiptService receiptService) {
+			ReceiptService receiptService, FeeApproverPolicy feeApproverPolicy) {
+		this.feeApproverPolicy = feeApproverPolicy;
 		this.receiptService = receiptService;
 		this.feeService = feeService;
 		this.paymentRepository = paymentRepository;
@@ -73,6 +75,16 @@ public class PaymentController {
 	public PaymentResponse bounce(@PathVariable Long paymentId) {
 		Payment payment = findPayment(paymentId);
 		return PaymentResponse.from(feeService.bouncePayment(payment));
+	}
+
+	/** Voids a mistaken CLEARED payment. Reverses the books only - for an ONLINE/gateway payment no money is returned. */
+	@PostMapping("/{paymentId}/cancel")
+	@RequirePermission("FEE_PAYMENT_CANCEL")
+	public PaymentResponse cancel(@PathVariable Long paymentId, @RequestBody CancelPaymentRequest request) {
+		RequestChecks.required(request.approvedBy(), "approvedBy");
+		Payment payment = findPayment(paymentId);
+		feeApproverPolicy.requireEligible(request.approvedBy());
+		return PaymentResponse.from(feeService.cancelPayment(payment, request.reason(), request.approvedBy()));
 	}
 
 	@GetMapping("/{paymentId}")

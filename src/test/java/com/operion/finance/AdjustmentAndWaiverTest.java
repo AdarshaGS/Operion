@@ -221,7 +221,7 @@ class AdjustmentAndWaiverTest {
 				new org.springframework.beans.factory.support.StaticListableBeanFactory(java.util.Map.of("a",
 						new AuditLogService(auditLogRepository, new ObjectMapper()))).getBeanProvider(AuditLogService.class));
 
-		Payment payment = audited.recordPayment(fixture.academicYear(), new BigDecimal("2000.00"), PaymentMethod.CASH,
+		Payment payment = audited.recordPayment(fixture.academicYear(), new BigDecimal("2000.00"), PaymentMethod.BANK_TRANSFER,
 				LocalDate.of(2025, 6, 20), null, List.of(new AllocationInput(fixture.invoice().getId(), new BigDecimal("2000.00"))));
 		Invoice invoice = invoiceRepository.findById(fixture.invoice().getId()).orElseThrow();
 		audited.recordAdjustment(invoice, new BigDecimal("100.00"), "Fix", 7L, LocalDate.of(2025, 6, 21), null, null);

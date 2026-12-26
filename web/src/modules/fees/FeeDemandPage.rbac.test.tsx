@@ -1,4 +1,5 @@
 import { render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as AuthContext from "../../auth/AuthContext";
 
@@ -41,7 +42,7 @@ describe("FeeDemandPage permission gating", () => {
 
 	it("shows reminder sending, row selection and bulk invoicing to a caller holding the fee permissions", async () => {
 		grant("FEE_REMINDER_SEND", "FEE_INVOICE_MANAGE");
-		render(<FeeDemandPage />);
+		render(<MemoryRouter><FeeDemandPage /></MemoryRouter>);
 
 		expect(await screen.findByText("INV-1")).toBeInTheDocument();
 		expect(screen.getByRole("button", { name: /send reminders/i })).toBeInTheDocument();
@@ -51,7 +52,7 @@ describe("FeeDemandPage permission gating", () => {
 
 	it("keeps the overdue list readable but drops every mutation control without the permissions", async () => {
 		grant("FEE_VIEW");
-		render(<FeeDemandPage />);
+		render(<MemoryRouter><FeeDemandPage /></MemoryRouter>);
 
 		expect(await screen.findByText("INV-1")).toBeInTheDocument();
 		await waitFor(() => expect(screen.queryByRole("button", { name: /send reminders/i })).not.toBeInTheDocument());

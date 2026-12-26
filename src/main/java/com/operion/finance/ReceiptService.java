@@ -105,9 +105,9 @@ public class ReceiptService {
 				.findFirstByDocumentKindAndSubjectTypeAndSubjectIdOrderByIdDesc(IssuedDocumentKind.RECEIPT, SUBJECT_TYPE, paymentId)
 				.orElseGet(() -> issue(payment));
 
-		boolean cancelled = payment.getStatus() == PaymentStatus.BOUNCED;
+		boolean cancelled = payment.getStatus() != PaymentStatus.CLEARED;
 		if (cancelled) {
-			document.cancel("Payment bounced");
+			document.cancel(payment.getStatus() == PaymentStatus.BOUNCED ? "Payment bounced" : "Payment cancelled");
 		}
 		if (officePrint) {
 			document.recordPrint(TenantContext.getActorId());

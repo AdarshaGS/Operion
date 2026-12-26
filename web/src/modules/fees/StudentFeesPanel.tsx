@@ -34,7 +34,7 @@ import { listFeeCategories, type FeeCategoryResponse } from "../../api/feeCatego
 import { listFeeStructureGroups } from "../../api/feeStructureGroups";
 import { listFeeStructures, type FeeStructureResponse } from "../../api/feeStructures";
 import { generateInvoice, listInvoices, type InvoiceResponse } from "../../api/invoices";
-import { bouncePayment, downloadReceipt, listPayments, recordPayment, type AllocationEntry, type PaymentResponse } from "../../api/payments";
+import { bouncePayment, cancelPayment, downloadReceipt, listPayments, recordPayment, type AllocationEntry, type PaymentResponse } from "../../api/payments";
 import { recordRefund } from "../../api/refunds";
 import { recordWaiver } from "../../api/waivers";
 import { colors } from "../../theme";
@@ -65,8 +65,8 @@ const INVOICE_STATUS_COLOR: Record<string, "success" | "warning" | "default"> = 
 	PAID: "success",
 };
 
-const PAYMENT_STATUS_LABEL: Record<string, string> = { CLEARED: "Cleared", BOUNCED: "Bounced" };
-const PAYMENT_STATUS_COLOR: Record<string, "success" | "error"> = { CLEARED: "success", BOUNCED: "error" };
+const PAYMENT_STATUS_LABEL: Record<string, string> = { CLEARED: "Cleared", BOUNCED: "Bounced", CANCELLED: "Cancelled" };
+const PAYMENT_STATUS_COLOR: Record<string, "success" | "error" | "default"> = { CLEARED: "success", BOUNCED: "error", CANCELLED: "default" };
 
 function currency(amount: number): string {
 	return `₹${amount.toLocaleString("en-IN")}`;
@@ -119,6 +119,9 @@ export function StudentFeesPanel({ studentEnrollmentId, academicYearId, schoolCl
 	const [receiptDialogPayment, setReceiptDialogPayment] = useState<PaymentResponse | null>(null);
 
 	const [refundDialogPayment, setRefundDialogPayment] = useState<PaymentResponse | null>(null);
+	const [cancelDialogPayment, setCancelDialogPayment] = useState<PaymentResponse | null>(null);
+	const [cancelReason, setCancelReason] = useState("");
+	const [cancelApprovedBy, setCancelApprovedBy] = useState("");
 	const [refundInvoiceId, setRefundInvoiceId] = useState("");
 	const [refundAmount, setRefundAmount] = useState("");
 	const [refundReason, setRefundReason] = useState("");
@@ -175,7 +178,7 @@ export function StudentFeesPanel({ studentEnrollmentId, academicYearId, schoolCl
 
 	useEffect(() => {
 		setDialogError(null);
-	}, [assignDialogOpen, invoiceDialogAssignment, paymentDialogOpen, refundDialogPayment, adjustmentDialogInvoice, waiverDialogInvoice]);
+	}, [assignDialogOpen, invoiceDialogAssignment, paymentDialogOpen, refundDialogPayment, cancelDialogPayment, adjustmentDialogInvoice, waiverDialogInvoice]);
 
 	function structureFor(id: number): FeeStructureResponse | undefined {
 		return feeStructures.find((s) => s.id === id);
@@ -335,6 +338,27 @@ export function StudentFeesPanel({ studentEnrollmentId, academicYearId, schoolCl
 			refresh();
 		} catch (err) {
 			setError(err instanceof ApiError ? err.message : "Failed to mark payment bounced");
+		} finally {
+			setSubmitting(false);
+		}
+	}
+
+	function openCancelDialog(payment: PaymentResponse) {
+		setCancelReason("");
+		setCancelApprovedBy("");
+		setCancelDialogPayment(payment);
+	}
+
+	async function handleCancelPayment(event: FormEvent) {
+		event.preventDefault();
+		if (!cancelDialogPayment) return;
+		setSubmitting(true);
+		try {
+			await cancelPayment(cancelDialogPayment.id, cancelReason, Number(cancelApprovedBy));
+			setCancelDialogPayment(null);
+			refresh();
+		} catch (err) {
+			setDialogError(err instanceof ApiError ? err.message : "Failed to cancel payment");
 		} finally {
 			setSubmitting(false);
 		}
@@ -655,13 +679,20 @@ export function StudentFeesPanel({ studentEnrollmentId, academicYearId, schoolCl
 															Receipt
 														</Button>
 														<Can anyOf={["FEE_REFUND_APPROVE"]}>
-															<Button size="small" onClick={() => openRefundDialog(payment)} disabled={payment.status === "BOUNCED"}>
+															<Button size="small" onClick={() => openRefundDialog(payment)} disabled={payment.status !== "CLEARED"}>
 																Refund
 															</Button>
 														</Can>
-														<Can anyOf={["FEE_COLLECT"]}>
-															<Button size="small" color="error" onClick={() => handleBounce(payment)} disabled={payment.status === "BOUNCED"}>
-																Mark bounced
+														{(payment.paymentMethod === "CHEQUE" || payment.paymentMethod === "BANK_TRANSFER") && (
+															<Can anyOf={["FEE_COLLECT"]}>
+																<Button size="small" color="error" onClick={() => handleBounce(payment)} disabled={payment.status !== "CLEARED"}>
+																	Mark bounced
+																</Button>
+															</Can>
+														)}
+														<Can anyOf={["FEE_PAYMENT_CANCEL"]}>
+															<Button size="small" color="error" onClick={() => openCancelDialog(payment)} disabled={payment.status !== "CLEARED"}>
+																Cancel payment
 															</Button>
 														</Can>
 												</Stack>
@@ -910,6 +941,33 @@ export function StudentFeesPanel({ studentEnrollmentId, academicYearId, schoolCl
 					<Button onClick={() => setRefundDialogPayment(null)}>Cancel</Button>
 					<Button type="submit" variant="contained" disabled={submitting || !refundInvoiceId || !refundAmount || !refundReason || !refundApprovedBy}>
 						Refund
+					</Button>
+				</DialogActions>
+			</Dialog>
+
+			<Dialog open={cancelDialogPayment !== null} onClose={() => setCancelDialogPayment(null)} component="form" onSubmit={handleCancelPayment} fullWidth maxWidth="xs">
+				<DialogTitle>Cancel payment {cancelDialogPayment?.receiptNumber}</DialogTitle>
+				<DialogContent>
+					{dialogError && <DialogErrorAlert>{dialogError}</DialogErrorAlert>}
+					<Stack spacing={2} sx={{ mt: 1 }}>
+						<Alert severity="warning">
+							This reverses the payment in the books and marks the receipt cancelled. It does not return any money
+							{cancelDialogPayment?.paymentMethod === "ONLINE" ? " - an online (gateway) payment must be refunded through the gateway separately" : ""}. The receipt number is not reused.
+						</Alert>
+						<TextField label="Reason" value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} required fullWidth slotProps={{ htmlInput: { maxLength: 500 } }} />
+						<Autocomplete
+							options={feeApprovers}
+							getOptionLabel={(a) => a.name}
+							value={approverFor(cancelApprovedBy)}
+							onChange={(_, value) => setCancelApprovedBy(value ? String(value.userId) : "")}
+							renderInput={(params) => <TextField {...params} label="Approved by" required />}
+						/>
+					</Stack>
+				</DialogContent>
+				<DialogActions>
+					<Button onClick={() => setCancelDialogPayment(null)}>Back</Button>
+					<Button type="submit" variant="contained" color="error" disabled={submitting || !cancelReason.trim() || !cancelApprovedBy}>
+						Cancel payment
 					</Button>
 				</DialogActions>
 			</Dialog>

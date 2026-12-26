@@ -95,7 +95,7 @@ export function FeeCategoriesPanel() {
 								<TableCell>Name</TableCell>
 								<TableCell>Description</TableCell>
 								<TableCell>Type</TableCell>
-								<TableCell>Collect at admission</TableCell>
+								<TableCell>Apply automatically on enrolment</TableCell>
 								<TableCell>Status</TableCell>
 							</TableRow>
 						</TableHead>
@@ -111,7 +111,7 @@ export function FeeCategoriesPanel() {
 											size="small"
 											checked={category.requiredAtAdmission}
 											onChange={(e) => handleToggleAdmission(category, e.target.checked)}
-											slotProps={{ input: { "aria-label": `Collect ${category.name} at admission` } }}
+											slotProps={{ input: { "aria-label": `Apply ${category.name} automatically on enrolment` } }}
 										/>
 									</TableCell>
 									<TableCell>
@@ -141,7 +141,7 @@ export function FeeCategoriesPanel() {
 						<Box>
 							<FormControlLabel
 								control={<Checkbox checked={requiredAtAdmission} onChange={(e) => setRequiredAtAdmission(e.target.checked)} />}
-								label="Collect at admission"
+								label="Apply automatically on enrolment"
 							/>
 							<FormHelperText sx={{ mt: -0.5, ml: 4 }}>
 								Students are invoiced this fee's first instalment when enrolled, and must pay it to clear admission.

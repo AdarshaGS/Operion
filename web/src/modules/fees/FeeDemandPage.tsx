@@ -14,7 +14,11 @@ import TableContainer from "@mui/material/TableContainer";
 import TableHead from "@mui/material/TableHead";
 import TableRow from "@mui/material/TableRow";
 import TextField from "@mui/material/TextField";
+import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
+import IconButton from "@mui/material/IconButton";
+import ArrowBackIcon from "@mui/icons-material/ArrowBack";
+import { useNavigate } from "react-router-dom";
 import NotificationsActiveIcon from "@mui/icons-material/NotificationsActive";
 import { Can } from "../../auth/Can";
 import { useCan } from "../../auth/useCan";
@@ -38,6 +42,7 @@ function currency(amount: number): string {
  * (every campus under "All campuses"): the class filter lists that campus's classes and only its
  * invoices are listed, selectable and reminded. */
 export function FeeDemandPage() {
+	const navigate = useNavigate();
 	const [classes, setClasses] = useState<SchoolClassResponse[]>([]);
 	const schoolClassLabel = useSchoolClassLabel();
 	// The row checkboxes only feed "Send reminders", so they go with that permission.
@@ -134,6 +139,16 @@ export function FeeDemandPage() {
 
 	return (
 		<Stack spacing={3}>
+			<Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
+				<Tooltip title="Back to fees">
+					<IconButton onClick={() => navigate("/fees")} aria-label="Back to fees" sx={{ ml: -1 }}>
+						<ArrowBackIcon />
+					</IconButton>
+				</Tooltip>
+				<Typography variant="h4" component="h1">
+					Fee demand
+				</Typography>
+			</Stack>
 			<Can anyOf={["FEE_INVOICE_MANAGE"]}>
 				<BulkInvoicePanel classes={classes} onGenerated={refresh} />
 			</Can>

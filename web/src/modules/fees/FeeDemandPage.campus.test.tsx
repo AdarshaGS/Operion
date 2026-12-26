@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { setSelectedCampusId } from "../../layout/selectedCampus";
 
@@ -48,7 +49,7 @@ async function options(index: number): Promise<string[]> {
 
 describe("FeeDemandPage campus scope", () => {
 	it("shows every campus's overdue invoices and classes under All campuses", async () => {
-		render(<FeeDemandPage />);
+		render(<MemoryRouter><FeeDemandPage /></MemoryRouter>);
 		await screen.findByText("INV-100");
 		expect(screen.getByText("INV-200")).toBeInTheDocument();
 		await waitFor(async () => expect(await options(1)).toEqual(["All classes", "LKG Main", "LKG Branch", "UKG Branch"]));
@@ -57,7 +58,7 @@ describe("FeeDemandPage campus scope", () => {
 
 	it("lists only the picked campus's overdue invoices and class filter options", async () => {
 		act(() => setSelectedCampusId(2));
-		render(<FeeDemandPage />);
+		render(<MemoryRouter><FeeDemandPage /></MemoryRouter>);
 		await screen.findByText("INV-200");
 		expect(screen.queryByText("INV-100")).toBeNull();
 		await waitFor(async () => expect(await options(1)).toEqual(["All classes", "LKG Branch", "UKG Branch"]));
@@ -65,7 +66,7 @@ describe("FeeDemandPage campus scope", () => {
 	});
 
 	it("labels an invoice's class from every class, never only the campus's (display is not filtered)", async () => {
-		render(<FeeDemandPage />);
+		render(<MemoryRouter><FeeDemandPage /></MemoryRouter>);
 		const row = (await screen.findByText("INV-200")).closest("tr") as HTMLElement;
 		await waitFor(() => expect(within(row).getByText("LKG Branch")).toBeInTheDocument());
 		// switch to the campus that does NOT own the class: the invoice is hidden (a list), but nothing else breaks
@@ -76,7 +77,7 @@ describe("FeeDemandPage campus scope", () => {
 
 	it("bulk invoice generation with a campus picked runs once per class of that campus, never organisation-wide", async () => {
 		act(() => setSelectedCampusId(2));
-		render(<FeeDemandPage />);
+		render(<MemoryRouter><FeeDemandPage /></MemoryRouter>);
 		await waitFor(async () => expect(await options(1)).toContain("LKG Branch"));
 		await waitFor(() => expect(screen.getByRole("button", { name: "Preview" })).toBeEnabled());
 		fireEvent.click(screen.getByRole("button", { name: "Preview" }));
@@ -86,7 +87,7 @@ describe("FeeDemandPage campus scope", () => {
 	});
 
 	it("bulk invoice generation under All campuses stays one organisation-wide call", async () => {
-		render(<FeeDemandPage />);
+		render(<MemoryRouter><FeeDemandPage /></MemoryRouter>);
 		await waitFor(() => expect(screen.getByRole("button", { name: "Preview" })).toBeEnabled());
 		fireEvent.click(screen.getByRole("button", { name: "Preview" }));
 		await waitFor(() => expect(bulkGenerateInvoices).toHaveBeenCalledTimes(1));
@@ -95,8 +96,21 @@ describe("FeeDemandPage campus scope", () => {
 
 	it("explains a campus with no classes and disables the bulk preview", async () => {
 		act(() => setSelectedCampusId(99));
-		render(<FeeDemandPage />);
+		render(<MemoryRouter><FeeDemandPage /></MemoryRouter>);
 		expect((await screen.findAllByText("No classes in the selected campus and academic year.")).length).toBeGreaterThan(0);
 		expect(screen.getByRole("button", { name: "Preview" })).toBeDisabled();
+	});
+
+	it("has a Back arrow that goes one level up to /fees", async () => {
+		render(
+			<MemoryRouter initialEntries={["/fees/demand"]}>
+				<Routes>
+					<Route path="/fees/demand" element={<FeeDemandPage />} />
+					<Route path="/fees" element={<div>FEES PARENT</div>} />
+				</Routes>
+			</MemoryRouter>,
+		);
+		fireEvent.click(await screen.findByRole("button", { name: "Back to fees" }));
+		expect(await screen.findByText("FEES PARENT")).toBeInTheDocument();
 	});
 });

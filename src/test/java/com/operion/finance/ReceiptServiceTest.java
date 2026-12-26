@@ -197,7 +197,7 @@ class ReceiptServiceTest {
 	}
 
 	private Payment pay(Fixture fixture, String amount, AllocationInput... allocations) {
-		return feeService.recordPayment(fixture.year(), new BigDecimal(amount), PaymentMethod.UPI, LocalDate.of(2025, 6, 10), null,
+		return feeService.recordPayment(fixture.year(), new BigDecimal(amount), PaymentMethod.BANK_TRANSFER, LocalDate.of(2025, 6, 10), null,
 				List.of(allocations), "UTR123456", null);
 	}
 
