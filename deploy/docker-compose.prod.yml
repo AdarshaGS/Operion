@@ -1,0 +1,112 @@
+# PRODUCTION stack for ONE Linux VM: Caddy (HTTPS) -> backend + frontend -> MySQL.
+# Run from the repo root:
+#   docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env up -d --build
+# Only Caddy publishes ports (80, 443). MySQL, backend and frontend are reachable on the internal network only.
+# Every secret comes from deploy/.env; `${VAR:?...}` makes compose refuse to start when one is missing.
+name: operion
+
+services:
+  mysql:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?set MYSQL_ROOT_PASSWORD in deploy/.env}
+      # Read by deploy/mysql-init/01-databases.sh (first start only).
+      DB_USERNAME: ${DB_USERNAME:-operion_app}
+      DB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in deploy/.env}
+      REPORTING_DB_PASSWORD: ${REPORTING_DB_PASSWORD:?set REPORTING_DB_PASSWORD in deploy/.env}
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
+      - --innodb-buffer-pool-size=512M
+      - --max-connections=100
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - ./mysql-init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "MYSQL_PWD=\"$$MYSQL_ROOT_PASSWORD\" mysqladmin ping -h 127.0.0.1 -uroot --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
+
+  backend:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      # Leave room for MySQL (~1 GB), Caddy, nginx and the OS on a 4 GB VM.
+      JAVA_TOOL_OPTIONS: -Xms256m -Xmx1g
+      TZ: Asia/Kolkata
+      # School DB, platform DB (Flyway runs both migration sets at startup) and the reporting connection.
+      DB_URL: jdbc:mysql://mysql:3306/operion_school
+      DB_USERNAME: ${DB_USERNAME:-operion_app}
+      DB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in deploy/.env}
+      PLATFORM_DB_URL: jdbc:mysql://mysql:3306/operion_platform
+      PLATFORM_DB_USERNAME: ${DB_USERNAME:-operion_app}
+      PLATFORM_DB_PASSWORD: ${PLATFORM_DB_PASSWORD:-${DB_PASSWORD}}
+      # Saved-report SQL runs as the SELECT-only reporting_ro user (created by the init script).
+      REPORTING_DB_URL: jdbc:mysql://mysql:3306/operion_school
+      REPORTING_DB_USERNAME: reporting_ro
+      REPORTING_DB_PASSWORD: ${REPORTING_DB_PASSWORD:?set REPORTING_DB_PASSWORD in deploy/.env}
+      # Secrets checked by SecretsGuard.
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in deploy/.env}
+      PLATFORM_JWT_SECRET: ${PLATFORM_JWT_SECRET:?set PLATFORM_JWT_SECRET in deploy/.env}
+      INTEGRATION_SECRET_KEY: ${INTEGRATION_SECRET_KEY:?set INTEGRATION_SECRET_KEY in deploy/.env}
+      PLATFORM_ADMIN_PASSWORD: ${PLATFORM_ADMIN_PASSWORD:?set PLATFORM_ADMIN_PASSWORD in deploy/.env}
+      # Public URL and CORS/WebSocket origin.
+      FRONTEND_BASE_URL: https://${DOMAIN:?set DOMAIN in deploy/.env}
+      APP_CORS_ALLOWED_ORIGINS: https://${DOMAIN}
+      # Caddy is the only proxy hop and sets X-Forwarded-For; without this every client looks like Caddy's IP
+      # to the login/OTP rate limiters.
+      APP_SECURITY_TRUSTED_PROXY_HEADER: X-Forwarded-For
+      # Optional integrations (empty is fine).
+      RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID:-}
+      RAZORPAY_KEY_SECRET: ${RAZORPAY_KEY_SECRET:-}
+      RAZORPAY_WEBHOOK_SECRET: ${RAZORPAY_WEBHOOK_SECRET:-}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      RESEND_SENDER_EMAIL: ${RESEND_SENDER_EMAIL:-}
+      RESEND_SENDER_NAME: ${RESEND_SENDER_NAME:-Operion}
+      # The in-app backup needs mysqldump, which the backend image does not contain; backups are done by
+      # deploy/backup.sh on the host instead (see deploy/README.md).
+      BACKUP_ENABLED: "false"
+    volumes:
+      - app-data:/app/data
+
+  frontend:
+    build:
+      context: ../web
+      dockerfile: Dockerfile
+      args:
+        # Empty = same origin: the browser calls https://DOMAIN/api/... and Caddy routes it to the backend.
+        VITE_API_BASE_URL: ""
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on:
+      - backend
+      - frontend
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN in deploy/.env}
+      ACME_EMAIL: ${ACME_EMAIL:?set ACME_EMAIL in deploy/.env}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+volumes:
+  mysql-data:
+  app-data:
+  caddy-data:
+  caddy-config:

@@ -10,12 +10,12 @@ Source: **WT** = reported by the owner during the walkthrough; **OBS** = noticed
 | ID | Where | What | Source | Status |
 |---|---|---|---|---|
 | UX-1 | Organisation details → Invoices → "Generate invoice" dialog | Amount is optional. Make it mandatory and require a value greater than 0 (no negative or zero). Backend must enforce the same rule, not just the form. Today a blank amount bills ₹150 × active students; decide whether that fallback goes away. | WT | fixed (uncommitted): amount required and > 0 in form and backend; rate × headcount fallback removed |
-| UX-2 | Organisation details (platform) | Contacts, Follow-ups and Activity always show, even when empty. Show a section only when it has data; otherwise tuck them behind a "⋯" (3-dots) menu. | WT | open |
+| UX-2 | Organisation details (platform) | Contacts, Follow-ups and Activity always show, even when empty. Show a section only when it has data; otherwise tuck them behind a "⋯" (3-dots) menu. | WT | fixed - empty Contacts / Follow-ups / Activity hidden, reopened from a "..." menu; awaiting your validation |
 | UX-3 | Organisation details (platform), and other pages | Layout wastes space (large padding, sections stacked full-width with big empty areas). Use the page spacing properly. | WT | open |
 | UX-4 | Invoices | "Invoice correction is required." The owner has not yet said what is wrong — **needs detail before it can be fixed.** | WT | open — needs detail |
-| UX-5 | Platform → Payments (and every other platform page) | Add a back-arrow button on every page. On Payments, remove the small "BILLING" label above the title. Read as: remove the section eyebrow label on every page, to be confirmed. | WT | open |
+| UX-5 | Platform → Payments (and every other platform page) | Add a back-arrow button on every page. On Payments, remove the small "BILLING" label above the title. Read as: remove the section eyebrow label on every page, to be confirmed. | WT | fixed and validated by owner (back arrow added, eyebrow label removed) |
 | UX-6 | System health | Need an option to edit secrets from this page. | WT | open — scope to decide (which secrets, who may edit, how they are stored and masked; security-sensitive) |
-| UX-7 | Platform settings | Remove the extra "SETTINGS" label above the title; add a back-arrow button. | WT | open |
+| UX-7 | Platform settings | Remove the extra "SETTINGS" label above the title; add a back-arrow button. | WT | fixed and validated by owner (back arrow added, eyebrow label removed) |
 | UX-8 | Leads | Offer more than one view: list and grid (alongside the current board of stages). | WT | open |
 
 ## Seen in the screenshots, not yet confirmed

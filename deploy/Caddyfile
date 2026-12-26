@@ -1,0 +1,33 @@
+# Caddy obtains and renews the Let's Encrypt certificate for {$DOMAIN} automatically (DNS must point here and
+# ports 80/443 must be open).
+#
+# Routing: Caddy sends /api/*, /ws* (SockJS/STOMP messaging) and /uploads/* straight to the backend, and everything
+# else to the frontend nginx (static SPA). Chosen over "everything via the frontend's nginx" because that nginx only
+# proxies /api/ - it has no /ws or /uploads route, so those would break - and this way nginx.conf stays untouched.
+{
+	email {$ACME_EMAIL}
+}
+
+{$DOMAIN} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+		-Server
+	}
+
+	@backend path /api/* /ws /ws/* /uploads/*
+	handle @backend {
+		# The backend's rate limiters read X-Forwarded-For (APP_SECURITY_TRUSTED_PROXY_HEADER); overwrite any
+		# client-supplied value with the real peer address.
+		reverse_proxy backend:8080 {
+			header_up X-Forwarded-For {remote_host}
+		}
+	}
+
+	handle {
+		reverse_proxy frontend:8080
+	}
+}

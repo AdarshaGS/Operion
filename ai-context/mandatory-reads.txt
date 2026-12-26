@@ -1,0 +1,5 @@
+# Files every session reads in full at start, one repo-relative path per line.
+# Budget: 80 KB in total, checked by ai-context/scripts/check-mandatory-reads.sh (run by load-context.sh).
+# Everything else is read on demand. See ai-context/load-context.md.
+CLAUDE.md
+ai-context/project-state.md

@@ -1,6 +1,6 @@
 # Mobile App Context — Parent/Student Companion (Operion)
 
-> Paste/load this file (alongside `load-context.md` and `erp-system-plan.md`) at the start of a session working on the Parent/Student mobile app. Not started yet — this is the design brief to open with, not a status report.
+> Paste/load this file (alongside `project-state.md` and `erp-system-plan.md`) at the start of a session working on the Parent/Student mobile app. Not started yet — this is the design brief to open with, not a status report.
 
 ## What this is
 
@@ -51,7 +51,7 @@ before building it.
 ## Constraints carried over from the rest of Operion
 
 - RBAC/permission enforcement still doesn't exist anywhere in Operion (biggest
-  standing gap, tracked in `load-context.md`). A mobile client hides admin actions in
+  standing gap, tracked in `project-state.md`). A mobile client hides admin actions in
   its UI, but that is not a security boundary — say this explicitly if it comes up,
   don't treat UI-hiding as sufficient.
 - JWT auth, same as the web portal — but a mobile app needs secure on-device token

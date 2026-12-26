@@ -12,7 +12,7 @@ directly (no BFF).
 Ten backend modules are built end to end: Foundation, Academic Foundation, Student
 Management, Attendance, Fees, Examinations, Communication, Transportation, Library,
 Inventory, and HR — each with a matching frontend module under `web/src/modules/`.
-See `ai-context/erp-system-plan.md` and `ai-context/load-context.md` for the full
+See `ai-context/erp-system-plan.md` and `ai-context/project-state.md` for the full
 design and current status.
 
 ## Prerequisites
@@ -147,7 +147,7 @@ web/src/
 - No SaaS/billing layer (`Organisation → Subscription → Plan → Usage → Billing`),
   deliberately deferred.
 
-See `ai-context/load-context.md` for the full, current list.
+See `ai-context/project-state.md` for the full, current list.
 
 ## Codebase knowledge graph (graphify)
 

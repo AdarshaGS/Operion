@@ -1,6 +1,6 @@
 # Flush Context — School ERP Platform (Operion)
 
-> Fill this in at the end of a work session and save it. It's the diff between "what load-context.md says the project is" and "what actually happened this session." Next session: read this alongside load-context.md, then fold anything durable back into load-context.md and clear this file for the next round.
+> Fill this in at the end of a work session and save it. It's the diff between "what project-state.md says the project is" and "what actually happened this session." Next session: read this alongside project-state.md, then fold anything durable back into project-state.md and clear this file for the next round.
 
 ## Session date
 
@@ -102,8 +102,143 @@ Academics frontend restructure — stabilisation item SCH-3 (`docs/stabilisation
 
 ---
 
+## Third session, 2026-12-26: Dedicated vs shared database per school (hybrid routing)
+
+Branch `feature/two-database-split`. Not committed or pushed yet: the user asked to commit and push, then asked for a security and code review first.
+
+### Decisions made
+
+- **Hybrid model:** each school is SHARED (one shared school DB, rows filtered by `@TenantId`) or DEDICATED (its own MySQL DB). Only the platform decides, through the `organisation_database` row (platform V10) and module-grouped `platform_configurations` (platform V9, `tenancy.*` keys, shaped like the user's `c_configuration` DDL plus a `module` column).
+- One routing point: a Hibernate `MultiTenantConnectionProvider` on the school persistence unit (`OrganisationConnectionProvider` + `TenantDataSourceRegistry`). The same tenant id picks the database and filters rows.
+- **Never fall back to shared:** a DEDICATED school with the master switch off, or with a status other than ACTIVE, gets 503. A tenant of -1/null goes to shared.
+- Existing schools move with **adopt** (copy rows by hand per the runbook, then the server migrates and verifies). **Register** only accepts schools with no data.
+- Settings pages are a read-only list plus a ⋮/Edit dialog (user feedback; saved to memory).
+
+### What was built
+
+Backend: V9/V10, `platform/settings/*`, `PlatformConfigurationController`, `DedicatedDatabaseService` + controller, registry/provider/`CrossDatabaseLookup`/migrator/startup migration, `ReportingDataSourceRouter`, backup dedicated targets, 503 mapping. Frontend: `PlatformConfigurationsPage`, `OrganisationDatabaseSection`. Runbook: `docs/runbooks/dedicated-database-upgrade.md`.
+
+### Verified
+
+- Live E2E on MySQL, on a separate backend on :8097 with scratch DBs, all cleaned up afterwards. Passed:
+  - switch off refuses; register refuses a school with data; adopt of an empty DB refuses and leaves it UNAVAILABLE (503 on login); adopt after the copy → ACTIVE
+  - writes and reads land in the right DB
+  - reports go through `reporting_ro` on the dedicated DB
+  - backup includes `school-org-<id>`
+  - kill switch is instant (503 for the dedicated school, the shared school unaffected); stale config version → 409; switch-back refused while ACTIVE
+  - restart auto-migrated the dedicated DB (V96 from another session)
+  - Brevo webhook found the row in the right DB
+- Isolated snapshot of exactly the files to commit: compiles; 13 classes / 93 tests pass; tsc clean; vitest 11/11.
+
+### Review findings (not fixed yet)
+
+- **Security High:** a newline in the dedicated DB password injects options into the mysqldump option file (`BackupService.escapeOption`). **Medium:** a database name starting with `-` becomes a mysqldump option (`validateJdbcUrl`); app reporting credentials are sent to an admin-chosen host; the pool cap fills permanently (no idle close); stale routes when several app instances run.
+- **Code:**
+  - scheduler loops have no catch, so one unavailable dedicated school stops that job for every school after it
+  - the config event fires before commit, so the route cache can go stale for up to the TTL
+  - the resolve/put vs evict race
+  - pool creation (5 s connect) runs under a global lock
+  - `requireNoSchoolData` fails under default_mode=DEDICATED
+  - startup migration marks a school UNAVAILABLE on a transient blip
+  - one decrypt failure aborts the whole backup
+  - webhook lookup fans out to every dedicated DB
+
+### Runbook / E2E findings
+
+- The copy step needs explicit column lists (generated column `periods.template_key`) and must copy `role_permissions` through `roles`.
+- Dropping a DB leaves `reporting_ro` grants behind.
+- Row ids overlap across databases.
+
+### Gotchas
+
+- `DedicatedDatabaseRoutingIntegrationTest` originally used another session's uncommitted `com.operion.configuration.GlobalConfiguration`. Switched to `FeeCategory`.
+- The index already held other sessions' staged changes (load-context rename, two deletions). Commit through a temporary index (`GIT_INDEX_FILE`), not `git commit -a`.
+- App.tsx, PlatformLayout.tsx and OrganisationDetailPage.tsx hold other sessions' hunks; only this work's lines were staged.
+- Port 8090 is taken by another local Java process.
+
+### Open decisions (user)
+
+- `is_trap_door` meaning
+- reject unknown org ids?
+- backup unhealthy on a partial failure?
+- same or a separate MySQL server
+- privileges for the migrating user
+- per-org reporting credentials
+- several app instances in production?
+
+### Next step
+
+1. Fix the security High + Mediums and the important code findings (scheduler catch, after-commit event, register check, backup decrypt), then rerun the snapshot tests.
+2. Commit only this work's 54 files through the temporary index and push `feature/two-database-split`.
+3. Fix the runbook (column lists, role_permissions, revoking grants).
+
+---
+
+## Fourth session, 2026-12-25/26: Workflow gaps (access, admissions, timetable, year end) + settings tidy-up
+
+Branch `feature/two-database-split`, nothing committed. Payroll is owned by another session. Gap list: `docs/stabilisation/WORKFLOW_GAPS.md`.
+
+### Decisions made
+
+- Login history: only the user's own history, under Profile → Security. The org-wide Settings → Login history page was removed (backend `/login-history` is unused).
+- Business settings merged into Settings → Organisation profile (`/settings/business` redirects). The logo lives only in the organisation profile. A settings save no longer wipes the logo (`logoUrl` set only when present).
+- Setup wizard steps (org details, business settings) show a read-only view once saved, with Edit.
+- Admin password reset: the global config `ADMIN_PASSWORD_RESET_VIA_EMAIL` (default true) chooses between an emailed link and a one-time temporary password (force change, sessions revoked).
+- Admissions: full pipeline ENQUIRY → APPLICATION → ASSESSMENT → OFFERED / WAITLISTED → CONVERTED (+ REJECTED, WITHDRAWN). The admission fee at applicant stage is informational and never blocks. Convert needs OFFERED + verified. "Assessment required" is an org setting, off by default.
+- Year end: final result + lock per section. Unfinalise permission is granted to no role (Owner only).
+- Electives were removed by another session on the user's decision (`school/V84` drops them). Don't reintroduce them.
+- Admissions page: no tabs; a filter icon beside the search (status + "Follow-up due"), combined with the search text.
+
+### What was built
+
+- Migrations (school): V49–V52 (payment cancel, certificates, terms, suspension), V71 (period attendance), V90 (password reset config), V91 (pipeline v2 + stage history + ADMISSION_VERIFY), V92 (follow-ups), V93 (year results + locks), V94 (applicant document uploads), V96 (assessment + verification notes + assessment_required). **V95 is reserved** for deleting the 12 unneeded seeded config rows (awaiting user yes).
+- Backend: AdminPasswordResetService + `POST /users/{id}/reset-password`. student: ApplicantStageHistory, ApplicantFollowUpService, ApplicantWaitlistService, ApplicantDocumentService, ApplicantAssessmentService, ApplicantVerificationService, ApplicantPipelineController, StudentAdmissionFeeRecordController. examination: YearResultService, ResultLockGuard, YearResultController. timetable: TimetableConflictService/Controller.
+- Frontend: ApplicantDetailDrawer + tabs, stage-aware AdmissionsPage with a filter, YearResultsPage, ConflictsPanel, ResetPasswordButton, LogoPreview. AdmissionFeeSettingsPanel gets the assessment switch; AdmissionFeeCard gets the applicant-stage fee line.
+- e2e: playbook 01 rewritten for the pipeline (`readyToConvert()` helper, `uploadAsset` in pb-helpers).
+
+### Verified
+
+- Backend: compile clean. 449 tests pass across student, finance, examination, identity, configuration and timetable (private build dir).
+- Frontend: `npm run build` OK, lint 0 errors, `npm test` 144 files / 710 tests pass. Admissions page after the filter change: 26/26.
+- e2e playbook 01: 10/19 against a **stale** backend started by another session (new endpoints 404). Not yet run against this branch.
+- V91–V96 **not applied to MySQL**. Nothing clicked through in a browser.
+
+### Open questions (user)
+
+- Restart the backend on :8080 (started by another session) so V91–V96 apply.
+- V95 cleanup of the seeded config rows: yes/no.
+- Required documents (birth certificate, address proof, photo). Backfill verification for already-OFFERED applicants?
+- Roles for YEAR_RESULT_UNFINALISE and FEE_PAYMENT_CANCEL.
+- Audit gaps (#4) priority. Holidays in staff attendance, attendance % vs working days, closed-year read-only UI and writes (#32, #34).
+- Security + code review of this session's work done 2026-12-26 (3 reviewers, read-only). **No fixes applied yet.** Must-fix list:
+  - Admin password reset: any MEMBERSHIP_MANAGE holder can reset a higher-privileged user. The Owner check is tenant-scoped, so a cross-org Owner or member passes. The temp-password branch doesn't consume old reset links. No Cache-Control: no-store on the response.
+  - `ApplicantService.reject/startReview` self-call `transition()` with no @Transactional, so the pessimistic lock runs outside a transaction (likely 500).
+  - `convert` doesn't lock or re-read the applicant (double-admit race).
+  - The assessment gate blocks WAITLISTED → OFFERED, but an assessment can't be recorded at WAITLISTED (dead end).
+  - `AdmissionSettings.DEFAULT_FEE_CLEARANCE_MODE` changed OFF → TRACK (uncommitted; who changed it is unknown). Confirm with the user.
+  - `YearResultService.finalise` doesn't re-check current enrolments. A concurrent finalise gives a duplicate-key 500.
+  - `ApplicantDocumentService.verify` has no lock and no OPEN check.
+  - The conflict report misses the weekly-off rule.
+  - Web: admissions search asks for 200 rows but the backend clamps to 100. No stale-response guards (AdmissionsPage, YearResultsPage). The drawer shows stale data after verify. The assessment tab swallows 403/500 and can overwrite with blanks. The marks banner is matched on message text.
+  - Flaky `ApplicantAdmissionsPipelineTest` counts shared audit rows.
+  - Lows: user-exists message enables enumeration, follow-up owner not validated, DTO @Size, raw fee mode enum on AdmissionFeeCard, UTC `today()` in the drawer, dialogs closing on error, clipboard failure silent, e2e near the public-form rate limit (10/hour).
+
+### Gotchas
+
+- Other sessions run Gradle and stop/start the backend in the same tree. Use private build dirs (`-I scratchpad/init-*.gradle`) and don't kill a backend you didn't start.
+- `pt_slabs.month_override` needed `@JdbcTypeCode(SqlTypes.TINYINT)` for MySQL schema validation (payroll's file, edited once to unblock startup).
+- `global_configurations` is per organisation (unique org+key), so one seeded key shows one row per org.
+
+### Next step
+
+1. Restart the backend (after the user says yes), check the Flyway log, rerun e2e playbook 01.
+2. Fix the review findings, then browser click-through.
+3. Commit only this session's files through a temporary index.
+
+---
+
 ### Fold-back checklist (before clearing this file)
 
-- [ ] Any new standing principle or correction → fold into `load-context.md`'s relevant section, or into this repo's CLAUDE.md if it's a durable workflow rule.
+- [ ] Any new standing principle or correction → fold into `project-state.md`'s relevant section, or into this repo's CLAUDE.md if it's a durable workflow rule.
 - [ ] Milestone order still correct?
-- [ ] "Current status" / React admin portal section in `load-context.md` updated to match where things actually stand?
+- [ ] "Current status" / React admin portal section in `project-state.md` updated to match where things actually stand?
