@@ -25,6 +25,12 @@ import com.operion.examination.ExamRepository;
 import com.operion.examination.ExamType;
 import com.operion.examination.ReportCard;
 import com.operion.examination.ReportCardRepository;
+import com.operion.examination.SectionResultLock;
+import com.operion.examination.SectionResultLockRepository;
+import com.operion.examination.SectionResultLockStatus;
+import com.operion.examination.YearResult;
+import com.operion.examination.YearResultOutcome;
+import com.operion.examination.YearResultRepository;
 import com.operion.identity.Person;
 import com.operion.identity.PersonRepository;
 import com.operion.organisation.AcademicYear;
@@ -45,6 +51,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -93,6 +100,10 @@ class StudentPromotionPreviewTest {
 	@Autowired
 	private ReportCardRepository reportCardRepository;
 	@Autowired
+	private YearResultRepository yearResultRepository;
+	@Autowired
+	private SectionResultLockRepository sectionResultLockRepository;
+	@Autowired
 	private PlatformTransactionManager transactionManager;
 
 	@BeforeEach
@@ -102,7 +113,7 @@ class StudentPromotionPreviewTest {
 				new AuditLogService(auditLogRepository, new ObjectMapper()),
 				new CustomFieldService(customFieldDefinitionRepository, new ObjectMapper())), transactionManager);
 		previewService = new StudentPromotionPreviewService(academicYearRepository, schoolClassRepository, sectionRepository,
-				gradeLevelRepository, studentEnrollmentRepository, reportCardRepository);
+				gradeLevelRepository, studentEnrollmentRepository, reportCardRepository, yearResultRepository);
 	}
 
 	@AfterEach
@@ -184,6 +195,34 @@ class StudentPromotionPreviewTest {
 				assertThat(s.suggestedTargetSectionId()).isEqualTo(target6A.getId());
 			});
 		});
+	}
+
+	@Test
+	void aFinalisedSectionDrivesTheProposalAndAnUnfinalisedSectionKeepsTheOldLogic() {
+		School school = new School("preview-finalised-school");
+		school.section(school.targetClass(school.grade6), "A", 40);
+		Student promoted = school.enrolled("Meera", school.source5A);
+		Student detained = school.enrolled("Rohan", school.source5A);
+		Student unfinalised = school.enrolled("Kiran", school.source5B);
+		school.card(school.finalExam, detained, true); // the report card says pass, the finalised result says detained
+		yearResultRepository.save(new YearResult(school.source.getId(), school.source5A.getId(), currentEnrollment(promoted).getId(),
+				promoted.getId(), YearResultOutcome.PROMOTED));
+		yearResultRepository.save(new YearResult(school.source.getId(), school.source5A.getId(), currentEnrollment(detained).getId(),
+				detained.getId(), YearResultOutcome.DETAINED));
+		yearResultRepository.save(new YearResult(school.source.getId(), school.source5B.getId(), currentEnrollment(unfinalised).getId(),
+				unfinalised.getId(), YearResultOutcome.PROMOTED));
+		SectionResultLock lock = new SectionResultLock(school.source.getId(), school.source5A.getId());
+		ReflectionTestUtils.setField(lock, "status", SectionResultLockStatus.FINALISED);
+		sectionResultLockRepository.save(lock);
+
+		List<StudentPreview> students = previewService.preview(school.request()).get(0).students();
+
+		assertThat(byStudent(students, promoted).proposedAction()).isEqualTo(Proposal.PROMOTE);
+		assertThat(byStudent(students, promoted).reason()).isEqualTo("Finalised year result");
+		assertThat(byStudent(students, detained).proposedAction()).isEqualTo(Proposal.REPEAT);
+		assertThat(byStudent(students, detained).reason()).isEqualTo("Finalised year result");
+		assertThat(byStudent(students, unfinalised).proposedAction()).isEqualTo(Proposal.NEEDS_DECISION);
+		assertThat(byStudent(students, unfinalised).reason()).isEqualTo("no published final result");
 	}
 
 	@Test

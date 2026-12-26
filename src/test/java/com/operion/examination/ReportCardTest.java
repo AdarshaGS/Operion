@@ -174,7 +174,7 @@ class ReportCardTest {
 
 		Student student = studentService.admit(
 				person, admissionNumber, LocalDate.of(2025, 5, 1), null, null, null, null, null, null, "Indian", null, null, null, null);
-		StudentEnrollment enrollment = studentService.enroll(student, academicYear, section, 12, LocalDate.of(2025, 6, 1));
+		StudentEnrollment enrollment = studentService.enroll(student, academicYear, section, nextRollNumber++, LocalDate.of(2025, 6, 1));
 
 		Exam exam = examinationService.createExam(academicYear, "Half Yearly", ExamType.MID_TERM);
 		ExamSchedule mathsSchedule = examinationService.addSchedule(exam, schoolClass, maths, LocalDate.of(2025, 9, 1), 100.0, 35.0);
@@ -187,6 +187,28 @@ class ReportCardTest {
 				new BandInput("F", 0.0, "Fail")));
 
 		return new Fixture(exam, mathsSchedule, scienceSchedule, enrollment, gradingScale);
+	}
+
+	@Test
+	void everyStudentOfTheClassGetsMarksAndAReportCardLineForEveryClassSubject() {
+		Fixture fixture = setUpFixture("class-subjects-school", "ADM-510");
+		StudentEnrollment second = admitAndEnroll(fixture.enrollment().getAcademicYear(), fixture.enrollment().getSection(),
+				"Isha", "Menon", "ADM-511");
+
+		examinationService.enterMarks(fixture.mathsSchedule(), List.of(
+				new MarkInput(fixture.enrollment(), 80.0, false, null), new MarkInput(second, 70.0, false, null)));
+		examinationService.enterMarks(fixture.scienceSchedule(), List.of(
+				new MarkInput(fixture.enrollment(), 60.0, false, null), new MarkInput(second, 50.0, false, null)));
+		approveRegister(fixture.mathsSchedule());
+		approveRegister(fixture.scienceSchedule());
+
+		ReportCard first = examinationService.publishReportCard(fixture.exam(), fixture.enrollment(), fixture.gradingScale());
+		ReportCard other = examinationService.publishReportCard(fixture.exam(), second, fixture.gradingScale());
+
+		assertThat(first.getTotalMaxMarks()).isEqualTo(200.0);
+		assertThat(first.getTotalMarksObtained()).isEqualTo(140.0);
+		assertThat(other.getTotalMaxMarks()).isEqualTo(200.0);
+		assertThat(other.getTotalMarksObtained()).isEqualTo(120.0);
 	}
 
 	@Test
@@ -383,11 +405,13 @@ class ReportCardTest {
 		assertThat(lastCard.getClassRank()).isEqualTo(3);
 	}
 
+	private int nextRollNumber = 1;
+
 	private StudentEnrollment admitAndEnroll(AcademicYear academicYear, Section section, String firstName, String lastName, String admissionNumber) {
 		Person person = personRepository.save(new Person(firstName, lastName));
 		Student student = studentService.admit(
 				person, admissionNumber, LocalDate.of(2025, 5, 1), null, null, null, null, null, null, "Indian", null, null, null, null);
-		return studentService.enroll(student, academicYear, section, 12, LocalDate.of(2025, 6, 1));
+		return studentService.enroll(student, academicYear, section, nextRollNumber++, LocalDate.of(2025, 6, 1));
 	}
 
 	private void saveSettings(boolean rankingEnabled, PassFailStrategy passFailStrategy, double minimumAggregatePercentage) {

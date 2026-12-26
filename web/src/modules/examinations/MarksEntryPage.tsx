@@ -91,7 +91,12 @@ export function MarksEntryPage() {
   const [register, setRegister] = useState<MarksEntryRegisterResponse | null>(
     null,
   );
-  const [error, setError] = useState<string | null>(null);
+  const [error, setErrorMessage] = useState<string | null>(null);
+  const [errorCode, setErrorCode] = useState<string | null>(null);
+  const setError = (message: string | null, code: string | null = null) => {
+    setErrorMessage(message);
+    setErrorCode(code);
+  };
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
 
@@ -221,7 +226,10 @@ export function MarksEntryPage() {
       setDraftRows(null);
       await refreshRegister();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to enter marks");
+      setError(
+        err instanceof ApiError ? err.message : "Failed to enter marks",
+        err instanceof ApiError ? (err.code ?? null) : null,
+      );
     } finally {
       setSubmitting(false);
     }
@@ -235,6 +243,7 @@ export function MarksEntryPage() {
     } catch (err) {
       setError(
         err instanceof ApiError ? err.message : "Failed to submit for review",
+        err instanceof ApiError ? (err.code ?? null) : null,
       );
     } finally {
       setSubmitting(false);
@@ -248,7 +257,10 @@ export function MarksEntryPage() {
       setRegister(await approveRegister(Number(scheduleId)));
       successStamp.show("Marks approved");
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to approve");
+      setError(
+        err instanceof ApiError ? err.message : "Failed to approve",
+        err instanceof ApiError ? (err.code ?? null) : null,
+      );
     } finally {
       setSubmitting(false);
     }
@@ -361,7 +373,14 @@ export function MarksEntryPage() {
         )}
       </Box>
 
-      {error && <Alert severity="error">{error}</Alert>}
+      {error && (
+        <Alert severity="error">
+          {errorCode === "RESULTS_FINALISED" ||
+          /are finalised for this year/i.test(error)
+            ? "Results for this section are finalised; reopen them on Year results to change marks"
+            : error}
+        </Alert>
+      )}
 
       {draftRows && !canEnter && (
         <Paper sx={{ p: 3 }}>

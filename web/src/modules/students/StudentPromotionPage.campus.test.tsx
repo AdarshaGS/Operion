@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { PromotionPreviewClass } from "../../api/promotions";
 import * as AuthContext from "../../auth/AuthContext";
@@ -60,7 +61,7 @@ beforeEach(() => {
 });
 
 async function openClassPlan() {
-	render(<StudentPromotionPage />);
+	render(<MemoryRouter><StudentPromotionPage /></MemoryRouter>);
 	await waitFor(() => expect(screen.getByRole("combobox", { name: "To year" })).toHaveTextContent("2027-28"));
 	fireEvent.click(screen.getByRole("button", { name: "Preview" }));
 	await screen.findAllByRole("combobox", { name: /Target class for/ });

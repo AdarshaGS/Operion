@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.function.ToDoubleFunction;
 
+import com.operion.academic.AcademicTerm;
 import com.operion.academic.SchoolClass;
 import com.operion.academic.Section;
 import com.operion.academic.Subject;
@@ -16,6 +17,7 @@ import com.operion.organisation.AcademicYear;
 import com.operion.organisation.AcademicYearGuard;
 import com.operion.student.AdmissionFeeGate;
 import com.operion.student.StudentEnrollment;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -40,12 +42,25 @@ public class ExaminationService {
 	private final ExaminationSettingsRepository examinationSettingsRepository;
 	private final AuditLogService auditLogService;
 	private final AdmissionFeeGate admissionFeeGate;
+	/** Null in hand-built test instances, which then skip the finalised-results check. */
+	private final ResultLockGuard resultLockGuard;
 
 	public ExaminationService(ExamRepository examRepository, ExamScheduleRepository examScheduleRepository,
 			GradingScaleRepository gradingScaleRepository, GradingScaleBandRepository gradingScaleBandRepository,
 			MarksEntryRepository marksEntryRepository, MarksEntryRegisterRepository marksEntryRegisterRepository,
 			ReportCardRepository reportCardRepository, ExaminationSettingsRepository examinationSettingsRepository,
 			AuditLogService auditLogService, AdmissionFeeGate admissionFeeGate) {
+		this(examRepository, examScheduleRepository, gradingScaleRepository, gradingScaleBandRepository, marksEntryRepository,
+				marksEntryRegisterRepository, reportCardRepository, examinationSettingsRepository, auditLogService, admissionFeeGate, null);
+	}
+
+	@Autowired
+	public ExaminationService(ExamRepository examRepository, ExamScheduleRepository examScheduleRepository,
+			GradingScaleRepository gradingScaleRepository, GradingScaleBandRepository gradingScaleBandRepository,
+			MarksEntryRepository marksEntryRepository, MarksEntryRegisterRepository marksEntryRegisterRepository,
+			ReportCardRepository reportCardRepository, ExaminationSettingsRepository examinationSettingsRepository,
+			AuditLogService auditLogService, AdmissionFeeGate admissionFeeGate, ResultLockGuard resultLockGuard) {
+		this.resultLockGuard = resultLockGuard;
 		this.examRepository = examRepository;
 		this.examScheduleRepository = examScheduleRepository;
 		this.gradingScaleRepository = gradingScaleRepository;
@@ -59,8 +74,16 @@ public class ExaminationService {
 	}
 
 	public Exam createExam(AcademicYear academicYear, String name, ExamType examType) {
+		return createExam(academicYear, name, examType, null);
+	}
+
+	/** {@code term} is optional; when given it must belong to the exam's academic year. */
+	public Exam createExam(AcademicYear academicYear, String name, ExamType examType, AcademicTerm term) {
 		AcademicYearGuard.requireOpen(academicYear, "creating an exam");
-		return examRepository.save(new Exam(academicYear, name, examType));
+		if (term != null && !term.getAcademicYear().getId().equals(academicYear.getId())) {
+			throw new InvalidRequestException("The term " + term.getName() + " does not belong to academic year " + academicYear.getName());
+		}
+		return examRepository.save(new Exam(academicYear, name, examType, term));
 	}
 
 	/** Whole-class schedule (applies to every section). */
@@ -108,6 +131,7 @@ public class ExaminationService {
 	public List<MarksEntry> enterMarks(ExamSchedule examSchedule, List<MarkInput> marks) {
 		requireOpen(examSchedule, "entering marks");
 		admissionFeeGate.requireAllowed(marks.stream().map(MarkInput::enrollment).toList(), "enter marks");
+		requireResultsNotFinalised(marks.stream().map(MarkInput::enrollment).toList());
 		MarksEntryRegister register = registerFor(examSchedule);
 		if (register.getRegisterStatus() != MarksEntryRegisterStatus.DRAFT) {
 			throw new IllegalStateException(
@@ -132,6 +156,7 @@ public class ExaminationService {
 	@Transactional
 	public MarksEntryRegister submitMarksRegister(ExamSchedule examSchedule) {
 		requireOpen(examSchedule, "submitting a marks register");
+		requireResultsNotFinalised(examSchedule);
 		MarksEntryRegister register = registerFor(examSchedule);
 		register.submit();
 		MarksEntryRegister saved = marksEntryRegisterRepository.save(register);
@@ -143,12 +168,26 @@ public class ExaminationService {
 	@Transactional
 	public MarksEntryRegister approveMarksRegister(ExamSchedule examSchedule) {
 		requireOpen(examSchedule, "approving a marks register");
+		requireResultsNotFinalised(examSchedule);
 		MarksEntryRegister register = marksEntryRegisterRepository.findByExamScheduleId(examSchedule.getId())
 				.orElseThrow(() -> new IllegalStateException("No marks entry register exists yet for schedule " + examSchedule.getId()));
 		register.approve();
 		MarksEntryRegister saved = marksEntryRegisterRepository.save(register);
 		auditLogService.record("MarksEntryRegister", saved.getId(), "APPROVED", MarksEntryRegisterStatus.SUBMITTED, MarksEntryRegisterStatus.APPROVED);
 		return saved;
+	}
+
+	private void requireResultsNotFinalised(List<StudentEnrollment> enrollments) {
+		if (resultLockGuard != null) {
+			resultLockGuard.requireNotFinalised(enrollments);
+		}
+	}
+
+	/** A per-section schedule is checked against its section; a whole-class schedule has no section, so its enrollments are checked when marks are entered. */
+	private void requireResultsNotFinalised(ExamSchedule examSchedule) {
+		if (resultLockGuard != null && examSchedule.getSection() != null) {
+			resultLockGuard.requireNotFinalised(examSchedule.getSection(), examSchedule.getExam().getAcademicYear().getId());
+		}
 	}
 
 	private static void requireOpen(ExamSchedule examSchedule, String action) {
@@ -192,6 +231,7 @@ public class ExaminationService {
 	public MarksEntry correctMarks(MarksEntry marksEntry, Double marksObtained, boolean absent, String remarks) {
 		requireOpen(marksEntry.getExamSchedule(), "correcting marks");
 		admissionFeeGate.requireAllowed(marksEntry.getStudentEnrollment(), "correct marks");
+		requireResultsNotFinalised(List.of(marksEntry.getStudentEnrollment()));
 		if (currentPublishedReportCard(marksEntry).isPresent()) {
 			throw new IllegalStateException(
 					"A report card is already published for this student's exam - use correctMarksAfterPublish() instead");
@@ -208,6 +248,7 @@ public class ExaminationService {
 	public MarksEntry correctMarksAfterPublish(MarksEntry marksEntry, Double marksObtained, boolean absent, String remarks) {
 		requireOpen(marksEntry.getExamSchedule(), "correcting marks after publication");
 		admissionFeeGate.requireAllowed(marksEntry.getStudentEnrollment(), "correct marks after publication");
+		requireResultsNotFinalised(List.of(marksEntry.getStudentEnrollment()));
 		ReportCard published = currentPublishedReportCard(marksEntry)
 				.orElseThrow(() -> new IllegalStateException("No published report card exists for this student's exam - use correctMarks() instead"));
 		MarksEntry corrected = applyCorrection(marksEntry, marksObtained, absent, remarks, "CORRECTED_AFTER_PUBLISH");
@@ -244,6 +285,7 @@ public class ExaminationService {
 		AcademicYearGuard.requireOpen(exam.getAcademicYear(), "publishing a report card");
 		AcademicYearGuard.requireOpen(studentEnrollment.getAcademicYear(), "publishing a report card");
 		admissionFeeGate.requireAllowed(studentEnrollment, "publish a report card");
+		requireResultsNotFinalised(List.of(studentEnrollment));
 		Optional<ReportCard> existingPublished = reportCardRepository.findByExamIdAndStudentEnrollmentIdAndStatus(
 				exam.getId(), studentEnrollment.getId(), ReportCardStatus.PUBLISHED);
 		if (existingPublished.isPresent() && !existingPublished.get().isStale()) {

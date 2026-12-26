@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { PromotionOutcome, PromotionPreviewClass } from "../../api/promotions";
 import { ApiError } from "../../api/client";
@@ -74,7 +75,7 @@ describe("StudentPromotionPage wizard", () => {
 			.mockResolvedValueOnce([outcome(1, true), outcome(2, false, "Section A is full")])
 			.mockResolvedValueOnce([outcome(2, true)]);
 
-		render(<StudentPromotionPage />);
+		render(<MemoryRouter><StudentPromotionPage /></MemoryRouter>);
 		await waitFor(() => expect(screen.getByRole("combobox", { name: "To year" })).toHaveTextContent("2027-28"));
 		fireEvent.click(screen.getByRole("button", { name: "Preview" }));
 
@@ -113,7 +114,7 @@ describe("StudentPromotionPage wizard", () => {
 	});
 
 	it("re-previews with the edited class mapping when a class target changes", async () => {
-		render(<StudentPromotionPage />);
+		render(<MemoryRouter><StudentPromotionPage /></MemoryRouter>);
 		await waitFor(() => expect(screen.getByRole("combobox", { name: "To year" })).toHaveTextContent("2027-28"));
 		fireEvent.click(screen.getByRole("button", { name: "Preview" }));
 		await screen.findByRole("combobox", { name: "Target class for Grade 1" });
@@ -136,7 +137,7 @@ describe("StudentPromotionPage wizard", () => {
 
 	it("flags a class with no target class and shows the API error for a rejected preview", async () => {
 		vi.mocked(previewPromotion).mockRejectedValueOnce(new ApiError(409, "The target academic year is closed"));
-		render(<StudentPromotionPage />);
+		render(<MemoryRouter><StudentPromotionPage /></MemoryRouter>);
 		await waitFor(() => expect(screen.getByRole("combobox", { name: "To year" })).toHaveTextContent("2027-28"));
 		fireEvent.click(screen.getByRole("button", { name: "Preview" }));
 		expect(await screen.findByText("The target academic year is closed")).toBeInTheDocument();
@@ -151,7 +152,7 @@ describe("StudentPromotionPage wizard", () => {
 	});
 
 	async function openStudentsStep() {
-		render(<StudentPromotionPage />);
+		render(<MemoryRouter><StudentPromotionPage /></MemoryRouter>);
 		await waitFor(() => expect(screen.getByRole("combobox", { name: "To year" })).toHaveTextContent("2027-28"));
 		fireEvent.click(screen.getByRole("button", { name: "Preview" }));
 		await screen.findByRole("combobox", { name: "Target class for Grade 1" });
@@ -247,5 +248,18 @@ describe("StudentPromotionPage wizard", () => {
 		fireEvent.click(screen.getByRole("button", { name: "Continue to students" }));
 		await screen.findByRole("combobox", { name: "Decision for Ben Roy" });
 		expect(screen.getByRole("combobox", { name: "Decision for Ben Roy" })).toHaveTextContent("Skip");
+	});
+
+	it("has a Back arrow that goes one level up to /students", async () => {
+		render(
+			<MemoryRouter initialEntries={["/students/promotion"]}>
+				<Routes>
+					<Route path="/students/promotion" element={<StudentPromotionPage />} />
+					<Route path="/students" element={<div>STUDENTS PARENT</div>} />
+				</Routes>
+			</MemoryRouter>,
+		);
+		fireEvent.click(await screen.findByRole("button", { name: "Back to students" }));
+		expect(await screen.findByText("STUDENTS PARENT")).toBeInTheDocument();
 	});
 });

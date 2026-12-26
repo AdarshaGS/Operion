@@ -43,15 +43,17 @@ public class StudentPromotionService {
 	private final AcademicYearRepository academicYearRepository;
 	private final SectionRepository sectionRepository;
 	private final StudentEnrollmentRepository studentEnrollmentRepository;
+	private final AdmissionEnrollmentPort admissionEnrollmentPort;
 
 	public StudentPromotionService(StudentService studentService, StudentRepository studentRepository,
 			AcademicYearRepository academicYearRepository, SectionRepository sectionRepository,
-			StudentEnrollmentRepository studentEnrollmentRepository) {
+			StudentEnrollmentRepository studentEnrollmentRepository, AdmissionEnrollmentPort admissionEnrollmentPort) {
 		this.studentService = studentService;
 		this.studentRepository = studentRepository;
 		this.academicYearRepository = academicYearRepository;
 		this.sectionRepository = sectionRepository;
 		this.studentEnrollmentRepository = studentEnrollmentRepository;
+		this.admissionEnrollmentPort = admissionEnrollmentPort;
 	}
 
 	public List<Outcome> apply(Long targetAcademicYearId, LocalDate effectiveDate, List<Decision> decisions, Long initiatedBy) {
@@ -138,7 +140,9 @@ public class StudentPromotionService {
 		}
 		Section section = sectionRepository.findById(decision.targetSectionId())
 				.orElseThrow(() -> new IllegalArgumentException("No section with id " + decision.targetSectionId()));
-		studentService.promote(student, targetYear, section, decision.rollNumber(), effectiveDate, decision.action() == Action.REPEAT);
+		StudentEnrollment promoted =
+				studentService.promote(student, targetYear, section, decision.rollNumber(), effectiveDate, decision.action() == Action.REPEAT);
+		admissionEnrollmentPort.applyClassFees(promoted);
 		return false;
 	}
 }

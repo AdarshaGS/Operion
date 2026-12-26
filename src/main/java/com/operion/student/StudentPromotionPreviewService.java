@@ -23,6 +23,9 @@ import com.operion.academic.SectionRepository;
 import com.operion.academic.SectionStatus;
 import com.operion.common.InvalidRequestException;
 import com.operion.examination.ReportCardRepository;
+import com.operion.examination.YearResult;
+import com.operion.examination.YearResultOutcome;
+import com.operion.examination.YearResultRepository;
 import com.operion.organisation.AcademicYear;
 import com.operion.organisation.AcademicYearGuard;
 import com.operion.organisation.AcademicYearRepository;
@@ -42,6 +45,9 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Service
 public class StudentPromotionPreviewService {
+
+	/** Reason shown when the proposal comes from a finalised year result rather than the report-card heuristics. */
+	public static final String FINALISED_REASON = "Finalised year result";
 
 	public record ClassMapping(Long sourceSchoolClassId, Long targetSchoolClassId) {
 	}
@@ -73,17 +79,19 @@ public class StudentPromotionPreviewService {
 	private final GradeLevelRepository gradeLevelRepository;
 	private final StudentEnrollmentRepository studentEnrollmentRepository;
 	private final ReportCardRepository reportCardRepository;
+	private final YearResultRepository yearResultRepository;
 
 	public StudentPromotionPreviewService(AcademicYearRepository academicYearRepository,
 			SchoolClassRepository schoolClassRepository, SectionRepository sectionRepository,
 			GradeLevelRepository gradeLevelRepository, StudentEnrollmentRepository studentEnrollmentRepository,
-			ReportCardRepository reportCardRepository) {
+			ReportCardRepository reportCardRepository, YearResultRepository yearResultRepository) {
 		this.academicYearRepository = academicYearRepository;
 		this.schoolClassRepository = schoolClassRepository;
 		this.sectionRepository = sectionRepository;
 		this.gradeLevelRepository = gradeLevelRepository;
 		this.studentEnrollmentRepository = studentEnrollmentRepository;
 		this.reportCardRepository = reportCardRepository;
+		this.yearResultRepository = yearResultRepository;
 	}
 
 	@Transactional(readOnly = true)
@@ -117,6 +125,7 @@ public class StudentPromotionPreviewService {
 		Map<Long, Integer> headCounts = headCounts(targetSectionsByClass.values());
 		Set<Long> alreadyInTargetYear = studentsAlreadyInYear(targetYear, sourceEnrollments);
 		Map<Long, Boolean> finalResults = publishedFinalResults(sourceYear);
+		Map<Long, YearResultOutcome> finalisedOutcomes = finalisedOutcomes(sourceYear);
 
 		Map<String, SchoolClass> targetByCampusAndGrade = new HashMap<>();
 		targetClasses.stream().sorted(Comparator.comparing(SchoolClass::getId)).forEach(c -> targetByCampusAndGrade
@@ -138,7 +147,7 @@ public class StudentPromotionPreviewService {
 			List<StudentPreview> students = enrollments.stream()
 					.sorted(Comparator.comparing((StudentEnrollment e) -> e.getSection().getName(), String.CASE_INSENSITIVE_ORDER)
 							.thenComparing(e -> fullName(e.getStudent()), String.CASE_INSENSITIVE_ORDER))
-					.map(e -> studentPreview(e, plan, targetSections, alreadyInTargetYear, finalResults))
+					.map(e -> studentPreview(e, plan, targetSections, alreadyInTargetYear, finalResults, finalisedOutcomes))
 					.toList();
 			previews.add(new ClassPreview(sourceClass.getId(), sourceClass.label(),
 					plan.targetClass == null ? null : plan.targetClass.getId(), plan.action, plan.reason,
@@ -187,13 +196,34 @@ public class StudentPromotionPreviewService {
 	}
 
 	private StudentPreview studentPreview(StudentEnrollment enrollment, ClassPlan plan, List<Section> targetSections,
-			Set<Long> alreadyInTargetYear, Map<Long, Boolean> finalResults) {
+			Set<Long> alreadyInTargetYear, Map<Long, Boolean> finalResults,
+			Map<Long, YearResultOutcome> finalisedOutcomes) {
 		Student student = enrollment.getStudent();
 		Long sectionId = enrollment.getSection().getId();
 		String name = fullName(student);
 		if (alreadyInTargetYear.contains(student.getId())) {
 			return new StudentPreview(student.getId(), name, student.getAdmissionNumber(), sectionId, Proposal.ALREADY_DONE,
 					"already has an enrollment in the target year", null);
+		}
+		YearResultOutcome finalised = finalisedOutcomes.get(enrollment.getId());
+		if (finalised == YearResultOutcome.COMPLETED) {
+			return new StudentPreview(student.getId(), name, student.getAdmissionNumber(), sectionId, Proposal.GRADUATE,
+					FINALISED_REASON, null);
+		}
+		if (finalised == YearResultOutcome.DETAINED) {
+			return new StudentPreview(student.getId(), name, student.getAdmissionNumber(), sectionId, Proposal.REPEAT,
+					FINALISED_REASON, null);
+		}
+		if (finalised == YearResultOutcome.PROMOTED && plan.action == StudentPromotionService.Action.PROMOTE && plan.targetClass != null) {
+			Long target = targetSections.stream().filter(s -> s.getName().equalsIgnoreCase(enrollment.getSection().getName()))
+					.map(Section::getId).findFirst().orElse(null);
+			return new StudentPreview(student.getId(), name, student.getAdmissionNumber(), sectionId, Proposal.PROMOTE,
+					FINALISED_REASON, target);
+		}
+		if (finalised == YearResultOutcome.PROMOTED) {
+			// Finalised as promoted but the plan has nowhere to promote to: do not silently fall back to the exam-based guess.
+			return new StudentPreview(student.getId(), name, student.getAdmissionNumber(), sectionId, Proposal.NEEDS_DECISION,
+					"Finalised as promoted, but no next class found" + (plan.reason == null ? "" : " (" + plan.reason + ")"), null);
 		}
 		if (plan.action == StudentPromotionService.Action.GRADUATE) {
 			return new StudentPreview(student.getId(), name, student.getAdmissionNumber(), sectionId, Proposal.GRADUATE, plan.reason == null ? "last grade" : plan.reason, null);
@@ -287,6 +317,15 @@ public class StudentPromotionPreviewService {
 					.forEach(e -> already.add(e.getStudent().getId()));
 		}
 		return already;
+	}
+
+	/** Source-year enrollment id -> effective outcome (override, else computed) for sections whose results are FINALISED. */
+	private Map<Long, YearResultOutcome> finalisedOutcomes(AcademicYear sourceYear) {
+		Map<Long, YearResultOutcome> outcomes = new HashMap<>();
+		for (YearResult result : yearResultRepository.findInFinalisedSections(sourceYear.getId())) {
+			outcomes.put(result.getEnrollmentId(), result.getEffectiveOutcome());
+		}
+		return outcomes;
 	}
 
 	/** Source-year enrollment id -> passed, from its latest PUBLISHED FINAL report card. */

@@ -17,7 +17,11 @@ import TableContainer from "@mui/material/TableContainer";
 import TableHead from "@mui/material/TableHead";
 import TableRow from "@mui/material/TableRow";
 import TextField from "@mui/material/TextField";
+import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
+import IconButton from "@mui/material/IconButton";
+import ArrowBackIcon from "@mui/icons-material/ArrowBack";
+import { useNavigate } from "react-router-dom";
 import { ApiError } from "../../api/client";
 import { applyRollover, listAcademicYears, type AcademicYearResponse } from "../../api/academicYears";
 import { listSchoolClasses, type SchoolClassResponse } from "../../api/schoolClasses";
@@ -115,6 +119,7 @@ async function loadContext(
  * student succeeds or fails on its own so a full section or a missing target never stops the rest.
  */
 export function StudentPromotionPage() {
+	const navigate = useNavigate();
 	const successStamp = useSuccessStamp();
 	const classLabel = useSchoolClassLabel();
 	const { hasPermission } = useAuth();
@@ -318,9 +323,16 @@ export function StudentPromotionPage() {
 	return (
 		<Stack spacing={3}>
 			<Box>
-				<Typography variant="h4" sx={{ color: colors.ink }}>
-					Year-end promotion
-				</Typography>
+				<Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
+					<Tooltip title="Back to students">
+						<IconButton onClick={() => navigate("/students")} aria-label="Back to students" sx={{ ml: -1 }}>
+							<ArrowBackIcon />
+						</IconButton>
+					</Tooltip>
+					<Typography variant="h4" component="h1" sx={{ color: colors.ink }}>
+						Year-end promotion
+					</Typography>
+				</Stack>
 				<Typography variant="body1" sx={{ color: colors.inkSoft, mt: 0.5 }}>
 					Preview where each class and student moves, adjust what you need, then apply. Each student is handled on their own, so one
 					problem (a full section, a missing target) doesn't stop the rest. Set up next year's classes and sections first.

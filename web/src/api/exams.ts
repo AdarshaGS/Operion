@@ -4,6 +4,7 @@ export interface CreateExamRequest {
 	academicYearId: number;
 	name: string;
 	examType: string;
+	termId?: number | null;
 }
 
 export interface ExamResponse {
@@ -12,6 +13,8 @@ export interface ExamResponse {
 	name: string;
 	examType: string;
 	status: string;
+	termId: number | null;
+	termName: string | null;
 }
 
 export function createExam(request: CreateExamRequest): Promise<ExamResponse> {

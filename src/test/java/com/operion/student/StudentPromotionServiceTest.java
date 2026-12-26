@@ -46,6 +46,7 @@ class StudentPromotionServiceTest {
 
 	private StudentService studentService;
 	private StudentPromotionService promotionService;
+	private final AdmissionEnrollmentPort feePort = org.mockito.Mockito.mock(AdmissionEnrollmentPort.class);
 
 	@Autowired
 	private OrganisationRepository organisationRepository;
@@ -84,7 +85,7 @@ class StudentPromotionServiceTest {
 		studentService = TransactionalServiceProxy.of(new StudentService(studentRepository, studentEnrollmentRepository, studentDocumentRepository,
 			studentExitRepository, sectionRepository, gradeLevelRepository, null, null, studentIdGenerator, new AuditLogService(auditLogRepository, new ObjectMapper()),
 			new CustomFieldService(customFieldDefinitionRepository, new ObjectMapper())), transactionManager);
-		promotionService = new StudentPromotionService(studentService, studentRepository, academicYearRepository, sectionRepository, studentEnrollmentRepository);
+		promotionService = new StudentPromotionService(studentService, studentRepository, academicYearRepository, sectionRepository, studentEnrollmentRepository, feePort);
 	}
 
 	@AfterEach
@@ -295,5 +296,35 @@ class StudentPromotionServiceTest {
 				person, admissionNumber, LocalDate.of(2025, 5, 1), null, null, null, null, null, null, null, null, null, null, null);
 		studentService.enroll(student, year, section, roll, LocalDate.of(2025, 6, 1));
 		return student;
+	}
+
+	@Test
+	void promotedAndRepeatingStudentsGetTheirClassFeesAppliedButGraduatesDoNot() {
+		Organisation organisation =
+				organisationRepository.save(new Organisation("Fee School", "Fee School Trust", "promotion-fee-school"));
+		TenantContext.set(organisation.getId(), null);
+		AcademicYear ay1 = academicYearRepository.save(
+				new AcademicYear("2025-2026", LocalDate.of(2025, 6, 1), LocalDate.of(2026, 4, 30)));
+		AcademicYear ay2 = academicYearRepository.save(
+				new AcademicYear("2026-2027", LocalDate.of(2026, 6, 1), LocalDate.of(2027, 4, 30)));
+		Campus campus = campusRepository.save(new Campus("Main Campus", "MAIN"));
+		GradeLevel grade5 = gradeLevelRepository.save(new GradeLevel("Grade 5", 5, null));
+		GradeLevel grade6 = gradeLevelRepository.save(new GradeLevel("Grade 6", 6, null));
+		Section section5A = sectionRepository.save(new Section(schoolClassRepository.save(new SchoolClass(ay1, campus, grade5, null)), "A", 40, null));
+		Section nextYear5A = sectionRepository.save(new Section(schoolClassRepository.save(new SchoolClass(ay2, campus, grade5, null)), "A", 40, null));
+		Section nextYear6A = sectionRepository.save(new Section(schoolClassRepository.save(new SchoolClass(ay2, campus, grade6, null)), "A", 40, null));
+		Student promoted = admitAndEnroll("Meera", "ADM-201", ay1, section5A, 1);
+		Student repeater = admitAndEnroll("Rohan", "ADM-202", ay1, section5A, 2);
+		Student graduate = admitAndEnroll("Asha", "ADM-203", ay1, section5A, 3);
+
+		promotionService.apply(ay2.getId(), LocalDate.of(2026, 4, 30), List.of(
+				new StudentPromotionService.Decision(promoted.getId(), StudentPromotionService.Action.PROMOTE, nextYear6A.getId(), 1),
+				new StudentPromotionService.Decision(repeater.getId(), StudentPromotionService.Action.REPEAT, nextYear5A.getId(), 1),
+				new StudentPromotionService.Decision(graduate.getId(), StudentPromotionService.Action.GRADUATE, null, null)), null);
+
+		org.mockito.ArgumentCaptor<StudentEnrollment> applied = org.mockito.ArgumentCaptor.forClass(StudentEnrollment.class);
+		org.mockito.Mockito.verify(feePort, org.mockito.Mockito.times(2)).applyClassFees(applied.capture());
+		assertThat(applied.getAllValues()).extracting(e -> e.getStudent().getId()).containsExactlyInAnyOrder(promoted.getId(), repeater.getId());
+		assertThat(applied.getAllValues()).allMatch(e -> e.getAcademicYear().getId().equals(ay2.getId()));
 	}
 }

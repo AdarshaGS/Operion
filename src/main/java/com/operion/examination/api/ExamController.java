@@ -2,6 +2,8 @@ package com.operion.examination.api;
 
 import java.util.List;
 
+import com.operion.academic.AcademicTerm;
+import com.operion.academic.AcademicTermRepository;
 import com.operion.academic.SchoolClass;
 import com.operion.academic.SchoolClassRepository;
 import com.operion.academic.Section;
@@ -40,10 +42,12 @@ public class ExamController {
 	private final SchoolClassRepository schoolClassRepository;
 	private final SectionRepository sectionRepository;
 	private final SubjectRepository subjectRepository;
+	private final AcademicTermRepository academicTermRepository;
 
 	public ExamController(ExaminationService examinationService, ExamRepository examRepository,
 			ExamScheduleRepository examScheduleRepository, AcademicYearRepository academicYearRepository,
-			SchoolClassRepository schoolClassRepository, SectionRepository sectionRepository, SubjectRepository subjectRepository) {
+			SchoolClassRepository schoolClassRepository, SectionRepository sectionRepository, SubjectRepository subjectRepository,
+			AcademicTermRepository academicTermRepository) {
 		this.examinationService = examinationService;
 		this.examRepository = examRepository;
 		this.examScheduleRepository = examScheduleRepository;
@@ -51,6 +55,7 @@ public class ExamController {
 		this.schoolClassRepository = schoolClassRepository;
 		this.sectionRepository = sectionRepository;
 		this.subjectRepository = subjectRepository;
+		this.academicTermRepository = academicTermRepository;
 	}
 
 	@PostMapping
@@ -59,7 +64,9 @@ public class ExamController {
 		AcademicYear academicYear = academicYearRepository.findById(request.academicYearId())
 				.orElseThrow(() -> new IllegalArgumentException("No academic year with id " + request.academicYearId()));
 
-		Exam exam = examinationService.createExam(academicYear, request.name(), EnumParam.parse(ExamType.class, request.examType()));
+		AcademicTerm term = request.termId() == null ? null : academicTermRepository.findById(request.termId())
+				.orElseThrow(() -> new IllegalArgumentException("No term with id " + request.termId()));
+		Exam exam = examinationService.createExam(academicYear, request.name(), EnumParam.parse(ExamType.class, request.examType()), term);
 		return ExamResponse.from(exam);
 	}
 

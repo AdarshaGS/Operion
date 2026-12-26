@@ -79,6 +79,11 @@ export function ExaminationsPage() {
 					</Typography>
 				</Box>
 				<Stack direction="row" spacing={1} sx={{ flexWrap: "wrap", rowGap: 1 }}>
+					<Can anyOf={["REPORT_CARD_PUBLISH"]}>
+						<Button variant="outlined" startIcon={<GradingIcon />} onClick={() => navigate("/examinations/year-results")}>
+							Year results
+						</Button>
+					</Can>
 					<Can anyOf={["EXAM_MANAGE"]}>
 						<Button variant="contained" startIcon={<AddIcon />} onClick={() => setCreateOpen(true)} disabled={!academicYearId}>
 							Create examination

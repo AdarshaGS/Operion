@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import Alert from "@mui/material/Alert";
 import Button from "@mui/material/Button";
 import Dialog from "@mui/material/Dialog";
@@ -9,6 +9,7 @@ import MenuItem from "@mui/material/MenuItem";
 import Stack from "@mui/material/Stack";
 import TextField from "@mui/material/TextField";
 import { ApiError } from "../../api/client";
+import { listAcademicTerms, type AcademicTermResponse } from "../../api/academicYears";
 import { createExam } from "../../api/exams";
 
 const EXAM_TYPES = ["UNIT_TEST", "MID_TERM", "FINAL", "OTHER"];
@@ -25,6 +26,19 @@ export function CreateExamDialog({ open, academicYearId, onClose, onCreated }: P
 	const [name, setName] = useState("");
 	const [examType, setExamType] = useState("UNIT_TEST");
 	const [submitting, setSubmitting] = useState(false);
+	const [terms, setTerms] = useState<AcademicTermResponse[]>([]);
+	const [termId, setTermId] = useState("");
+
+	useEffect(() => {
+		setTermId("");
+		if (!open || !academicYearId) {
+			setTerms([]);
+			return;
+		}
+		listAcademicTerms(academicYearId)
+			.then(setTerms)
+			.catch(() => setTerms([]));
+	}, [open, academicYearId]);
 
 	async function handleSubmit(event: FormEvent) {
 		event.preventDefault();
@@ -32,9 +46,10 @@ export function CreateExamDialog({ open, academicYearId, onClose, onCreated }: P
 		setSubmitting(true);
 		setError(null);
 		try {
-			await createExam({ academicYearId, name, examType });
+			await createExam({ academicYearId, name, examType, termId: termId ? Number(termId) : null });
 			setName("");
 			setExamType("UNIT_TEST");
+			setTermId("");
 			onCreated();
 		} catch (err) {
 			setError(err instanceof ApiError ? err.message : "Failed to create exam");
@@ -57,6 +72,16 @@ export function CreateExamDialog({ open, academicYearId, onClose, onCreated }: P
 							</MenuItem>
 						))}
 					</TextField>
+					{terms.length > 0 && (
+						<TextField select label="Term (optional)" value={termId} onChange={(e) => setTermId(e.target.value)} fullWidth>
+							<MenuItem value="">No term</MenuItem>
+							{terms.map((term) => (
+								<MenuItem key={term.id} value={String(term.id)}>
+									{term.name}
+								</MenuItem>
+							))}
+						</TextField>
+					)}
 				</Stack>
 			</DialogContent>
 			<DialogActions>

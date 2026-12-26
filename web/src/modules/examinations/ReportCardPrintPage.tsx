@@ -81,8 +81,8 @@ export function ReportCardPrintPage() {
         className="no-print"
         sx={{ display: "flex", justifyContent: "space-between" }}
       >
-        <Tooltip title="Back">
-          <IconButton onClick={() => navigate(-1)} aria-label="Back" sx={{ ml: -1 }}>
+        <Tooltip title="Back to examinations">
+          <IconButton onClick={() => navigate("/examinations")} aria-label="Back to examinations" sx={{ ml: -1 }}>
             <ArrowBackIcon />
           </IconButton>
         </Tooltip>
