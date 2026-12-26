@@ -3,6 +3,11 @@ import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Chip from "@mui/material/Chip";
+import Dialog from "@mui/material/Dialog";
+import DialogActions from "@mui/material/DialogActions";
+import DialogContent from "@mui/material/DialogContent";
+import DialogContentText from "@mui/material/DialogContentText";
+import DialogTitle from "@mui/material/DialogTitle";
 import LinearProgress from "@mui/material/LinearProgress";
 import MenuItem from "@mui/material/MenuItem";
 import Paper from "@mui/material/Paper";
@@ -20,27 +25,28 @@ import CheckCircleIcon from "@mui/icons-material/CheckCircle";
 import ErrorOutlineIcon from "@mui/icons-material/ErrorOutlined";
 import EventAvailableIcon from "@mui/icons-material/EventAvailable";
 import GroupsIcon from "@mui/icons-material/Groups";
+import LockIcon from "@mui/icons-material/Lock";
 import PersonOffIcon from "@mui/icons-material/PersonOff";
 import PeopleAltIcon from "@mui/icons-material/PeopleAlt";
 import ScheduleIcon from "@mui/icons-material/Schedule";
 import BarChartIcon from "@mui/icons-material/BarChart";
 import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip as RechartsTooltip, XAxis, YAxis } from "recharts";
 import { ApiError } from "../../api/client";
-import { getAttendanceOverview, type AttendanceActivity, type AttendanceClassRow, type AttendanceOverviewResponse } from "../../api/attendanceOverview";
+import { getAttendanceOverview, lockSubmittedRegisters, type AttendanceActivity, type AttendanceClassRow, type AttendanceOverviewResponse } from "../../api/attendanceOverview";
 import { Can } from "../../auth/Can";
+import { useSelectedAcademicYearId } from "../../layout/selectedAcademicYear";
+import { useSelectedCampusId } from "../../layout/selectedCampus";
 import { CompactFilterBar, type ActiveFilter } from "../../components/CompactFilterBar";
 import { KpiTile, SectionCard } from "../../components/DashboardKit";
 import { colors } from "../../theme";
+import { useSelectedDate } from "../../layout/selectedDate";
 
 export interface RegisterTarget {
 	schoolClassId: number;
 	sectionId: number;
 	date: string;
-}
-
-function todayIso(): string {
-	const now = new Date();
-	return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+	/** "Class - Section", shown as the register page title straight away. */
+	label?: string;
 }
 
 /** Same green/amber/red bands the mock uses: 90+ healthy, 80-89 watch, below 80 needs attention. */
@@ -63,24 +69,55 @@ interface Props {
 /** Attendance overview tab - one day's picture across every section: enrolment, present/absent, which classes still owe a
  * register, a per-class table that opens the class register, a by-class chart and the day's activity. */
 export function AttendanceOverviewPanel({ onOpenRegister, onMarkAttendance }: Props) {
-	const [date, setDate] = useState(todayIso());
+	const date = useSelectedDate(); // the top-bar date
 	const [overview, setOverview] = useState<AttendanceOverviewResponse | null>(null);
 	const [error, setError] = useState<string | null>(null);
 	const [classId, setClassId] = useState("");
 	const [sectionName, setSectionName] = useState("");
 	const [status, setStatus] = useState("");
 	const [page, setPage] = useState(0);
+	// A new top-bar date starts the class table from its first page again.
+	const [pageDate, setPageDate] = useState(date);
+	if (pageDate !== date) {
+		setPageDate(date);
+		setPage(0);
+	}
 	const [rowsPerPage, setRowsPerPage] = useState(10);
 
+	const campusId = useSelectedCampusId();
+	const academicYearId = useSelectedAcademicYearId();
+	const [lockOpen, setLockOpen] = useState(false);
+	const [locking, setLocking] = useState(false);
+	const [lockResult, setLockResult] = useState<string | null>(null);
+	const [reload, setReload] = useState(0);
+
+	// Only the sections of the campus and academic year picked in the top bar are listed; changing either refetches.
 	useEffect(() => {
 		setOverview(null);
-		getAttendanceOverview(date)
+		getAttendanceOverview(date, campusId, academicYearId)
 			.then((result) => {
 				setOverview(result);
 				setError(null);
 			})
 			.catch((err) => setError(err instanceof ApiError ? err.message : "Failed to load attendance overview"));
-	}, [date]);
+	}, [date, campusId, academicYearId, reload]);
+
+	const submittedCount = (overview?.classes ?? []).filter((row) => row.registerStatus === "SUBMITTED").length;
+
+	async function handleLockAll() {
+		setLocking(true);
+		try {
+			const result = await lockSubmittedRegisters(date, campusId, academicYearId);
+			setLockResult(`Locked ${result.lockedCount} register${result.lockedCount === 1 ? "" : "s"}${result.skippedCount > 0 ? `; skipped ${result.skippedCount} (academic year closed)` : ""}.`);
+			setLockOpen(false);
+			setReload((n) => n + 1);
+		} catch (err) {
+			setLockOpen(false);
+			setError(err instanceof ApiError ? err.message : "Failed to lock registers");
+		} finally {
+			setLocking(false);
+		}
+	}
 
 	const classOptions = useMemo(() => {
 		const seen = new Map<number, string>();
@@ -108,13 +145,17 @@ export function AttendanceOverviewPanel({ onOpenRegister, onMarkAttendance }: Pr
 		setClassId("");
 		setSectionName("");
 		setStatus("");
-		setDate(todayIso());
 		setPage(0);
 	}
 
 	return (
 		<Stack spacing={3}>
 			{error && <Alert severity="error">{error}</Alert>}
+			{lockResult && (
+				<Alert severity="success" onClose={() => setLockResult(null)}>
+					{lockResult}
+				</Alert>
+			)}
 
 			<Box sx={{ display: "grid", gap: 2, gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr", lg: "repeat(4, 1fr)" } }}>
 				<KpiTile icon={<GroupsIcon />} tint="violet" label="Students enrolled" value={overview?.studentsEnrolled ?? "—"} />
@@ -137,6 +178,11 @@ export function AttendanceOverviewPanel({ onOpenRegister, onMarkAttendance }: Pr
 							<Typography variant="body2" sx={{ color: colors.inkSoft }}>
 								{filtered.length === 0 ? "No classes" : `Showing ${page * rowsPerPage + 1}–${Math.min((page + 1) * rowsPerPage, filtered.length)} of ${filtered.length} classes`}
 							</Typography>
+							<Can anyOf={["ATTENDANCE_LOCK"]}>
+								<Button variant="outlined" startIcon={<LockIcon />} disabled={submittedCount === 0} onClick={() => setLockOpen(true)}>
+									Lock all submitted ({submittedCount})
+								</Button>
+							</Can>
 							<Can anyOf={["ATTENDANCE_MARK", "ATTENDANCE_MARK_ANY_SECTION"]}>
 								<Button variant="contained" startIcon={<EventAvailableIcon />} onClick={onMarkAttendance}>
 									Mark attendance
@@ -146,19 +192,6 @@ export function AttendanceOverviewPanel({ onOpenRegister, onMarkAttendance }: Pr
 					</Box>
 
 					<CompactFilterBar
-						startSlot={
-							<TextField
-								size="small"
-								type="date"
-								label="Date"
-								value={date}
-								onChange={(e) => {
-									if (e.target.value) setDate(e.target.value);
-									setPage(0);
-								}}
-								slotProps={{ inputLabel: { shrink: true } }}
-							/>
-						}
 						activeFilters={activeFilters}
 						onClearAll={clearFilters}
 					>
@@ -243,7 +276,7 @@ export function AttendanceOverviewPanel({ onOpenRegister, onMarkAttendance }: Pr
 													size="small"
 													variant={recorded ? "outlined" : "contained"}
 													color={recorded ? "inherit" : "primary"}
-													onClick={() => onOpenRegister({ schoolClassId: row.schoolClassId, sectionId: row.sectionId, date })}
+													onClick={() => onOpenRegister({ schoolClassId: row.schoolClassId, sectionId: row.sectionId, date, label: row.classLabel })}
 												>
 													{recorded ? "View" : "Mark Now"}
 												</Button>
@@ -339,6 +372,22 @@ export function AttendanceOverviewPanel({ onOpenRegister, onMarkAttendance }: Pr
 					)}
 				</SectionCard>
 			</Box>
+			<Dialog open={lockOpen} onClose={() => !locking && setLockOpen(false)}>
+				<DialogTitle>Lock all submitted registers</DialogTitle>
+				<DialogContent>
+					<DialogContentText>
+						Lock {submittedCount} submitted register{submittedCount === 1 ? "" : "s"} for {date}? Locked registers cannot be corrected until unlocked.
+					</DialogContentText>
+				</DialogContent>
+				<DialogActions>
+					<Button onClick={() => setLockOpen(false)} disabled={locking}>
+						Cancel
+					</Button>
+					<Button variant="contained" onClick={handleLockAll} disabled={locking}>
+						Lock {submittedCount}
+					</Button>
+				</DialogActions>
+			</Dialog>
 		</Stack>
 	);
 }

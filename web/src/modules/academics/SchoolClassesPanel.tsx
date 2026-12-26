@@ -33,8 +33,9 @@ import {
 	updateSchoolClassDisplayName,
 	type SchoolClassResponse,
 } from "../../api/schoolClasses";
-import { filterByAcademicYear, useSelectedAcademicYearId } from "../../layout/selectedAcademicYear";
-import { filterByCampus, useSelectedCampusId } from "../../layout/selectedCampus";
+import { filterByCampusAndYear } from "../../layout/scopedSchoolClasses";
+import { useSelectedAcademicYearId } from "../../layout/selectedAcademicYear";
+import { useSelectedCampusId } from "../../layout/selectedCampus";
 import { baseClassName } from "./classLabel";
 import { NewGradeLevelField } from "./NewGradeLevelField";
 import { useClassSummaries } from "./useClassSummaries";
@@ -126,7 +127,7 @@ export function SchoolClassesPanel() {
 	const campusesById = new Map(campuses.map((campus) => [campus.id, campus]));
 	// Org -> campus -> class: with a campus picked in the top bar, only that campus's classes show (and new ones land in it).
 	// ...and only the academic year picked in the top bar.
-	const visibleClasses = filterByAcademicYear(filterByCampus(classes, selectedCampusId), selectedAcademicYearId);
+	const visibleClasses = filterByCampusAndYear(classes, selectedCampusId, selectedAcademicYearId);
 	const activeCampusName = selectedCampusId === null ? null : (campusesById.get(selectedCampusId)?.name ?? null);
 	const summaries = useClassSummaries(visibleClasses.map((c) => c.id));
 	const showYear = new Set(visibleClasses.map((c) => c.academicYearId)).size > 1;

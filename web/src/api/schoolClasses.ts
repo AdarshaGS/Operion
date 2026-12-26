@@ -21,9 +21,19 @@ export function createSchoolClass(request: CreateSchoolClassRequest): Promise<Sc
 	return api.post<SchoolClassResponse>("/api/v1/school-classes", request);
 }
 
-export function listSchoolClasses(academicYearId?: number): Promise<SchoolClassResponse[]> {
-	const query = academicYearId ? `?academicYearId=${academicYearId}` : "";
-	return api.get<SchoolClassResponse[]>(`/api/v1/school-classes${query}`);
+export interface SchoolClassFilter {
+	academicYearId?: number | null;
+	campusId?: number | null;
+}
+
+/** Optional server-side narrowing; a bare number is the academic year (the original signature). */
+export function listSchoolClasses(filter?: number | SchoolClassFilter): Promise<SchoolClassResponse[]> {
+	const { academicYearId, campusId } = typeof filter === "number" ? { academicYearId: filter } : (filter ?? {});
+	const params = new URLSearchParams();
+	if (academicYearId) params.set("academicYearId", String(academicYearId));
+	if (campusId) params.set("campusId", String(campusId));
+	const query = params.toString();
+	return api.get<SchoolClassResponse[]>(`/api/v1/school-classes${query ? `?${query}` : ""}`);
 }
 
 export function changeSchoolClassStatus(id: number, status: string): Promise<SchoolClassResponse> {

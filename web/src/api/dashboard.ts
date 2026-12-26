@@ -140,6 +140,10 @@ export interface DashboardChartsResponse {
 	studentsByClass: ClassEnrollmentPoint[];
 }
 
-export function getDashboardCharts(): Promise<DashboardChartsResponse> {
-	return api.get<DashboardChartsResponse>("/api/v1/dashboard/charts");
+export function getDashboardCharts(scope: { campusId?: number | null; academicYearId?: number | null } = {}): Promise<DashboardChartsResponse> {
+	const params = new URLSearchParams();
+	if (scope.campusId) params.set("campusId", String(scope.campusId));
+	if (scope.academicYearId) params.set("academicYearId", String(scope.academicYearId));
+	const query = params.toString();
+	return api.get<DashboardChartsResponse>(`/api/v1/dashboard/charts${query ? `?${query}` : ""}`);
 }

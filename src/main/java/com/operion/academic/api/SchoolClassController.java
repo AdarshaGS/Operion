@@ -63,10 +63,9 @@ public class SchoolClassController {
 	}
 
 	@GetMapping
-	public List<SchoolClassResponse> list(@RequestParam(required = false) Long academicYearId) {
-		List<SchoolClass> schoolClasses = academicYearId != null
-				? schoolClassRepository.findByAcademicYearId(academicYearId)
-				: schoolClassRepository.findAll();
+	public List<SchoolClassResponse> list(@RequestParam(required = false) Long academicYearId,
+			@RequestParam(required = false) Long campusId) {
+		List<SchoolClass> schoolClasses = schoolClassRepository.findScoped(academicYearId, campusId);
 		return schoolClasses.stream().map(SchoolClassResponse::from).toList();
 	}
 

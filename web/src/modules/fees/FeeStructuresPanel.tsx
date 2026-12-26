@@ -36,6 +36,7 @@ import { listCampuses, type CampusResponse } from "../../api/campuses";
 import { listGradeLevels, type GradeLevelResponse } from "../../api/gradeLevels";
 import { listSchoolClasses, type SchoolClassResponse } from "../../api/schoolClasses";
 import { useCampusFiltered, useSelectedCampusId } from "../../layout/selectedCampus";
+import { useSelectedAcademicYearId } from "../../layout/selectedAcademicYear";
 
 const EMPTY_INSTALLMENT: InstallmentEntry = { installmentNumber: 1, dueDate: "", amount: 0 };
 const PAYMENT_FREQUENCIES = ["MONTHLY", "QUARTERLY", "HALF_YEARLY", "ONE_SHOT"];
@@ -84,6 +85,11 @@ export function FeeStructuresPanel() {
 	}
 
 	const selectedCampusId = useSelectedCampusId();
+	const topBarYearId = useSelectedAcademicYearId();
+	// The local year starts on (and follows) the top-bar year; it can still be changed here.
+	useEffect(() => {
+		if (topBarYearId !== null) setAcademicYearId(String(topBarYearId));
+	}, [topBarYearId]);
 	const yearClasses = useMemo(() => classes.filter((c) => String(c.academicYearId) === String(academicYearId)), [classes, academicYearId]);
 	const campusYearClasses = useCampusFiltered(yearClasses);
 

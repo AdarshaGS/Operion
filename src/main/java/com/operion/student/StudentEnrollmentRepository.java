@@ -56,15 +56,19 @@ public interface StudentEnrollmentRepository extends JpaRepository<StudentEnroll
 	@Query("SELECT COALESCE(sc.displayName, g.name), COUNT(e) FROM StudentEnrollment e "
 			+ "JOIN e.section s JOIN s.schoolClass sc JOIN sc.gradeLevel g "
 			+ "WHERE e.current = true AND e.enrollmentStatus = com.operion.student.StudentEnrollmentStatus.ENROLLED "
+			+ "AND (:campusId IS NULL OR sc.campus.id = :campusId) "
+			+ "AND (:academicYearId IS NULL OR sc.academicYear.id = :academicYearId) "
 			+ "GROUP BY sc.id, sc.displayName, g.name, g.sequenceOrder ORDER BY g.sequenceOrder, sc.displayName")
-	List<Object[]> countCurrentEnrolledBySchoolClass();
+	List<Object[]> countCurrentEnrolledBySchoolClass(@Param("campusId") Long campusId,
+			@Param("academicYearId") Long academicYearId);
 
 	/** Attendance overview - enrolled head-count per section: (section id, section name, class id, class label, grade order, count). */
 	@Query("SELECT s.id, s.name, sc.id, COALESCE(sc.displayName, g.name), g.sequenceOrder, COUNT(e) FROM StudentEnrollment e "
 			+ "JOIN e.section s JOIN s.schoolClass sc JOIN sc.gradeLevel g "
 			+ "WHERE e.current = true AND e.enrollmentStatus = com.operion.student.StudentEnrollmentStatus.ENROLLED "
+			+ "AND (:campusId IS NULL OR sc.campus.id = :campusId) AND (:academicYearId IS NULL OR sc.academicYear.id = :academicYearId) "
 			+ "GROUP BY s.id, s.name, sc.id, sc.displayName, g.name, g.sequenceOrder")
-	List<Object[]> countCurrentEnrolledBySection();
+	List<Object[]> countCurrentEnrolledBySection(@Param("campusId") Long campusId, @Param("academicYearId") Long academicYearId);
 
 	/** Promotion preview - ACTIVE students' current enrollments in one year, with the student, person, section, class and
 	 * grade fetched so the whole class list is one query. */

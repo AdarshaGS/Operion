@@ -11,6 +11,11 @@ public interface SchoolClassRepository extends JpaRepository<SchoolClass, Long> 
 
 	List<SchoolClass> findByAcademicYearId(Long academicYearId);
 
+	/** Class list for the top-bar scope - each filter is optional (null = no filter on that axis). */
+	@Query("SELECT sc FROM SchoolClass sc WHERE (:academicYearId IS NULL OR sc.academicYear.id = :academicYearId) "
+			+ "AND (:campusId IS NULL OR sc.campus.id = :campusId)")
+	List<SchoolClass> findScoped(@Param("academicYearId") Long academicYearId, @Param("campusId") Long campusId);
+
 	/** Get-or-create lookup for bulk import (Classes & Sections) - a class is identified
 	 * by which year/campus/grade offering it is, not its display name. */
 	Optional<SchoolClass> findByAcademicYearIdAndCampusIdAndGradeLevelId(

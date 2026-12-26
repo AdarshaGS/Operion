@@ -89,7 +89,7 @@ export function StudentAssignmentPanel() {
 	// right list instead of every fee structure in the school.
 	async function loadTransportFeeStructures(academicYearId: number, sectionId: number) {
 		try {
-			const classes = await listSchoolClasses();
+			const classes = await listSchoolClasses(academicYearId);
 			let schoolClassId: number | null = null;
 			for (const schoolClass of classes) {
 				const sections: SectionResponse[] = await listSections(schoolClass.id);

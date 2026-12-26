@@ -1,21 +1,18 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import Alert from "@mui/material/Alert";
 import MenuItem from "@mui/material/MenuItem";
 import Stack from "@mui/material/Stack";
 import TextField from "@mui/material/TextField";
 import { listSchoolClasses, type SchoolClassResponse } from "../../api/schoolClasses";
 import { listSections, type SectionResponse } from "../../api/sections";
-import { filterByAcademicYear, useSelectedAcademicYearId } from "../../layout/selectedAcademicYear";
-import { useCampusFiltered } from "../../layout/selectedCampus";
+import { useCampusAndYearFiltered } from "../../layout/scopedSchoolClasses";
 import { useClassLabel } from "./classLabel";
 
 /** Class-offering selector - limited to the campus (every campus under "All campuses") and academic year picked in the top bar. */
 function useSchoolClassOptions() {
 	const [allClasses, setAllClasses] = useState<SchoolClassResponse[]>([]);
 	const classLabel = useClassLabel();
-	const campusClasses = useCampusFiltered(allClasses);
-	const academicYearId = useSelectedAcademicYearId();
-	const schoolClasses = useMemo(() => filterByAcademicYear(campusClasses, academicYearId), [campusClasses, academicYearId]);
+	const schoolClasses = useCampusAndYearFiltered(allClasses);
 
 	useEffect(() => {
 		listSchoolClasses().then(setAllClasses).catch(() => {});

@@ -68,6 +68,7 @@ import com.operion.transport.VehicleStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
@@ -203,10 +204,11 @@ public class DashboardController {
 	}
 
 	@GetMapping("/charts")
-	public DashboardChartsResponse charts() {
+	public DashboardChartsResponse charts(@RequestParam(required = false) Long campusId,
+			@RequestParam(required = false) Long academicYearId) {
 		Access access = access();
 		return new DashboardChartsResponse(access.any("ATTENDANCE_VIEW") ? attendanceTrend() : List.of(),
-				access.any("FEE_VIEW") ? feeCollections() : List.of(), access.any("STUDENT_VIEW") ? studentsByClass() : List.of());
+				access.any("FEE_VIEW") ? feeCollections() : List.of(), access.any("STUDENT_VIEW") ? studentsByClass(campusId, academicYearId) : List.of());
 	}
 
 	/** What the caller may see, resolved the same way PermissionInterceptor does: the Owner and
@@ -374,10 +376,10 @@ public class DashboardController {
 		return totals;
 	}
 
-	private List<DashboardChartsResponse.ClassEnrollmentPoint> studentsByClass() {
+	private List<DashboardChartsResponse.ClassEnrollmentPoint> studentsByClass(Long campusId, Long academicYearId) {
 		// LinkedHashMap keeps the grade-sequence order from the query; merging handles two classes sharing a display name
 		Map<String, Long> byName = new LinkedHashMap<>();
-		for (Object[] row : studentEnrollmentRepository.countCurrentEnrolledBySchoolClass()) {
+		for (Object[] row : studentEnrollmentRepository.countCurrentEnrolledBySchoolClass(campusId, academicYearId)) {
 			byName.merge((String) row[0], (Long) row[1], Long::sum);
 		}
 		return byName.entrySet().stream().map(entry -> new DashboardChartsResponse.ClassEnrollmentPoint(entry.getKey(), entry.getValue())).toList();

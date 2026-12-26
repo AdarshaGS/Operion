@@ -1,5 +1,9 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import Box from "@mui/material/Box";
+import Button from "@mui/material/Button";
+import Popover from "@mui/material/Popover";
+import Stack from "@mui/material/Stack";
+import TextField from "@mui/material/TextField";
 import Menu from "@mui/material/Menu";
 import MenuItem from "@mui/material/MenuItem";
 import ApartmentIcon from "@mui/icons-material/Apartment";
@@ -9,9 +13,54 @@ import { listAcademicYears, type AcademicYearResponse } from "../api/academicYea
 import { listCampuses, type CampusResponse } from "../api/campuses";
 import { TopbarPill } from "./TopbarParts";
 import { readStoredAcademicYear, resolveAcademicYearSelection, setSelectedAcademicYearId, writeStoredAcademicYear } from "./selectedAcademicYear";
+import { formatSelectedDate, setSelectedDate, todayIso, useSelectedDate } from "./selectedDate";
 import { readStoredCampus, resolveCampusSelection, setSelectedCampusId, writeStoredCampus } from "./selectedCampus";
 
-const TODAY_FORMATTER = new Intl.DateTimeFormat("en-IN", { weekday: "short", day: "numeric", month: "short", year: "numeric" });
+/** The working-date pill: shows the picked day (today on every fresh load) and lets the user pick another one.
+ * Day-based screens such as Attendance read it through useSelectedDate(). */
+function DatePill() {
+	const date = useSelectedDate();
+	const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null);
+	const today = todayIso();
+	return (
+		<>
+			<TopbarPill
+				icon={<TodayIcon />}
+				label={formatSelectedDate(date)}
+				ariaLabel="Date"
+				hideLabelOnPhone={false}
+				onClick={(event) => setAnchorEl(event.currentTarget)}
+			/>
+			<Popover
+				open={anchorEl !== null}
+				anchorEl={anchorEl}
+				onClose={() => setAnchorEl(null)}
+				anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
+				transformOrigin={{ vertical: "top", horizontal: "right" }}
+			>
+				<Stack direction="row" spacing={1} sx={{ p: 1.5, alignItems: "center" }}>
+					<TextField
+						size="small"
+						type="date"
+						value={date}
+						onChange={(e) => e.target.value && setSelectedDate(e.target.value)}
+						slotProps={{ htmlInput: { "aria-label": "Pick a date" } }}
+					/>
+					<Button
+						size="small"
+						disabled={date === today}
+						onClick={() => {
+							setSelectedDate(today);
+							setAnchorEl(null);
+						}}
+					>
+						Today
+					</Button>
+				</Stack>
+			</Popover>
+		</>
+	);
+}
 
 interface PillSelectProps {
 	icon: ReactNode;
@@ -102,7 +151,7 @@ export function ContextSelectors({ search }: { search?: ReactNode }) {
 	const campusOptions = useMemo(() => campuses.map((c) => ({ id: c.id, label: c.name })), [campuses]);
 	const academicYearOptions = useMemo(() => academicYears.map((y) => ({ id: y.id, label: y.name })), [academicYears]);
 
-	// Order mirrors the target layout: campus, then the (stretching) search, then year and today's date.
+	// Order mirrors the target layout: campus, then the (stretching) search, then year and the working date.
 	return (
 		<>
 			<PillSelect
@@ -134,9 +183,7 @@ export function ContextSelectors({ search }: { search?: ReactNode }) {
 					writeStoredAcademicYear(id);
 				}}
 			/>
-			<Box sx={{ display: { xs: "none", lg: "block" } }}>
-				<TopbarPill icon={<TodayIcon />} label={TODAY_FORMATTER.format(new Date())} hideLabelOnPhone={false} />
-			</Box>
+			<DatePill />
 		</>
 	);
 }

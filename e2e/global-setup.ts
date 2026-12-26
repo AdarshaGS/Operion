@@ -178,6 +178,16 @@ export default async function globalSetup(_config: FullConfig): Promise<void> {
 
 	// A real (if backend-unenforced, see api/roles.ts's assignTeacher) assignment for the
 	// teacher fixture, so tests/flows/teacher-flow.spec.ts has a subject+section to point at.
+	// AcademicService.assignTeacher only accepts a person with an ACTIVE staff profile.
+	const designation = await api.post<{ id: number }>("/api/v1/designations", { name: `E2E Teacher ${runId}` }, ownerToken);
+	await api.post("/api/v1/hr/staff", {
+		personId: teacherPersonId!,
+		campusId,
+		employeeCode: `E2ET${runId}`.slice(0, 30),
+		designationId: designation.id,
+		dateOfJoining: "2026-06-01",
+		employmentType: "PERMANENT",
+	}, ownerToken);
 	const subjectName = "E2E Subject";
 	const subject = await createSubject(ownerToken, subjectName, `E2ESUB${runId}`);
 	await assignTeacher(ownerToken, section.id, {

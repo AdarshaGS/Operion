@@ -25,7 +25,9 @@ import { type PersonResponse, listPersons } from "../../api/persons";
 import { listSchoolClasses, type SchoolClassResponse } from "../../api/schoolClasses";
 import { listSections, type SectionResponse } from "../../api/sections";
 import { listStudents, type StudentResponse } from "../../api/students";
-import { useCampusFiltered, useSelectedCampusId } from "../../layout/selectedCampus";
+import { useSelectedCampusId } from "../../layout/selectedCampus";
+import { useCampusAndYearFiltered } from "../../layout/scopedSchoolClasses";
+import { useSelectedAcademicYearId } from "../../layout/selectedAcademicYear";
 import { useSchoolClassLabel } from "../../utils/useSchoolClassLabel";
 import { useMarkableSections } from "./useMarkableSections";
 
@@ -53,7 +55,8 @@ export function MarkAttendanceQuickPage() {
 	const [classes, setClasses] = useState<SchoolClassResponse[]>([]);
 	const classLabel = useSchoolClassLabel();
 	const selectedCampusId = useSelectedCampusId();
-	const campusClasses = useCampusFiltered(classes);
+	const selectedYearId = useSelectedAcademicYearId();
+	const campusClasses = useCampusAndYearFiltered(classes);
 	const [sections, setSections] = useState<SectionResponse[]>([]);
 	const [classId, setClassId] = useState("");
 	const [sectionId, setSectionId] = useState("");
@@ -80,8 +83,8 @@ export function MarkAttendanceQuickPage() {
 	// A class picked under another campus is dropped when the campus changes (which also clears its section and register).
 	useEffect(() => {
 		const picked = classes.find((c) => String(c.id) === classId);
-		if (picked && selectedCampusId !== null && picked.campusId !== selectedCampusId) setClassId("");
-	}, [classes, classId, selectedCampusId]);
+		if (picked && ((selectedCampusId !== null && picked.campusId !== selectedCampusId) || (selectedYearId !== null && picked.academicYearId !== selectedYearId))) setClassId("");
+	}, [classes, classId, selectedCampusId, selectedYearId]);
 
 	useEffect(() => {
 		setSectionId("");
@@ -177,8 +180,8 @@ export function MarkAttendanceQuickPage() {
 						<Alert severity="info">You are not the class teacher of any section, so there is nothing for you to mark.</Alert>
 					)}
 					{markable?.scope === "NONE" && <Alert severity="warning">You don't have permission to mark attendance.</Alert>}
-					{selectedCampusId !== null && classes.length > 0 && campusClasses.length === 0 && (
-						<Alert severity="info">No classes in the selected campus.</Alert>
+					{(selectedCampusId !== null || selectedYearId !== null) && classes.length > 0 && campusClasses.length === 0 && (
+						<Alert severity="info">No classes in the selected campus and academic year.</Alert>
 					)}
 					<Box sx={{ display: "flex", gap: 2 }}>
 						<TextField select label="Class" value={classId} onChange={(e) => setClassId(e.target.value)} sx={{ minWidth: 200 }}>

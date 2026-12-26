@@ -21,7 +21,8 @@ import { ApiError } from "../../api/client";
 import { Can } from "../../auth/Can";
 import { CompactFilterBar, type ActiveFilter } from "../../components/CompactFilterBar";
 import { listSchoolClasses, type SchoolClassResponse } from "../../api/schoolClasses";
-import { useCampusFiltered, useSelectedCampusId } from "../../layout/selectedCampus";
+import { useCampusAndYearFiltered } from "../../layout/scopedSchoolClasses";
+import { useSelectedCampusId } from "../../layout/selectedCampus";
 import { useSchoolClassLabel } from "../../utils/useSchoolClassLabel";
 import { listSections, type SectionResponse } from "../../api/sections";
 import { searchStudents, type StudentListRowResponse } from "../../api/students";
@@ -47,8 +48,8 @@ export function StudentListPage() {
 	const [admissionDateTo, setAdmissionDateTo] = useState("");
 
 	const [schoolClasses, setSchoolClasses] = useState<SchoolClassResponse[]>([]);
-	// The Class filter offers only the campus picked in the top bar; row labels still resolve from the full list.
-	const campusClasses = useCampusFiltered(schoolClasses);
+	// The Class filter offers only the campus and academic year picked in the top bar; row labels still resolve from the full list.
+	const campusClasses = useCampusAndYearFiltered(schoolClasses);
 	const campusId = useSelectedCampusId();
 	const [sections, setSections] = useState<SectionResponse[]>([]);
 
@@ -64,7 +65,7 @@ export function StudentListPage() {
 		listSchoolClasses().then(setSchoolClasses).catch(() => {});
 	}, []);
 
-	// Switching campus drops a class filter that belongs to another campus.
+	// Switching campus or year drops a class filter that belongs to another campus/year.
 	useEffect(() => {
 		if (schoolClassId && schoolClasses.length > 0 && !campusClasses.some((c) => String(c.id) === schoolClassId)) {
 			setSchoolClassId("");
@@ -185,7 +186,7 @@ export function StudentListPage() {
 						onChange={(e) => resetPageAnd(setSchoolClassId)(e.target.value)}
 					>
 						<MenuItem value="">All</MenuItem>
-						{schoolClasses.map((schoolClass) => (
+						{campusClasses.map((schoolClass) => (
 							<MenuItem key={schoolClass.id} value={String(schoolClass.id)}>
 								{classLabel(schoolClass)}
 							</MenuItem>

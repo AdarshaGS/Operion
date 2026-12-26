@@ -30,7 +30,9 @@ import { subscribeToThread } from "../../api/messagingSocket";
 import { type PersonResponse, listPersons } from "../../api/persons";
 import { listSchoolClasses, type SchoolClassResponse } from "../../api/schoolClasses";
 import { listSections, type SectionResponse } from "../../api/sections";
-import { useCampusFiltered, useSelectedCampusId } from "../../layout/selectedCampus";
+import { useSelectedCampusId } from "../../layout/selectedCampus";
+import { useCampusAndYearFiltered } from "../../layout/scopedSchoolClasses";
+import { useSelectedAcademicYearId } from "../../layout/selectedAcademicYear";
 import { useSchoolClassLabel } from "../../utils/useSchoolClassLabel";
 
 function threadTitle(thread: MessageThreadResponse): string {
@@ -252,7 +254,8 @@ function OpenClassGroupDialog({
 	const [classes, setClasses] = useState<SchoolClassResponse[]>([]);
 	const classLabel = useSchoolClassLabel();
 	const selectedCampusId = useSelectedCampusId();
-	const campusClasses = useCampusFiltered(classes);
+	const selectedYearId = useSelectedAcademicYearId();
+	const campusClasses = useCampusAndYearFiltered(classes);
 	const [sections, setSections] = useState<SectionResponse[]>([]);
 	const [classId, setClassId] = useState("");
 	const [sectionId, setSectionId] = useState("");
@@ -291,8 +294,8 @@ function OpenClassGroupDialog({
 			<DialogTitle>Open a class group</DialogTitle>
 			<DialogContent>
 				<Stack spacing={2} sx={{ mt: 1 }}>
-					{selectedCampusId !== null && classes.length > 0 && campusClasses.length === 0 && (
-						<Alert severity="info">No classes in the selected campus.</Alert>
+					{(selectedCampusId !== null || selectedYearId !== null) && classes.length > 0 && campusClasses.length === 0 && (
+						<Alert severity="info">No classes in the selected campus and academic year.</Alert>
 					)}
 					<TextField select label="Class" value={classId} onChange={(e) => setClassId(e.target.value)}>
 						{campusClasses.map((schoolClass) => (

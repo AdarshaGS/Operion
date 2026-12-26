@@ -35,7 +35,9 @@ import { listStaffProfiles, type StaffProfileResponse } from "../../api/staffPro
 import { listStudents, type StudentResponse } from "../../api/students";
 import { type PersonResponse, listPersons } from "../../api/persons";
 import { formatCalendarDate } from "../../components/LeaveDaysHint";
-import { useCampusFiltered, useSelectedCampusId } from "../../layout/selectedCampus";
+import { useSelectedCampusId } from "../../layout/selectedCampus";
+import { useCampusAndYearFiltered } from "../../layout/scopedSchoolClasses";
+import { useSelectedAcademicYearId } from "../../layout/selectedAcademicYear";
 import { useSchoolClassLabel } from "../../utils/useSchoolClassLabel";
 
 const AUDIENCE_TYPES = ["ORG", "CAMPUS", "CLASS", "SECTION", "INDIVIDUAL", "STAFF", "STAFF_MEMBER", "SELECTED_GROUP"];
@@ -67,7 +69,8 @@ export function AnnouncementsPanel() {
 	const [classes, setClasses] = useState<SchoolClassResponse[]>([]);
 	const classLabel = useSchoolClassLabel();
 	const selectedCampusId = useSelectedCampusId();
-	const campusClasses = useCampusFiltered(classes);
+	const selectedYearId = useSelectedAcademicYearId();
+	const campusClasses = useCampusAndYearFiltered(classes);
 	const [sections, setSections] = useState<SectionResponse[]>([]);
 	const [students, setStudents] = useState<StudentResponse[]>([]);
 	const [persons, setPersons] = useState<PersonResponse[]>([]);
@@ -273,8 +276,8 @@ export function AnnouncementsPanel() {
 								))}
 							</TextField>
 						)}
-						{(audienceType === "CLASS" || audienceType === "SECTION") && selectedCampusId !== null && classes.length > 0 && campusClasses.length === 0 && (
-							<Alert severity="info">No classes in the selected campus.</Alert>
+						{(audienceType === "CLASS" || audienceType === "SECTION") && (selectedCampusId !== null || selectedYearId !== null) && classes.length > 0 && campusClasses.length === 0 && (
+							<Alert severity="info">No classes in the selected campus and academic year.</Alert>
 						)}
 
 						{audienceType === "SECTION" && (

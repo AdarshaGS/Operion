@@ -14,6 +14,7 @@ import com.operion.attendance.AttendanceService;
 import com.operion.attendance.AttendanceService.StudentAttendanceMark;
 import com.operion.attendance.AttendanceStatus;
 import com.operion.attendance.ClassAttendanceRegister;
+import com.operion.attendance.ClassAttendanceRegisterStatus;
 import com.operion.attendance.ClassAttendanceRegisterRepository;
 import com.operion.attendance.StudentAttendance;
 import com.operion.attendance.StudentAttendanceRepository;
@@ -108,6 +109,25 @@ public class StudentAttendanceController {
 	@RequirePermission("ATTENDANCE_LOCK")
 	public AttendanceRegisterResponse lock(@PathVariable Long registerId) {
 		return toRegisterResponse(attendanceService.lockRegister(findRegister(registerId)));
+	}
+
+	/** Admin shortcut - locks every SUBMITTED register of a day (optionally within one campus / academic year).
+	 * Registers in a closed academic year are skipped and counted rather than failing the batch. */
+	@PostMapping("/registers/lock-submitted")
+	@RequirePermission("ATTENDANCE_LOCK")
+	public LockSubmittedRegistersResponse lockSubmitted(@Valid @RequestBody LockSubmittedRegistersRequest request) {
+		int locked = 0;
+		int skipped = 0;
+		for (ClassAttendanceRegister register : classAttendanceRegisterRepository.findByDateAndStatusInScope(
+				request.date(), ClassAttendanceRegisterStatus.SUBMITTED, request.campusId(), request.academicYearId())) {
+			if (register.getAcademicYear() != null && register.getAcademicYear().isClosed()) {
+				skipped++;
+				continue;
+			}
+			attendanceService.lockRegister(register);
+			locked++;
+		}
+		return new LockSubmittedRegistersResponse(request.date(), locked, skipped);
 	}
 
 	@PostMapping("/register/{registerId}/unlock")

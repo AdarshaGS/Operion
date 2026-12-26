@@ -39,6 +39,7 @@ import { getStudent, updateStudent, type StudentResponse } from "../../api/stude
 import { resolveAssetUrl, uploadAsset } from "../../api/assets";
 import { CustomFieldsDisplay, CustomFieldsFormSection } from "../../components/CustomFieldsFormSection";
 import { BorrowerLoanHistoryPanel } from "../library/BorrowerLoanHistoryPanel";
+import { useSelectedAcademicYearId } from "../../layout/selectedAcademicYear";
 import { useCampusFiltered, useSelectedCampusId } from "../../layout/selectedCampus";
 import { useSchoolClassLabel } from "../../utils/useSchoolClassLabel";
 import { AdmissionFeeCard } from "./AdmissionFeeCard";
@@ -74,6 +75,7 @@ interface EnrollDialogProps {
 function EnrollDialog({ open, onClose, onEnrolled, studentId }: EnrollDialogProps) {
 	const classLabel = useSchoolClassLabel();
 	const selectedCampusId = useSelectedCampusId();
+	const topBarYearId = useSelectedAcademicYearId();
 	const [academicYears, setAcademicYears] = useState<AcademicYearResponse[]>([]);
 	const [schoolClasses, setSchoolClasses] = useState<SchoolClassResponse[]>([]);
 	// Only the class picker in this dialog is campus-limited; the student's own enrolment/class display is not.
@@ -91,6 +93,11 @@ function EnrollDialog({ open, onClose, onEnrolled, studentId }: EnrollDialogProp
 		if (!open) return;
 		listAcademicYears().then(setAcademicYears).catch(() => {});
 	}, [open]);
+
+	// Default the year to the one picked in the top bar (classes are then listed for that year and the top-bar campus).
+	useEffect(() => {
+		if (open && topBarYearId !== null && !academicYearId) setAcademicYearId(String(topBarYearId));
+	}, [open, topBarYearId, academicYearId]);
 
 	useEffect(() => {
 		setSchoolClassId("");

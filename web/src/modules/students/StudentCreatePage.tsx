@@ -26,6 +26,7 @@ import { listSections, type SectionResponse } from "../../api/sections";
 import { admitStudent, searchStudents } from "../../api/students";
 import { useSuccessStamp } from "../../components/SuccessStampProvider";
 import { GUARDIAN_RELATIONSHIP_TYPES, linkGuardian, type GuardianRelationshipType } from "../../api/studentGuardians";
+import { useSelectedAcademicYearId } from "../../layout/selectedAcademicYear";
 import { useCampusFiltered, useSelectedCampusId } from "../../layout/selectedCampus";
 import { useSchoolClassLabel } from "../../utils/useSchoolClassLabel";
 import { AdmissionFeePreview } from "./AdmissionFeePreview";
@@ -106,6 +107,7 @@ function StudentCreateForm() {
 	const successStamp = useSuccessStamp();
 	const classLabel = useSchoolClassLabel();
 	const selectedCampusId = useSelectedCampusId();
+	const topBarYearId = useSelectedAcademicYearId();
 	// Admitting writes the student (STUDENT_MANAGE) then enrols them in the chosen section (STUDENT_ENROLLMENT_MANAGE);
 	// without both the submit would admit the student and then 403 on the enrolment.
 	const canManageStudents = useCan("STUDENT_MANAGE");
@@ -138,6 +140,11 @@ function StudentCreateForm() {
 	useEffect(() => {
 		listAcademicYears().then(setAcademicYears).catch(() => {});
 	}, []);
+
+	// Default the admission year to the one picked in the top bar (classes then list for that year and the top-bar campus).
+	useEffect(() => {
+		if (topBarYearId !== null) setForm((prev) => (prev.academicYearId ? prev : { ...prev, academicYearId: String(topBarYearId) }));
+	}, [topBarYearId]);
 
 	useEffect(() => {
 		setForm((prev) => ({ ...prev, schoolClassId: "", sectionId: "" }));

@@ -18,6 +18,7 @@ import { AcademicsPage } from "./modules/academics/AcademicsPage";
 import { SchoolClassSectionsPage } from "./modules/academics/SchoolClassSectionsPage";
 import { SectionDetailPage } from "./modules/academics/SectionDetailPage";
 import { AttendancePage } from "./modules/attendance/AttendancePage";
+import { ClassRegisterPage } from "./modules/attendance/ClassRegisterPage";
 import { MarkAttendanceQuickPage } from "./modules/attendance/MarkAttendanceQuickPage";
 import { CommunicationPage } from "./modules/communication/CommunicationPage";
 import { ExamDetailPage } from "./modules/examinations/ExamDetailPage";
@@ -152,6 +153,7 @@ function App() {
 							<Route path="/academics/classes/:classId" element={<SchoolClassSectionsPage />} />
 							<Route path="/academics/classes/:classId/sections/:sectionId" element={<SectionDetailPage />} />
 							<Route path="/attendance" element={<AttendancePage />} />
+							<Route path="/attendance/register/:sectionId" element={<ClassRegisterPage />} />
 							<Route path="/attendance/mark" element={<MarkAttendanceQuickPage />} />
 							<Route path="/fees" element={<FeeCollectionPage />} />
 							<Route path="/fees/setup" element={<FeesSetupPage />} />

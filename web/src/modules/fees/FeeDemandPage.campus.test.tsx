@@ -96,7 +96,7 @@ describe("FeeDemandPage campus scope", () => {
 	it("explains a campus with no classes and disables the bulk preview", async () => {
 		act(() => setSelectedCampusId(99));
 		render(<FeeDemandPage />);
-		expect((await screen.findAllByText("No classes in the selected campus.")).length).toBeGreaterThan(0);
+		expect((await screen.findAllByText("No classes in the selected campus and academic year.")).length).toBeGreaterThan(0);
 		expect(screen.getByRole("button", { name: "Preview" })).toBeDisabled();
 	});
 });

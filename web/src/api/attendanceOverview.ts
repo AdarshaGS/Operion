@@ -36,6 +36,24 @@ export interface AttendanceOverviewResponse {
 	activity: AttendanceActivity[];
 }
 
-export function getAttendanceOverview(date: string): Promise<AttendanceOverviewResponse> {
-	return api.get<AttendanceOverviewResponse>(`/api/v1/attendance/overview?date=${date}`);
+export function getAttendanceOverview(date: string, campusId?: number | null, academicYearId?: number | null): Promise<AttendanceOverviewResponse> {
+	const params = new URLSearchParams({ date });
+	if (campusId != null) params.set("campusId", String(campusId));
+	if (academicYearId != null) params.set("academicYearId", String(academicYearId));
+	return api.get<AttendanceOverviewResponse>(`/api/v1/attendance/overview?${params.toString()}`);
+}
+
+export interface LockSubmittedRegistersResponse {
+	date: string;
+	lockedCount: number;
+	skippedCount: number;
+}
+
+/** Admin shortcut - locks every SUBMITTED register of the day within the optional campus / academic year. */
+export function lockSubmittedRegisters(date: string, campusId?: number | null, academicYearId?: number | null): Promise<LockSubmittedRegistersResponse> {
+	return api.post<LockSubmittedRegistersResponse>("/api/v1/attendance/registers/lock-submitted", {
+		date,
+		campusId: campusId ?? null,
+		academicYearId: academicYearId ?? null,
+	});
 }

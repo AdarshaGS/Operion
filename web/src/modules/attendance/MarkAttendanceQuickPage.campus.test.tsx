@@ -73,6 +73,6 @@ describe("MarkAttendanceQuickPage campus scope", () => {
 	it("explains a campus with no classes", async () => {
 		act(() => setSelectedCampusId(99));
 		renderPage();
-		await screen.findByText("No classes in the selected campus.");
+		await screen.findByText("No classes in the selected campus and academic year.");
 	});
 });

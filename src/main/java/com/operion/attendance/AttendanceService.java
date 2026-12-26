@@ -165,10 +165,29 @@ public class AttendanceService {
 				.save(new StaffAttendance(person, campus, attendanceDate, attendanceStatus, checkInTime, remarks));
 	}
 
+	/** All-or-nothing: a duplicate (already marked, or the same person twice) rolls the whole batch back. */
+	@Transactional
+	public List<StaffAttendance> markStaffAttendanceBulk(Campus campus, LocalDate attendanceDate,
+			List<StaffMark> marks) {
+		java.util.Set<Long> seen = new java.util.HashSet<>();
+		List<StaffAttendance> saved = new java.util.ArrayList<>();
+		for (StaffMark mark : marks) {
+			if (!seen.add(mark.person().getId())) {
+				throw new IllegalStateException("Person " + mark.person().getId() + " appears more than once");
+			}
+			saved.add(markStaffAttendance(mark.person(), campus, attendanceDate, mark.status(), mark.checkInTime(),
+					mark.remarks()));
+		}
+		return saved;
+	}
+
 	@Transactional
 	public StaffAttendance checkOutStaff(StaffAttendance attendance, Instant checkOutTime) {
 		attendance.checkOut(checkOutTime);
 		return staffAttendanceRepository.save(attendance);
+	}
+
+	public record StaffMark(Person person, AttendanceStatus status, Instant checkInTime, String remarks) {
 	}
 
 	public record StudentAttendanceMark(

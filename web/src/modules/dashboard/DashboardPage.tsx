@@ -28,6 +28,8 @@ import { DashboardCharts } from "./DashboardCharts";
 import { AnnouncementsCard, UpcomingEventsCard } from "./DashboardWidgets";
 import { SetupProgress } from "./SetupProgress";
 import { StatTile } from "./StatTile";
+import { useSelectedAcademicYearId } from "../../layout/selectedAcademicYear";
+import { useSelectedCampusId } from "../../layout/selectedCampus";
 
 function currency(amount: number): string {
 	return `₹${amount.toLocaleString("en-IN")}`;
@@ -168,6 +170,8 @@ export function DashboardPage() {
 	const [charts, setCharts] = useState<DashboardChartsResponse | null>(null);
 	const [error, setError] = useState<string | null>(null);
 	const [loading, setLoading] = useState(true);
+	const campusId = useSelectedCampusId();
+	const academicYearId = useSelectedAcademicYearId();
 
 	useEffect(() => {
 		if (!canViewDashboard) return;
@@ -175,11 +179,16 @@ export function DashboardPage() {
 			.then(setSummary)
 			.catch((err) => setError(err instanceof ApiError ? err.message : "Failed to load dashboard"))
 			.finally(() => setLoading(false));
-		// Charts are an enhancement - if the request fails the rest of the dashboard still stands.
-		getDashboardCharts()
+	}, [canViewDashboard]);
+
+	// Charts are an enhancement - if the request fails the rest of the dashboard still stands. The students-by-class
+	// chart follows the campus and academic year picked in the top bar.
+	useEffect(() => {
+		if (!canViewDashboard) return;
+		getDashboardCharts({ campusId, academicYearId })
 			.then(setCharts)
 			.catch(() => setCharts({ attendanceTrend: [], feeCollections: [], studentsByClass: [] }));
-	}, [canViewDashboard]);
+	}, [canViewDashboard, campusId, academicYearId]);
 
 	/** Optimistic + permanent (#97 dismiss) - flips the flag immediately so the card
 	 * disappears without waiting on the round trip; the dismiss endpoints have no undo,

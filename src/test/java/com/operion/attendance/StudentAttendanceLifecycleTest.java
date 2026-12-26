@@ -1,5 +1,8 @@
 package com.operion.attendance;
 
+import com.operion.attendance.api.LockSubmittedRegistersRequest;
+import com.operion.attendance.api.LockSubmittedRegistersResponse;
+import com.operion.attendance.api.StudentAttendanceController;
 import com.operion.academic.TeacherAssignmentRepository;
 import com.operion.attendance.api.AttendanceOverviewController;
 import com.operion.attendance.api.AttendanceOverviewResponse;
@@ -260,7 +263,7 @@ class StudentAttendanceLifecycleTest {
 				List.of(new StudentAttendanceMark(fixture.enrollment(), AttendanceStatus.ABSENT, false, null)));
 
 		AttendanceOverviewResponse overview = new AttendanceOverviewController(studentEnrollmentRepository, studentAttendanceRepository,
-				classAttendanceRegisterRepository, staffAttendanceRepository, teacherAssignmentRepository).overview(date);
+				classAttendanceRegisterRepository, staffAttendanceRepository, teacherAssignmentRepository).overview(date, null, null);
 
 		assertThat(overview.studentsEnrolled()).isEqualTo(2);
 		assertThat(overview.absent()).isEqualTo(1);
@@ -277,5 +280,82 @@ class StudentAttendanceLifecycleTest {
 		assertThat(overview.classes().get(1).status()).isEqualTo("PENDING");
 		assertThat(overview.activity()).extracting(AttendanceOverviewResponse.Activity::kind).containsExactly("RECORDED", "PENDING");
 		assertThat(overview.activity().get(0).detail()).isEqualTo("0 present, 1 absent");
+	}
+
+	private Section sectionInCampusAndYear(Campus campus, AcademicYear year, String gradeName, int gradeOrder, String admissionNumber) {
+		GradeLevel grade = gradeLevelRepository.save(new GradeLevel(gradeName, gradeOrder, null));
+		SchoolClass schoolClass = schoolClassRepository.save(new SchoolClass(year, campus, grade, null));
+		Section section = sectionRepository.save(new Section(schoolClass, "A", 40, null));
+		Student student = studentService.admit(personRepository.save(new Person("Kid", admissionNumber)), admissionNumber, LocalDate.of(2025, 5, 1),
+				null, null, null, null, null, null, "Indian", null, null, null, null);
+		studentService.enroll(student, year, section, 1, LocalDate.of(2025, 6, 1));
+		return section;
+	}
+
+	private AttendanceOverviewController overviewController() {
+		return new AttendanceOverviewController(studentEnrollmentRepository, studentAttendanceRepository,
+				classAttendanceRegisterRepository, staffAttendanceRepository, teacherAssignmentRepository);
+	}
+
+	@Test
+	void overviewIsFilteredByCampusAndAcademicYear() {
+		Fixture fixture = setUpFixture("attendance-overview-filter-school", "ADM-120");
+		LocalDate date = LocalDate.of(2025, 7, 3);
+		Campus otherCampus = campusRepository.save(new Campus("North Campus", "NORTH"));
+		AcademicYear otherYear = academicYearRepository.save(new AcademicYear("2024-2025", LocalDate.of(2024, 6, 1), LocalDate.of(2025, 4, 30)));
+		Section otherCampusSection = sectionInCampusAndYear(otherCampus, fixture.academicYear(), "Grade 6", 6, "ADM-121");
+		Section otherYearSection = sectionInCampusAndYear(fixture.section().getSchoolClass().getCampus(), otherYear, "Grade 7", 7, "ADM-122");
+		Long campusId = fixture.section().getSchoolClass().getCampus().getId();
+		Long yearId = fixture.academicYear().getId();
+
+		assertThat(overviewController().overview(date, null, null).classesTotal()).isEqualTo(3);
+
+		AttendanceOverviewResponse byCampus = overviewController().overview(date, campusId, null);
+		assertThat(byCampus.classes()).extracting(AttendanceOverviewResponse.ClassRow::sectionId)
+				.containsExactlyInAnyOrder(fixture.section().getId(), otherYearSection.getId());
+		AttendanceOverviewResponse byYear = overviewController().overview(date, null, yearId);
+		assertThat(byYear.classes()).extracting(AttendanceOverviewResponse.ClassRow::sectionId)
+				.containsExactlyInAnyOrder(fixture.section().getId(), otherCampusSection.getId());
+		AttendanceOverviewResponse both = overviewController().overview(date, campusId, yearId);
+		assertThat(both.classes()).extracting(AttendanceOverviewResponse.ClassRow::sectionId).containsExactly(fixture.section().getId());
+		assertThat(both.studentsEnrolled()).isEqualTo(1);
+	}
+
+	@Test
+	void bulkLockLocksOnlySubmittedRegistersInScopeAndSkipsClosedYears() {
+		Fixture fixture = setUpFixture("attendance-bulk-lock-school", "ADM-130");
+		LocalDate date = LocalDate.of(2025, 7, 3);
+		Campus otherCampus = campusRepository.save(new Campus("North Campus", "NORTH"));
+		Section draftSection = sectionInCampusAndYear(fixture.section().getSchoolClass().getCampus(), fixture.academicYear(), "Grade 6", 6, "ADM-131");
+		Section otherCampusSection = sectionInCampusAndYear(otherCampus, fixture.academicYear(), "Grade 7", 7, "ADM-132");
+		AcademicYear closingYear = academicYearRepository.save(new AcademicYear("2023-2024", LocalDate.of(2023, 6, 1), LocalDate.of(2024, 4, 30)));
+		Section closedYearSection = sectionInCampusAndYear(fixture.section().getSchoolClass().getCampus(), closingYear, "Grade 8", 8, "ADM-133");
+
+		ClassAttendanceRegister inScope = attendanceService.markDailyAttendance(fixture.academicYear(), fixture.section(), date,
+				List.of(new StudentAttendanceMark(fixture.enrollment(), AttendanceStatus.PRESENT, false, null)));
+		attendanceService.submitRegister(inScope);
+		attendanceService.markDailyAttendance(fixture.academicYear(), draftSection, date, List.of());
+		ClassAttendanceRegister otherCampusRegister = attendanceService.markDailyAttendance(fixture.academicYear(), otherCampusSection, date, List.of());
+		attendanceService.submitRegister(otherCampusRegister);
+		ClassAttendanceRegister closedYearRegister = attendanceService.markDailyAttendance(closingYear, closedYearSection, date, List.of());
+		attendanceService.submitRegister(closedYearRegister);
+		closingYear.close();
+		academicYearRepository.save(closingYear);
+
+		StudentAttendanceController controller = new StudentAttendanceController(attendanceService, null, null, null,
+				classAttendanceRegisterRepository, null, null, null, null);
+		Long campusId = fixture.section().getSchoolClass().getCampus().getId();
+		LockSubmittedRegistersResponse result = controller.lockSubmitted(new LockSubmittedRegistersRequest(date, campusId, null));
+
+		assertThat(result.lockedCount()).isEqualTo(1);
+		assertThat(result.skippedCount()).isEqualTo(1);
+		assertThat(classAttendanceRegisterRepository.findById(inScope.getId()).orElseThrow().getRegisterStatus())
+				.isEqualTo(ClassAttendanceRegisterStatus.LOCKED);
+		assertThat(classAttendanceRegisterRepository.findBySectionIdAndAttendanceDate(draftSection.getId(), date).orElseThrow().getRegisterStatus())
+				.isEqualTo(ClassAttendanceRegisterStatus.DRAFT);
+		assertThat(classAttendanceRegisterRepository.findById(otherCampusRegister.getId()).orElseThrow().getRegisterStatus())
+				.isEqualTo(ClassAttendanceRegisterStatus.SUBMITTED);
+		assertThat(classAttendanceRegisterRepository.findById(closedYearRegister.getId()).orElseThrow().getRegisterStatus())
+				.isEqualTo(ClassAttendanceRegisterStatus.SUBMITTED);
 	}
 }

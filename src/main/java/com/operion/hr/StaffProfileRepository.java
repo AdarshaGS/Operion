@@ -39,4 +39,16 @@ public interface StaffProfileRepository extends JpaRepository<StaffProfile, Long
 	Optional<StaffProfile> findByEmployeeCode(String employeeCode);
 
 	long countByStatus(StaffProfileStatus status);
+
+	/** Attendance roster: staff of the campus (or org-wide) holding an ACTIVE teacher assignment in the year. */
+	@Query("""
+			SELECT s FROM StaffProfile s
+			WHERE s.status IN :statuses
+			AND (s.campus IS NULL OR s.campus.id = :campusId)
+			AND EXISTS (SELECT 1 FROM TeacherAssignment t
+				WHERE t.teacherPerson = s.person AND t.academicYear.id = :academicYearId
+				AND t.status = com.operion.academic.TeacherAssignmentStatus.ACTIVE)
+			ORDER BY s.person.firstName, s.person.lastName, s.id""")
+	List<StaffProfile> findTeachingStaffForRoster(@Param("campusId") Long campusId,
+			@Param("academicYearId") Long academicYearId, @Param("statuses") List<StaffProfileStatus> statuses);
 }

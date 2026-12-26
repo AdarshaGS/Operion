@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as AuthContext from "../../auth/AuthContext";
@@ -18,6 +18,7 @@ vi.mock("../../utils/useSchoolClassLabel", () => ({
 	useSchoolClassLabel: () => (c: { displayName: string | null }) => c.displayName ?? "Class",
 }));
 
+import { listSchoolClasses } from "../../api/schoolClasses";
 import { searchStudents } from "../../api/students";
 import { StudentListPage } from "./StudentListPage";
 
@@ -95,5 +96,21 @@ describe("StudentListPage campus filter", () => {
 
 		act(() => setSelectedCampusId(2));
 		await waitFor(() => expect(lastFilters()).toMatchObject({ campusId: 2, page: 0 }));
+	});
+
+	it("offers only the picked campus's classes in the Class filter", async () => {
+		vi.mocked(listSchoolClasses).mockResolvedValue([
+			{ id: 11, academicYearId: 3, campusId: 1, campusName: "Main", gradeLevelId: 1, displayName: "Grade 1 Main", status: "ACTIVE" },
+			{ id: 12, academicYearId: 3, campusId: 2, campusName: "Branch", gradeLevelId: 1, displayName: "Grade 1 Branch", status: "ACTIVE" },
+		]);
+		act(() => setSelectedCampusId(1));
+		renderPage();
+		await waitFor(() => expect(listSchoolClasses).toHaveBeenCalled());
+		const filterButton = screen.queryByRole("button", { name: /filter/i });
+		if (filterButton) fireEvent.click(filterButton);
+		fireEvent.mouseDown(await screen.findByRole("combobox", { name: "Class" }));
+		const listbox = await screen.findByRole("listbox");
+		expect(within(listbox).getByText("Grade 1 Main")).toBeInTheDocument();
+		expect(within(listbox).queryByText("Grade 1 Branch")).not.toBeInTheDocument();
 	});
 });

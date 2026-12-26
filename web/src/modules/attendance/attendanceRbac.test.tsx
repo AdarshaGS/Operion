@@ -10,7 +10,7 @@ vi.mock("../../api/attendance", async (importOriginal) => ({
 	getRegister: vi.fn(),
 	markAttendance: vi.fn(),
 }));
-vi.mock("../../api/attendanceOverview", () => ({ getAttendanceOverview: vi.fn() }));
+vi.mock("../../api/attendanceOverview", () => ({ getAttendanceOverview: vi.fn(), lockSubmittedRegisters: vi.fn() }));
 vi.mock("../../api/schoolClasses", () => ({ listSchoolClasses: vi.fn() }));
 vi.mock("../../api/sections", () => ({ listSections: vi.fn() }));
 vi.mock("../../api/enrollments", () => ({ listSectionEnrollments: vi.fn() }));

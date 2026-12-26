@@ -23,7 +23,9 @@ import { listOverdueInvoices, sendReminders, type OverdueInvoiceResponse } from 
 import { type PersonResponse, listPersons } from "../../api/persons";
 import { listSchoolClasses, type SchoolClassResponse } from "../../api/schoolClasses";
 import { listStudents, type StudentResponse } from "../../api/students";
-import { useCampusFiltered, useSelectedCampusId } from "../../layout/selectedCampus";
+import { useSelectedCampusId } from "../../layout/selectedCampus";
+import { useSelectedAcademicYearId } from "../../layout/selectedAcademicYear";
+import { useCampusAndYearFiltered } from "../../layout/scopedSchoolClasses";
 import { BulkInvoicePanel } from "./BulkInvoicePanel";
 import { useSchoolClassLabel } from "../../utils/useSchoolClassLabel";
 
@@ -41,7 +43,8 @@ export function FeeDemandPage() {
 	// The row checkboxes only feed "Send reminders", so they go with that permission.
 	const canRemind = useCan("FEE_REMINDER_SEND");
 	const selectedCampusId = useSelectedCampusId();
-	const campusClasses = useCampusFiltered(classes);
+	const selectedYearId = useSelectedAcademicYearId();
+	const campusClasses = useCampusAndYearFiltered(classes);
 	const [students, setStudents] = useState<StudentResponse[]>([]);
 	const [persons, setPersons] = useState<PersonResponse[]>([]);
 	const [schoolClassId, setSchoolClassId] = useState("");
@@ -76,15 +79,15 @@ export function FeeDemandPage() {
 
 	// With "All classes" the server returns every campus's overdue invoices, so keep only the picked campus's.
 	const visibleInvoices = useMemo(() => {
-		if (selectedCampusId === null) return invoices;
+		if (selectedCampusId === null && selectedYearId === null) return invoices;
 		const classIds = new Set(campusClasses.map((c) => c.id));
 		return invoices.filter((invoice) => classIds.has(invoice.schoolClassId));
-	}, [invoices, campusClasses, selectedCampusId]);
+	}, [invoices, campusClasses, selectedCampusId, selectedYearId]);
 
 	// Reminders go only to invoices on screen: a selection made under another campus is cleared on a switch.
 	useEffect(() => {
 		setSelected(new Set());
-	}, [selectedCampusId]);
+	}, [selectedCampusId, selectedYearId]);
 
 	function classLabel(id: number): string {
 		const schoolClass = classes.find((c) => c.id === id);
@@ -146,8 +149,8 @@ export function FeeDemandPage() {
 							</MenuItem>
 						))}
 					</TextField>
-					{selectedCampusId !== null && classes.length > 0 && campusClasses.length === 0 && (
-						<Alert severity="info">No classes in the selected campus.</Alert>
+					{(selectedCampusId !== null || selectedYearId !== null) && classes.length > 0 && campusClasses.length === 0 && (
+						<Alert severity="info">No classes in the selected campus and academic year.</Alert>
 					)}
 
 					{error && <Alert severity="error">{error}</Alert>}
@@ -155,7 +158,7 @@ export function FeeDemandPage() {
 
 					{visibleInvoices.length === 0 ? (
 						<Alert severity="info">
-							No overdue invoices{schoolClassId ? " for this class" : selectedCampusId !== null ? " in the selected campus" : ""}.
+							No overdue invoices{schoolClassId ? " for this class" : selectedCampusId !== null || selectedYearId !== null ? " in the selected campus and year" : ""}.
 						</Alert>
 					) : (
 						<>

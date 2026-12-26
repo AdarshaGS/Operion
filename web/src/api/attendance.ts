@@ -145,6 +145,49 @@ export function markStaffAttendance(request: CheckInStaffRequest): Promise<Staff
 	return api.post<StaffAttendanceResponse>("/api/v1/attendance/staff", request);
 }
 
+export interface StaffRosterRow {
+	personId: number;
+	name: string;
+	employeeCode: string;
+	designation: string;
+	attendance: StaffAttendanceResponse | null;
+}
+
+export interface BulkStaffMark {
+	personId: number;
+	status: string;
+	checkInTime: string | null;
+	remarks: string | null;
+}
+
+/** Teaching staff of the campus/year with that day's attendance row (null until marked). */
+export function getStaffRoster(campusId: number, academicYearId: number, date: string): Promise<StaffRosterRow[]> {
+	return api.get<StaffRosterRow[]>(
+		`/api/v1/attendance/staff/roster?campusId=${campusId}&academicYearId=${academicYearId}&date=${date}`,
+	);
+}
+
+export interface AttendanceDayStatus {
+	date: string;
+	/** false on a holiday or weekly off: the backend refuses staff attendance that day. */
+	working: boolean;
+	kind: "HOLIDAY" | "WEEKLY_OFF" | null;
+	label: string | null;
+}
+
+export function getAttendanceDayStatus(campusId: number, date: string): Promise<AttendanceDayStatus> {
+	return api.get<AttendanceDayStatus>(`/api/v1/attendance/staff/day-status?campusId=${campusId}&date=${date}`);
+}
+
+/** All-or-nothing: one already-marked person rejects the whole batch. */
+export function markStaffAttendanceBulk(request: {
+	campusId: number;
+	attendanceDate: string;
+	marks: BulkStaffMark[];
+}): Promise<StaffAttendanceResponse[]> {
+	return api.post<StaffAttendanceResponse[]>("/api/v1/attendance/staff/bulk", request);
+}
+
 export function checkOutStaff(attendanceId: number, checkOutTime: string): Promise<StaffAttendanceResponse> {
 	return api.patch<StaffAttendanceResponse>(`/api/v1/attendance/staff/${attendanceId}/check-out`, { checkOutTime });
 }

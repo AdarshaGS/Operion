@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Alert from "@mui/material/Alert";
 import Button from "@mui/material/Button";
 import MenuItem from "@mui/material/MenuItem";
@@ -10,7 +10,9 @@ import { ApiError } from "../../api/client";
 import { listAcademicYears, type AcademicYearResponse } from "../../api/academicYears";
 import { bulkGenerateInvoices, type BulkInvoiceResult } from "../../api/invoices";
 import { type SchoolClassResponse } from "../../api/schoolClasses";
-import { useCampusFiltered, useSelectedCampusId } from "../../layout/selectedCampus";
+import { useSelectedCampusId } from "../../layout/selectedCampus";
+import { useSelectedAcademicYearId } from "../../layout/selectedAcademicYear";
+import { filterByCampusAndYear } from "../../layout/scopedSchoolClasses";
 import { useSchoolClassLabel } from "../../utils/useSchoolClassLabel";
 
 function today(): string {
@@ -36,9 +38,14 @@ function addResult(total: BulkInvoiceResult, next: BulkInvoiceResult): BulkInvoi
 export function BulkInvoicePanel({ classes, onGenerated }: { classes: SchoolClassResponse[]; onGenerated: () => void }) {
 	const classLabel = useSchoolClassLabel();
 	const selectedCampusId = useSelectedCampusId();
-	const campusClasses = useCampusFiltered(classes);
+	const topBarYearId = useSelectedAcademicYearId();
 	const [years, setYears] = useState<AcademicYearResponse[]>([]);
 	const [academicYearId, setAcademicYearId] = useState("");
+	// Classes of the top-bar campus and of the year chosen in this panel (which starts on the top-bar year).
+	const campusClasses = useMemo(
+		() => filterByCampusAndYear(classes, selectedCampusId, academicYearId ? Number(academicYearId) : null),
+		[classes, selectedCampusId, academicYearId],
+	);
 	const [schoolClassId, setSchoolClassId] = useState("");
 	const [dueOnOrBefore, setDueOnOrBefore] = useState(today());
 	const [preview, setPreview] = useState<BulkInvoiceResult | null>(null);
@@ -51,10 +58,16 @@ export function BulkInvoicePanel({ classes, onGenerated }: { classes: SchoolClas
 			.then((rows) => {
 				setYears(rows);
 				const current = rows.find((y) => y.current);
-				if (current) setAcademicYearId(String(current.id));
+				if (topBarYearId === null && current) setAcademicYearId(String(current.id));
 			})
 			.catch(() => {});
+		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, []);
+
+	// The panel's year follows the top-bar year; it can still be changed here.
+	useEffect(() => {
+		if (topBarYearId !== null) setAcademicYearId(String(topBarYearId));
+	}, [topBarYearId]);
 
 	// A class picked under another campus is dropped when the campus changes.
 	useEffect(() => {
@@ -137,7 +150,7 @@ export function BulkInvoicePanel({ classes, onGenerated }: { classes: SchoolClas
 				</Stack>
 
 				{selectedCampusId !== null && classes.length > 0 && campusClasses.length === 0 && (
-					<Alert severity="info">No classes in the selected campus.</Alert>
+					<Alert severity="info">No classes in the selected campus for this academic year.</Alert>
 				)}
 				{error && <Alert severity="error">{error}</Alert>}
 				{preview && (

@@ -56,7 +56,9 @@ import { listStudents, type StudentResponse } from "../../api/students";
 import { listSubjects, type SubjectResponse } from "../../api/subjects";
 import { useAuth } from "../../auth/AuthContext";
 import { useSuccessStamp } from "../../components/SuccessStampProvider";
-import { useCampusFiltered, useSelectedCampusId } from "../../layout/selectedCampus";
+import { useSelectedCampusId } from "../../layout/selectedCampus";
+import { useSelectedAcademicYearId } from "../../layout/selectedAcademicYear";
+import { filterByCampusAndYear } from "../../layout/scopedSchoolClasses";
 import { useSchoolClassLabel } from "../../utils/useSchoolClassLabel";
 
 const TABS = ["overview", "schedule", "marks", "results", "reportCards"] as const;
@@ -91,7 +93,13 @@ export function ExamDetailPage() {
   const selectedCampusId = useSelectedCampusId();
   // Only the pickers below are campus-limited; className() keeps resolving every class, since the exam's
   // existing schedules may belong to classes of another campus and must still show their names.
-  const campusClasses = useCampusFiltered(classes);
+  // The exam's own academic year wins over the top-bar year (an exam of last year schedules last year's classes).
+  const topBarYearId = useSelectedAcademicYearId();
+  const scopeYearId = exam?.academicYearId ?? topBarYearId;
+  const campusClasses = useMemo(
+    () => filterByCampusAndYear(classes, selectedCampusId, scopeYearId),
+    [classes, selectedCampusId, scopeYearId],
+  );
   const [subjects, setSubjects] = useState<SubjectResponse[]>([]);
   const [sectionsByClass, setSectionsByClass] = useState<
     Record<number, SectionResponse[]>
@@ -144,9 +152,9 @@ export function ExamDetailPage() {
   const pdfSectionOptions = useMemo(() => {
     const campusClassIds = new Set(campusClasses.map((c) => c.id));
     return Object.entries(sectionsByClass)
-      .filter(([classId]) => selectedCampusId === null || campusClassIds.has(Number(classId)))
+      .filter(([classId]) => (selectedCampusId === null && scopeYearId === null) || campusClassIds.has(Number(classId)))
       .flatMap(([classId, sections]) => sections.map((section) => ({ classId: Number(classId), section })));
-  }, [sectionsByClass, campusClasses, selectedCampusId]);
+  }, [sectionsByClass, campusClasses, selectedCampusId, scopeYearId]);
 
   // A class or section picked under another campus is dropped when the campus changes.
   useEffect(() => {
@@ -621,8 +629,8 @@ export function ExamDetailPage() {
         <DialogContent>
           <Stack spacing={2} sx={{ mt: 1 }}>
             {scheduleError && <Alert severity="error">{scheduleError}</Alert>}
-            {selectedCampusId !== null && classes.length > 0 && campusClasses.length === 0 && (
-              <Alert severity="info">No classes in the selected campus.</Alert>
+            {(selectedCampusId !== null || scopeYearId !== null) && classes.length > 0 && campusClasses.length === 0 && (
+              <Alert severity="info">No classes in the selected campus and the exam's academic year.</Alert>
             )}
             <TextField
               select

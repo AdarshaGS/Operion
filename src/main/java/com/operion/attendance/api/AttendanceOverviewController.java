@@ -59,11 +59,12 @@ public class AttendanceOverviewController {
 
 	@GetMapping
 	@Transactional(readOnly = true)
-	public AttendanceOverviewResponse overview(@RequestParam(required = false) LocalDate date) {
+	public AttendanceOverviewResponse overview(@RequestParam(required = false) LocalDate date,
+			@RequestParam(required = false) Long campusId, @RequestParam(required = false) Long academicYearId) {
 		LocalDate day = date != null ? date : LocalDate.now();
 
 		Map<Long, Counts> countsBySection = new HashMap<>();
-		for (Object[] row : studentAttendanceRepository.countBySectionAndStatusOn(day)) {
+		for (Object[] row : studentAttendanceRepository.countBySectionAndStatusOn(day, campusId, academicYearId)) {
 			Counts counts = countsBySection.computeIfAbsent((Long) row[0], key -> new Counts());
 			int count = ((Number) row[2]).intValue();
 			counts.marked += count;
@@ -80,7 +81,7 @@ public class AttendanceOverviewController {
 			}
 		}
 		Map<Long, String> registerStatusBySection = new HashMap<>();
-		for (Object[] row : registerRepository.findSectionStatusesOn(day)) {
+		for (Object[] row : registerRepository.findSectionStatusesOn(day, campusId, academicYearId)) {
 			registerStatusBySection.put((Long) row[0], row[1].toString());
 		}
 		Map<Long, String> homeroomBySection = new HashMap<>();
@@ -91,7 +92,7 @@ public class AttendanceOverviewController {
 			}
 		}
 
-		List<Object[]> sections = new ArrayList<>(enrollmentRepository.countCurrentEnrolledBySection());
+		List<Object[]> sections = new ArrayList<>(enrollmentRepository.countCurrentEnrolledBySection(campusId, academicYearId));
 		sections.sort(Comparator.comparingInt((Object[] row) -> (Integer) row[4]).thenComparing(row -> (String) row[1]));
 
 		List<AttendanceOverviewResponse.ClassRow> rows = new ArrayList<>();

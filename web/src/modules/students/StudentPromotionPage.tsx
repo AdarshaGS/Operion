@@ -31,6 +31,7 @@ import {
 } from "../../api/promotions";
 import { useAuth } from "../../auth/AuthContext";
 import { filterByCampus, useSelectedCampusId } from "../../layout/selectedCampus";
+import { useSelectedAcademicYearId } from "../../layout/selectedAcademicYear";
 import { useSuccessStamp } from "../../components/SuccessStampProvider";
 import { colors } from "../../theme";
 import { useSchoolClassLabel } from "../../utils/useSchoolClassLabel";
@@ -120,6 +121,7 @@ export function StudentPromotionPage() {
 	const canGraduate = hasPermission("STUDENT_EXIT_MANAGE");
 	const canCopyStructure = hasPermission("ORGANISATION_MANAGE");
 	const selectedCampusId = useSelectedCampusId();
+	const topBarYearId = useSelectedAcademicYearId();
 
 	const [activeStep, setActiveStep] = useState(0);
 	const [years, setYears] = useState<AcademicYearResponse[]>([]);
@@ -143,7 +145,8 @@ export function StudentPromotionPage() {
 		listAcademicYears()
 			.then((loaded) => {
 				setYears(loaded);
-				const current = loaded.find((y) => y.current);
+				// The source year defaults to the top-bar year (the current year when none is picked); it stays editable.
+				const current = (topBarYearId !== null ? loaded.find((y) => y.id === topBarYearId) : undefined) ?? loaded.find((y) => y.current);
 				if (current) {
 					setSourceYearId(String(current.id));
 					setEffectiveDate(current.endDate);
@@ -154,6 +157,7 @@ export function StudentPromotionPage() {
 				}
 			})
 			.catch(() => setError("Failed to load academic years"));
+		// eslint-disable-next-line react-hooks/exhaustive-deps -- only seeds the defaults once, on mount
 	}, []);
 
 	const hasOutcomes = Object.keys(outcomes).length > 0;
