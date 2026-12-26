@@ -23,6 +23,7 @@ public interface PaymentGatewayAttemptRepository extends JpaRepository<PaymentGa
 	 * entity data, and every other access to this repository stays normally tenant-filtered.
 	 * Runs against the attempts table (every Razorpay order ever created for a link), not
 	 * payment_gateway_orders, which only knows the latest one.
+	 * The caller searches dedicated databases too via CrossDatabaseLookup.
 	 */
 	@Query(value = "SELECT organisation_id FROM payment_gateway_attempts WHERE gateway_order_id = :gatewayOrderId", nativeQuery = true)
 	Optional<Long> findOrganisationIdByGatewayOrderId(@Param("gatewayOrderId") String gatewayOrderId);

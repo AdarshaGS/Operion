@@ -10,6 +10,7 @@ import com.operion.common.InvalidRequestException;
 import com.operion.common.StaleUpdateException;
 import com.operion.common.TooManyRequestsException;
 import com.operion.common.WebhookVerificationException;
+import com.operion.common.persistence.TenantDatabaseUnavailableException;
 import com.operion.identity.auth.AuthenticationFailedException;
 import com.operion.platform.auth.PlatformAuthenticationFailedException;
 import com.operion.reporting.ReportExecutionException;
@@ -221,6 +222,15 @@ class ApiExceptionHandler {
 	 * represents a genuine defect rather than an expected business-rule rejection. */
 	@ExceptionHandler(Exception.class)
 	ResponseEntity<Map<String, String>> unexpected(Exception ex) {
+		// Hibernate/Spring may wrap the routing failure while acquiring a connection.
+		if (TenantDatabaseUnavailableException.isCause(ex)) {
+			Throwable cause = ex;
+			while (!(cause instanceof TenantDatabaseUnavailableException) && cause.getCause() != null && cause.getCause() != cause) {
+				cause = cause.getCause();
+			}
+			log.warn("Tenant database unavailable: {}", cause.getMessage());
+			return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(Map.of("error", "This organisation's data is temporarily unavailable"));
+		}
 		log.error("Unhandled exception", ex);
 		return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(Map.of("error", "An unexpected error occurred"));
 	}

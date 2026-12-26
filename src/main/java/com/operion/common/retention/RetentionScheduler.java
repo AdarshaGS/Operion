@@ -7,6 +7,7 @@ import java.util.function.Function;
 
 import com.operion.common.SchedulerHeartbeat;
 import com.operion.common.TenantContext;
+import com.operion.common.persistence.TenantDatabaseUnavailableException;
 import com.operion.communication.DeliveryStatus;
 import com.operion.communication.NotificationRecipientRepository;
 import com.operion.email.EmailDeliveryStatus;
@@ -82,6 +83,11 @@ public class RetentionScheduler {
 					log.info("Retention purge for organisation {} removed {} login attempt(s), {} email outbox row(s), {} notification recipient(s)",
 							organisationId, loginAttempts, emails, notifications);
 				}
+			} catch (RuntimeException e) {
+				if (!TenantDatabaseUnavailableException.isCause(e)) {
+					throw e;
+				}
+				log.warn("Skipping organisation {}: its database is unavailable", organisation.getId());
 			} finally {
 				TenantContext.clear();
 			}

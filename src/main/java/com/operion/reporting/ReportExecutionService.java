@@ -13,12 +13,9 @@ import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import javax.sql.DataSource;
-
 import com.operion.audit.AuditLogService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 
 /**
@@ -37,13 +34,13 @@ public class ReportExecutionService {
 	private static final int QUERY_TIMEOUT_SECONDS = 10;
 	private static final Pattern NAMED_PARAMETER = Pattern.compile(":([a-zA-Z_][a-zA-Z0-9_]*)");
 
-	private final DataSource reportingDataSource;
+	private final ReportingDataSourceRouter reportingRouter;
 	private final SavedReportParameterRepository parameterRepository;
 	private final AuditLogService auditLogService;
 
-	public ReportExecutionService(@Qualifier("reportingDataSource") DataSource reportingDataSource,
+	public ReportExecutionService(ReportingDataSourceRouter reportingRouter,
 			SavedReportParameterRepository parameterRepository, AuditLogService auditLogService) {
-		this.reportingDataSource = reportingDataSource;
+		this.reportingRouter = reportingRouter;
 		this.parameterRepository = parameterRepository;
 		this.auditLogService = auditLogService;
 	}
@@ -61,7 +58,7 @@ public class ReportExecutionService {
 		List<String> orderedParamNames = new ArrayList<>();
 		String positionalSql = rewriteNamedParameters(report.getSqlQuery(), orderedParamNames);
 
-		try (Connection connection = reportingDataSource.getConnection()) {
+		try (Connection connection = reportingRouter.forOrganisation(report.getOrganisationId()).getConnection()) {
 			try (PreparedStatement setOrg = connection.prepareStatement("SET @reporting_org_id = ?")) {
 				setOrg.setLong(1, report.getOrganisationId());
 				setOrg.execute();

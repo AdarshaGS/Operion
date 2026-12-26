@@ -21,6 +21,7 @@ import ReceiptLongIcon from "@mui/icons-material/ReceiptLong";
 import SellIcon from "@mui/icons-material/Sell";
 import SettingsBrightnessIcon from "@mui/icons-material/SettingsBrightness";
 import SettingsIcon from "@mui/icons-material/Settings";
+import TuneIcon from "@mui/icons-material/Tune";
 import SupportAgentIcon from "@mui/icons-material/SupportAgent";
 import TimelineIcon from "@mui/icons-material/Timeline";
 import ViewKanbanIcon from "@mui/icons-material/ViewKanban";
@@ -80,7 +81,10 @@ const NAV_GROUPS: PlatformNavGroup[] = [
 	},
 	{
 		label: "Settings",
-		items: [{ label: "Platform settings", path: "/platform/settings", icon: <SettingsIcon />, built: true }],
+		items: [
+				{ label: "Platform settings", path: "/platform/settings", icon: <SettingsIcon />, built: true },
+				{ label: "Configurations", path: "/platform/configurations", icon: <TuneIcon />, built: true },
+			],
 	},
 ];
 

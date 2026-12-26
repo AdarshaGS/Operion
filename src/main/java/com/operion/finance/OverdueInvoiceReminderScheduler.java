@@ -5,8 +5,11 @@ import java.time.LocalDate;
 import com.operion.calendar.WorkingDayService;
 import com.operion.common.SchedulerHeartbeat;
 import com.operion.common.TenantContext;
+import com.operion.common.persistence.TenantDatabaseUnavailableException;
 import com.operion.organisation.Organisation;
 import com.operion.organisation.OrganisationRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -22,6 +25,8 @@ import org.springframework.stereotype.Component;
  */
 @Component
 public class OverdueInvoiceReminderScheduler {
+
+	private static final Logger log = LoggerFactory.getLogger(OverdueInvoiceReminderScheduler.class);
 
 	private static final long POLL_INTERVAL_MILLIS = 24 * 60 * 60_000;
 
@@ -56,6 +61,11 @@ public class OverdueInvoiceReminderScheduler {
 					invoice.markOverdueReminderSent();
 					invoiceRepository.save(invoice);
 				}
+			} catch (RuntimeException e) {
+				if (!TenantDatabaseUnavailableException.isCause(e)) {
+					throw e;
+				}
+				log.warn("Skipping organisation {}: its database is unavailable", organisation.getId());
 			} finally {
 				TenantContext.clear();
 			}

@@ -4,6 +4,7 @@ import java.time.Instant;
 
 import com.operion.common.SchedulerHeartbeat;
 import com.operion.common.TenantContext;
+import com.operion.common.persistence.TenantDatabaseUnavailableException;
 import com.operion.organisation.Organisation;
 import com.operion.organisation.OrganisationRepository;
 import org.slf4j.Logger;
@@ -43,6 +44,11 @@ public class RefreshTokenCleanupScheduler {
 			TenantContext.set(organisation.getId(), null);
 			try {
 				deleted += refreshTokenRepository.deleteSpent(now);
+			} catch (RuntimeException e) {
+				if (!TenantDatabaseUnavailableException.isCause(e)) {
+					throw e;
+				}
+				log.warn("Skipping organisation {}: its database is unavailable", organisation.getId());
 			} finally {
 				TenantContext.clear();
 			}

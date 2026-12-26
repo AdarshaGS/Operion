@@ -41,6 +41,7 @@ import { colors } from "../theme";
 import { IconTile, SectionCard } from "../components/DashboardKit";
 import { useSuccessStamp } from "../components/SuccessStampProvider";
 import { PlatformPageTitle } from "./layout/PlatformPageTitle";
+import { OrganisationDatabaseSection } from "./OrganisationDatabaseSection";
 import { ActivityTimeline } from "./crm/ActivityTimeline";
 import { ContactsSection } from "./crm/ContactsSection";
 import { TasksSection } from "./crm/TasksSection";
@@ -434,6 +435,7 @@ export function OrganisationDetailPage() {
 			<ContactsSection owner={{ organisationId: orgId }} />
 			<TasksSection owner={{ organisationId: orgId }} />
 			<ActivityTimeline owner={{ organisationId: orgId }} />
+			<OrganisationDatabaseSection orgId={orgId} />
 
 			<Dialog open={subDialogOpen} onClose={() => setSubDialogOpen(false)} component="form" onSubmit={handleSubscribe} fullWidth maxWidth="xs">
 				<DialogTitle>Start subscription</DialogTitle>

@@ -45,10 +45,15 @@ import org.springframework.util.ClassUtils;
  * database, isolated per school by {@code organisation_id} through Hibernate's
  * {@code @TenantId}.</li>
  * </ul>
- * There is deliberately no database per organisation. An entity or repository joins the
- * platform side with {@link PlatformPlane}; everything else is school. Auditing and the
- * tenant resolver (MultiTenancyConfig) apply to the school unit only - platform entities
- * are never tenant-filtered.
+ * Each organisation's school data lives either in that shared database (SHARED) or in a
+ * database of its own (DEDICATED). The school unit uses Hibernate's multi-tenant connection
+ * provider ({@link OrganisationConnectionProvider}), which asks {@link TenantDataSourceRegistry}
+ * - driven only by the platform-side organisation_database rows and tenancy.* configuration -
+ * which pool serves the session's organisation. {@code @TenantId} still filters rows in both
+ * modes. {@code schoolDataSource} stays the plain shared pool (Flyway, backup, reporting,
+ * health). An entity or repository joins the platform side with {@link PlatformPlane};
+ * everything else is school. Auditing and the tenant resolver (MultiTenancyConfig) apply to
+ * the school unit only - platform entities are never tenant-filtered.
  */
 @Configuration
 @EnableConfigurationProperties({ JpaProperties.class, HibernateProperties.class })
@@ -87,6 +92,14 @@ public class PersistenceConfig {
 		return properties.initializeDataSourceBuilder().build();
 	}
 
+	@Bean
+	public TenantDataSourceRegistry tenantDataSourceRegistry(@Qualifier("schoolDataSource") DataSource sharedDataSource,
+			ObjectProvider<com.operion.organisation.OrganisationDatabaseRepository> repository,
+			ObjectProvider<com.operion.platform.settings.PlatformConfigurationService> config,
+			ObjectProvider<com.operion.integration.ExternalServiceSecretCipher> cipher) {
+		return new TenantDataSourceRegistry(sharedDataSource, repository, config, cipher);
+	}
+
 	// ---- school persistence unit (primary) --------------------------------------------
 
 	@Bean(SCHOOL_ENTITY_MANAGER_FACTORY)
@@ -95,10 +108,14 @@ public class PersistenceConfig {
 			@Qualifier("schoolDataSource") DataSource dataSource, JpaProperties jpaProperties, HibernateProperties hibernateProperties,
 			ObjectProvider<HibernatePropertiesCustomizer> customizers, ResourceLoader resourceLoader,
 			ConfigurableListableBeanFactory beanFactory,
-			@Qualifier(DatabaseMigrationConfig.SCHOOL_FLYWAY) ObjectProvider<Flyway> schoolMigration) {
+			@Qualifier(DatabaseMigrationConfig.SCHOOL_FLYWAY) ObjectProvider<Flyway> schoolMigration,
+			TenantDataSourceRegistry tenantDataSourceRegistry) {
 		schoolMigration.getIfAvailable(); // migrate the School DB before Hibernate validates it
-		return buildEntityManagerFactory("school", dataSource, jpaProperties, hibernateProperties,
-				customizers.orderedStream().toList(), scan(resourceLoader, false), beanFactory);
+		LocalContainerEntityManagerFactoryBean factory = buildEntityManagerFactory("school", dataSource, jpaProperties,
+				hibernateProperties, customizers.orderedStream().toList(), scan(resourceLoader, false), beanFactory);
+		factory.getJpaPropertyMap().put(org.hibernate.cfg.AvailableSettings.MULTI_TENANT_CONNECTION_PROVIDER,
+				new OrganisationConnectionProvider(tenantDataSourceRegistry));
+		return factory;
 	}
 
 	@Bean(SCHOOL_TRANSACTION_MANAGER)

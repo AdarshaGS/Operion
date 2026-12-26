@@ -32,7 +32,8 @@ public interface NotificationRecipientRepository extends JpaRepository<Notificat
 	 * scalar (not the entity itself): a native query loading a full entity's associations
 	 * (person) doesn't manage/merge them the same way a normal query does, so
 	 * NotificationDeliveryWebhookService sets TenantContext from this id, then re-fetches
-	 * the entity via the normal, tenant-filtered findByProviderAndProviderMessageId below. */
+	 * the entity via the normal, tenant-filtered findByProviderAndProviderMessageId below.
+	 * The caller searches dedicated databases too via CrossDatabaseLookup. */
 	@Query(value = "SELECT organisation_id FROM notification_recipients WHERE provider = :provider AND provider_message_id = :providerMessageId "
 			+ "LIMIT 1", nativeQuery = true)
 	Optional<Long> findOrganisationIdByProviderAndProviderMessageId(

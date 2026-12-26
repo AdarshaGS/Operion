@@ -6,8 +6,11 @@ import java.util.List;
 
 import com.operion.calendar.WorkingDayService;
 import com.operion.common.TenantContext;
+import com.operion.common.persistence.TenantDatabaseUnavailableException;
 import com.operion.organisation.Organisation;
 import com.operion.organisation.OrganisationRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -23,6 +26,8 @@ import org.springframework.stereotype.Component;
  */
 @Component
 public class ScheduledAnnouncementPublisher {
+
+	private static final Logger log = LoggerFactory.getLogger(ScheduledAnnouncementPublisher.class);
 
 	private static final long POLL_INTERVAL_MILLIS = 60_000;
 
@@ -56,6 +61,11 @@ public class ScheduledAnnouncementPublisher {
 						communicationService.publishAnnouncement(announcement);
 					}
 				}
+			} catch (RuntimeException e) {
+				if (!TenantDatabaseUnavailableException.isCause(e)) {
+					throw e;
+				}
+				log.warn("Skipping organisation {}: its database is unavailable", organisation.getId());
 			} finally {
 				TenantContext.clear();
 			}

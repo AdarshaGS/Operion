@@ -82,6 +82,7 @@ import { OrganisationsPage } from "./platform/OrganisationsPage";
 import { PaymentsPage } from "./platform/PaymentsPage";
 import { PlansPage } from "./platform/PlansPage";
 import { PlatformSettingsPage } from "./platform/PlatformSettingsPage";
+import { PlatformConfigurationsPage } from "./platform/PlatformConfigurationsPage";
 import { SubscriptionsPage } from "./platform/SubscriptionsPage";
 import { SupportTicketDetailPage } from "./platform/SupportTicketDetailPage";
 import { SupportTicketsPage } from "./platform/SupportTicketsPage";
@@ -224,6 +225,7 @@ function App() {
 							<Route path="/platform/support/:ticketId/edit" element={<EditSupportTicketPage />} />
 							<Route path="/platform/support/:ticketId" element={<SupportTicketDetailPage />} />
 							<Route path="/platform/settings" element={<PlatformSettingsPage />} />
+							<Route path="/platform/configurations" element={<PlatformConfigurationsPage />} />
 						</Route>
 					</Route>
 					<Route path="*" element={<Navigate to="/" replace />} />

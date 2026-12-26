@@ -40,6 +40,7 @@ public class FeePaymentGatewayService {
 	private final InvoiceRepository invoiceRepository;
 	private final OrganisationRepository organisationRepository;
 	private final FeeService feeService;
+	private final com.operion.common.persistence.CrossDatabaseLookup crossDatabaseLookup;
 	private final RazorpayCredentialsProvider credentialsProvider;
 	private final RazorpayGateway razorpayGateway;
 	/** Not @Transactional on the public methods: the tenant must be set BEFORE the session opens (see
@@ -51,7 +52,9 @@ public class FeePaymentGatewayService {
 	public FeePaymentGatewayService(PaymentGatewayOrderRepository paymentGatewayOrderRepository,
 			PaymentGatewayAttemptRepository paymentGatewayAttemptRepository, InvoiceRepository invoiceRepository,
 			OrganisationRepository organisationRepository, FeeService feeService, RazorpayCredentialsProvider credentialsProvider,
-			RazorpayGateway razorpayGateway, PlatformTransactionManager transactionManager) {
+			RazorpayGateway razorpayGateway, PlatformTransactionManager transactionManager,
+			com.operion.common.persistence.CrossDatabaseLookup crossDatabaseLookup) {
+		this.crossDatabaseLookup = crossDatabaseLookup;
 		this.paymentGatewayOrderRepository = paymentGatewayOrderRepository;
 		this.paymentGatewayAttemptRepository = paymentGatewayAttemptRepository;
 		this.transactionTemplate = new TransactionTemplate(transactionManager);
@@ -185,7 +188,9 @@ public class FeePaymentGatewayService {
 			return;
 		}
 
-		Long organisationId = paymentGatewayAttemptRepository.findOrganisationIdByGatewayOrderId(gatewayOrderId).orElse(null);
+		Long organisationId = crossDatabaseLookup
+				.findOrganisationAcrossDatabases(() -> paymentGatewayAttemptRepository.findOrganisationIdByGatewayOrderId(gatewayOrderId))
+				.orElse(null);
 		if (organisationId == null) {
 			log.error("Razorpay payment.captured for an unknown gateway order - NOT credited, reconcile manually: orderId={} paymentId={} amountInPaise={}",
 					gatewayOrderId, gatewayPaymentId, capturedAmountInPaise);

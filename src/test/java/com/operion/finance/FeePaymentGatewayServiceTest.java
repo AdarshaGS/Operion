@@ -139,7 +139,8 @@ class FeePaymentGatewayServiceTest {
 		RazorpayCredentialsProvider credentialsProvider =
 				new RazorpayCredentialsProvider("test-key-id", "test-key-secret", "test-webhook-secret");
 		return new FeePaymentGatewayService(paymentGatewayOrderRepository, paymentGatewayAttemptRepository, invoiceRepository,
-				organisationRepository, feeService, credentialsProvider, gateway, transactionManager);
+				organisationRepository, feeService, credentialsProvider, gateway, transactionManager,
+				com.operion.common.persistence.CrossDatabaseLookup.sharedOnly());
 	}
 
 	@AfterEach

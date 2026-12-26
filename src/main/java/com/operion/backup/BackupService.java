@@ -33,8 +33,13 @@ import java.util.zip.GZIPOutputStream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
+import com.operion.integration.ExternalServiceSecretCipher;
+import com.operion.organisation.DatabaseMode;
+import com.operion.organisation.DatabaseStatus;
+import com.operion.organisation.OrganisationDatabaseRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
@@ -89,6 +94,8 @@ public class BackupService {
 	}
 
 	private final List<DatabaseTarget> databases;
+	private final ObjectProvider<OrganisationDatabaseRepository> dedicatedRepository;
+	private final ObjectProvider<ExternalServiceSecretCipher> cipher;
 	private final Path backupDir;
 	private final Path uploadsDir;
 	private final int keep;
@@ -104,6 +111,8 @@ public class BackupService {
 	@Autowired
 	public BackupService(@Qualifier("schoolDataSourceProperties") DataSourceProperties school,
 			@Qualifier("platformDataSourceProperties") DataSourceProperties platform, ObjectMapper objectMapper,
+			ObjectProvider<OrganisationDatabaseRepository> dedicatedRepository,
+			ObjectProvider<ExternalServiceSecretCipher> cipher,
 			@Value("${app.backup.dir:./data/backups}") String backupDir,
 			@Value("${app.storage.local.base-dir:./data/uploads}") String uploadsDir,
 			@Value("${app.backup.keep:14}") int keep,
@@ -111,15 +120,23 @@ public class BackupService {
 			@Value("${app.backup.cron:0 30 2 * * *}") String schedule,
 			@Value("${app.backup.mysqldump:mysqldump}") String mysqldump) {
 		this(List.of(target("school", school), target("platform", platform)), Path.of(backupDir), Path.of(uploadsDir), keep,
-				scheduleEnabled, schedule, mysqldump, objectMapper, Clock.systemUTC());
+				scheduleEnabled, schedule, mysqldump, objectMapper, Clock.systemUTC(), dedicatedRepository, cipher);
 	}
 
 	BackupService(List<DatabaseTarget> databases, Path backupDir, Path uploadsDir, int keep, boolean scheduleEnabled, String schedule,
 			String mysqldump, ObjectMapper objectMapper, Clock clock) {
+		this(databases, backupDir, uploadsDir, keep, scheduleEnabled, schedule, mysqldump, objectMapper, clock, null, null);
+	}
+
+	BackupService(List<DatabaseTarget> databases, Path backupDir, Path uploadsDir, int keep, boolean scheduleEnabled, String schedule,
+			String mysqldump, ObjectMapper objectMapper, Clock clock, ObjectProvider<OrganisationDatabaseRepository> dedicatedRepository,
+			ObjectProvider<ExternalServiceSecretCipher> cipher) {
 		if (keep < 1) {
 			throw new IllegalArgumentException("app.backup.keep must be at least 1");
 		}
 		this.databases = databases;
+		this.dedicatedRepository = dedicatedRepository;
+		this.cipher = cipher;
 		this.backupDir = backupDir.toAbsolutePath().normalize();
 		this.uploadsDir = uploadsDir.toAbsolutePath().normalize();
 		this.keep = keep;
@@ -128,6 +145,36 @@ public class BackupService {
 		this.mysqldump = mysqldump;
 		this.objectMapper = objectMapper;
 		this.clock = clock;
+	}
+
+	/** The fixed school and platform targets plus one "school-org-<id>" target per DEDICATED and ACTIVE organisation database. */
+	List<DatabaseTarget> targets() {
+		return targets(new ArrayList<>());
+	}
+
+	/** As {@link #targets()}; a dedicated row whose password cannot be decrypted is skipped and added to {@code failures}. */
+	private List<DatabaseTarget> targets(List<String> failures) {
+		List<DatabaseTarget> all = new ArrayList<>(databases);
+		if (dedicatedRepository == null || cipher == null) {
+			return all;
+		}
+		OrganisationDatabaseRepository repository = dedicatedRepository.getIfAvailable();
+		ExternalServiceSecretCipher secretCipher = cipher.getIfAvailable();
+		if (repository == null || secretCipher == null) {
+			return all;
+		}
+		for (var row : repository.findAllByModeAndStatus(DatabaseMode.DEDICATED, DatabaseStatus.ACTIVE)) {
+			String password;
+			try {
+				password = row.getPasswordEnc() == null ? null : secretCipher.decrypt(row.getPasswordEnc());
+			} catch (RuntimeException e) {
+				log.error("Backup of school-org-{} skipped: its stored password cannot be decrypted", row.getOrganisationId());
+				failures.add("school-org-" + row.getOrganisationId() + ": cannot decrypt the stored password");
+				continue;
+			}
+			all.add(new DatabaseTarget("school-org-" + row.getOrganisationId(), row.getJdbcUrl(), row.getUsername(), password));
+		}
+		return all;
 	}
 
 	private static DatabaseTarget target(String label, DataSourceProperties properties) {
@@ -158,21 +205,41 @@ public class BackupService {
 			String name = uniqueName(startedAt);
 			work = Files.createDirectory(backupDir.resolve(name + PARTIAL_SUFFIX));
 			List<BackupFile> files = new ArrayList<>();
-			for (DatabaseTarget database : databases) {
-				files.add(dump(database, work));
+			List<String> dedicatedFailures = new ArrayList<>();
+			List<DatabaseTarget> dumped = new ArrayList<>();
+			for (DatabaseTarget database : targets(dedicatedFailures)) {
+				if (databases.contains(database)) {
+					files.add(dump(database, work));
+					dumped.add(database);
+					continue;
+				}
+				try {
+					files.add(dump(database, work));
+					dumped.add(database);
+				} catch (IOException | RuntimeException e) {
+					// A failing dedicated database must not abort the other backups; it is reported in lastError.
+					log.error("Backup of {} failed: {}", database.label(), e.getMessage());
+					dedicatedFailures.add(database.label() + ": " + e.getMessage());
+					// Drop a partly written dump so the finished backup holds only files listed in its manifest.
+					try {
+						Files.deleteIfExists(work.resolve(database.label() + ".sql.gz"));
+					} catch (IOException cleanup) {
+						log.warn("Could not remove the partial dump of {}: {}", database.label(), cleanup.getMessage());
+					}
+				}
 			}
 			files.add(zipUploads(work));
 			BackupSummary summary = new BackupSummary(name, startedAt, files.stream().mapToLong(BackupFile::sizeBytes).sum(), files);
 			Map<String, Object> manifest = new LinkedHashMap<>();
 			manifest.put("name", name);
 			manifest.put("createdAt", startedAt.toString());
-			manifest.put("databases", databases.stream().map(d -> Map.of("label", d.label(), "database", parse(d).database())).toList());
+			manifest.put("databases", dumped.stream().map(d -> Map.of("label", d.label(), "database", parse(d).database())).toList());
 			manifest.put("files", files);
 			Files.writeString(work.resolve(MANIFEST), objectMapper.writerWithDefaultPrettyPrinter().writeValueAsString(manifest));
 			Files.move(work, backupDir.resolve(name), StandardCopyOption.ATOMIC_MOVE);
 			work = null;
 			prune();
-			lastError = null;
+			lastError = dedicatedFailures.isEmpty() ? null : "Backup completed without: " + String.join("; ", dedicatedFailures);
 			return summary;
 		} catch (IOException | RuntimeException e) {
 			String message = e instanceof BackupFailedException ? e.getMessage() : "Backup failed: " + e.getMessage();
@@ -220,6 +287,12 @@ public class BackupService {
 
 	private BackupFile dump(DatabaseTarget database, Path work) throws IOException {
 		JdbcTarget jdbc = parse(database);
+		if (jdbc.database().startsWith("-")) {
+			throw new BackupFailedException("Refusing to back up the " + database.label() + " database: its name starts with '-'");
+		}
+		if (containsLineBreakOrNul(database.password())) {
+			throw new BackupFailedException("The " + database.label() + " database password contains line breaks or NUL characters and cannot be used for a backup");
+		}
 		Path target = work.resolve(database.label() + ".sql.gz");
 		Path optionFile = Files.createFile(work.resolve("." + database.label() + ".cnf"),
 				PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
@@ -375,6 +448,10 @@ public class BackupService {
 			throw new BackupFailedException("Only jdbc:mysql:// URLs can be backed up; the " + database.label() + " database URL is " + database.url());
 		}
 		return new JdbcTarget(matcher.group(1), matcher.group(2) == null ? 3306 : Integer.parseInt(matcher.group(2)), matcher.group(3));
+	}
+
+	private static boolean containsLineBreakOrNul(String value) {
+		return value != null && (value.indexOf('\r') >= 0 || value.indexOf('\n') >= 0 || value.indexOf('\0') >= 0);
 	}
 
 	private static String escapeOption(String value) {

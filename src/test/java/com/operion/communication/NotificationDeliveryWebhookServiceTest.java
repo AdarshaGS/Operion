@@ -49,7 +49,8 @@ class NotificationDeliveryWebhookServiceTest {
 
 	private NotificationDeliveryWebhookService serviceUnderTest() {
 		return new NotificationDeliveryWebhookService(notificationRecipientRepository, new ResendWebhookVerifier(), RESEND_SECRET,
-				BREVO_SECRET, BREVO_SECRET);
+				BREVO_SECRET, BREVO_SECRET,
+				com.operion.common.persistence.CrossDatabaseLookup.sharedOnly());
 	}
 
 	@AfterEach
