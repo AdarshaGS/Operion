@@ -4,6 +4,7 @@ import {
 	claimStaffInvite as claimStaffInviteRequest,
 	login as loginRequest,
 	logout as logoutRequest,
+	logoutAll as logoutAllRequest,
 	me as meRequest,
 } from "../api/auth";
 import { getPortalIdentity, type PortalIdentity } from "../api/portal";
@@ -33,6 +34,10 @@ interface AuthContextValue {
 	profile: Profile | null;
 	/** Routing gate resolved alongside /auth/me - null until permissionsLoaded, or when logged out. */
 	portalIdentity: PortalIdentity | null;
+	/** True while the login carries a temporary password - every route but /change-password is gated. */
+	mustChangePassword: boolean;
+	/** Re-reads /auth/me, e.g. after the forced password change cleared the flag. */
+	refreshAuth: () => Promise<void>;
 	hasPermission: (code: string) => boolean;
 	hasAnyPermission: (codes: string[]) => boolean;
 	/** False when the platform owner switched this module off for the organisation. */
@@ -44,7 +49,10 @@ interface AuthContextValue {
 	login: (organisationSlug: string, email: string, password: string) => Promise<void>;
 	claimInvite: (organisationSlug: string, token: string, password: string) => Promise<void>;
 	claimStaffInvite: (organisationSlug: string, token: string, password: string) => Promise<void>;
+	/** Ends this device's session only. */
 	logout: () => Promise<void>;
+	/** Ends every session of the user, on all devices. */
+	logoutAll: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -57,6 +65,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 	const [permissionsLoaded, setPermissionsLoaded] = useState(false);
 	const [profile, setProfile] = useState<Profile | null>(null);
 	const [portalIdentity, setPortalIdentity] = useState<PortalIdentity | null>(null);
+	const [mustChangePassword, setMustChangePassword] = useState(false);
 
 	useEffect(() => onSessionCleared(() => setSessionState(null)), []);
 	// Another tab logged out (token removed), or signed in as someone else: follow it, so this tab
@@ -70,14 +79,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 			setDisabledModules(new Set());
 			setProfile(null);
 			setPortalIdentity(null);
+			setMustChangePassword(false);
 			setPermissionsLoaded(true);
 			return;
 		}
 		setPermissionsLoaded(false);
-		Promise.all([meRequest(), getPortalIdentity()])
+		// While the password change is pending the backend 403s everything but /auth/me, so the portal
+		// identity call is allowed to fail without losing the flag.
+		Promise.all([meRequest(), getPortalIdentity().catch(() => null)])
 			.then(([response, identity]) => {
 				setPermissions(new Set(response.permissions));
 				setIsOwner(response.owner === true);
+				setMustChangePassword(response.mustChangePassword === true);
 				setDisabledModules(new Set(response.disabledModules ?? []));
 				setProfile({
 					personId: response.personId,
@@ -137,6 +150,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 		setSessionState(null);
 	}, []);
 
+	const logoutAll = useCallback(async () => {
+		try {
+			await logoutAllRequest();
+		} catch {
+			// Same tolerance as logout - the local session is cleared regardless.
+		}
+		clearSession();
+		setSessionState(null);
+	}, []);
+
 	// Mirrors the backend's PermissionChecker: the Owner membership and an ALL_FUNCTIONS grant
 	// both bypass the granular check, so neither needs every catalog code enumerated onto the role.
 	const holdsEverything = isOwner || permissions.has("ALL_FUNCTIONS");
@@ -154,6 +177,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 		[disabledModules],
 	);
 
+	const refreshAuth = useCallback(async () => {
+		const [response, identity] = await Promise.all([meRequest(), getPortalIdentity().catch(() => null)]);
+		setPermissions(new Set(response.permissions));
+		setIsOwner(response.owner === true);
+		setDisabledModules(new Set(response.disabledModules ?? []));
+		setMustChangePassword(response.mustChangePassword === true);
+		setProfile({
+			personId: response.personId,
+			personName: response.personName,
+			email: response.email,
+			roleNames: response.roleNames,
+			organisationName: response.organisationName,
+		});
+		setPortalIdentity(identity);
+	}, []);
+
 	const refreshModules = useCallback(async () => {
 		const response = await meRequest();
 		setDisabledModules(new Set(response.disabledModules ?? []));
@@ -166,6 +205,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 			permissionsLoaded,
 			profile,
 			portalIdentity,
+			mustChangePassword,
+			refreshAuth,
 			hasPermission,
 			hasAnyPermission,
 			isModuleEnabled,
@@ -175,12 +216,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 			claimInvite,
 			claimStaffInvite,
 			logout,
+			logoutAll,
 		}),
 		[
 			session,
 			permissionsLoaded,
 			profile,
 			portalIdentity,
+			mustChangePassword,
+			refreshAuth,
 			hasPermission,
 			hasAnyPermission,
 			isModuleEnabled,
@@ -190,6 +234,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 			claimInvite,
 			claimStaffInvite,
 			logout,
+			logoutAll,
 		],
 	);
 

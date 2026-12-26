@@ -35,6 +35,7 @@ import org.springframework.stereotype.Component;
 public class JwtService {
 
 	private static final String CREDENTIAL_VERSION_CLAIM = "cv";
+	private static final String SESSION_CLAIM = "sid";
 
 	private final SecretKey key;
 	private final Duration expiration;
@@ -67,12 +68,21 @@ public class JwtService {
 	}
 
 	public IssuedToken issue(Long userId, Long organisationId, long credentialVersion) {
+		return issue(userId, organisationId, credentialVersion, null);
+	}
+
+	/** As above, also stamping the "sid" (UserSession id) claim when sessionId is non-null. */
+	public IssuedToken issue(Long userId, Long organisationId, long credentialVersion, Long sessionId) {
 		Instant now = Instant.now();
 		Instant expiresAt = now.plus(expiration);
-		String token = Jwts.builder()
+		var builder = Jwts.builder()
 				.subject(String.valueOf(userId))
 				.claim("org", String.valueOf(organisationId))
-				.claim(CREDENTIAL_VERSION_CLAIM, String.valueOf(credentialVersion))
+				.claim(CREDENTIAL_VERSION_CLAIM, String.valueOf(credentialVersion));
+		if (sessionId != null) {
+			builder.claim(SESSION_CLAIM, String.valueOf(sessionId));
+		}
+		String token = builder
 				.issuedAt(Date.from(now))
 				.expiration(Date.from(expiresAt))
 				.signWith(key)
@@ -87,8 +97,10 @@ public class JwtService {
 		try {
 			Claims claims = Jwts.parser().verifyWith(key).build().parseSignedClaims(token).getPayload();
 			String credentialVersion = claims.get(CREDENTIAL_VERSION_CLAIM, String.class);
+			String sessionId = claims.get(SESSION_CLAIM, String.class);
 			return new TokenPrincipal(Long.parseLong(claims.getSubject()), Long.parseLong(claims.get("org", String.class)),
-					credentialVersion == null ? 0L : Long.parseLong(credentialVersion));
+					credentialVersion == null ? 0L : Long.parseLong(credentialVersion),
+						sessionId == null ? null : Long.parseLong(sessionId));
 		} catch (JwtException | IllegalArgumentException ex) {
 			throw new InvalidTokenException("Invalid or expired token", ex);
 		}
@@ -97,6 +109,10 @@ public class JwtService {
 	public record IssuedToken(String token, Instant expiresAt) {
 	}
 
-	public record TokenPrincipal(Long userId, Long organisationId, long credentialVersion) {
+	public record TokenPrincipal(Long userId, Long organisationId, long credentialVersion, Long sessionId) {
+		/** For tokens with no session claim (issued before sessions existed). */
+		public TokenPrincipal(Long userId, Long organisationId, long credentialVersion) {
+			this(userId, organisationId, credentialVersion, null);
+		}
 	}
 }

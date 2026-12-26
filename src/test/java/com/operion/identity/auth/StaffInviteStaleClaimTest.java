@@ -53,6 +53,12 @@ class StaffInviteStaleClaimTest {
 	private StaffInviteRepository staffInviteRepository;
 	@Autowired
 	private RefreshTokenRepository refreshTokenRepository;
+
+	@Autowired
+	private UserSessionRepository userSessionRepository;
+
+	@Autowired
+	private LoginEventRepository loginEventRepository;
 	@Autowired
 	private EmailOutboxRepository emailOutboxRepository;
 	@Autowired
@@ -66,7 +72,8 @@ class StaffInviteStaleClaimTest {
 
 	private StaffInviteService staffInviteService() {
 		return new StaffInviteService(staffInviteRepository, userRepository, membershipRepository, organisationRepository, ENCODER,
-				new JwtService(TEST_SECRET, 480), new RefreshTokenService(refreshTokenRepository, ENCODER),
+				new UserSessionService(userSessionRepository, loginEventRepository,
+						new RefreshTokenService(refreshTokenRepository, ENCODER), new JwtService(TEST_SECRET, 480)),
 				new EmailDeliveryService(List.of(), emailOutboxRepository), "http://localhost:5173");
 	}
 

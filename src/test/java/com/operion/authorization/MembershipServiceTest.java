@@ -116,6 +116,47 @@ class MembershipServiceTest {
 	}
 
 	@Test
+	void evenAFullAccessHolderCannotAddARoleToTheirOwnLogin() {
+		Long actorId = actorHolding("ALL_FUNCTIONS");
+		Long ownPersonId = membershipRepository.findByUserId(actorId).get(0).getPerson().getId();
+		Role extra = new Role("Extra " + System.nanoTime(), "anything", false);
+		extra.grant(permission("MS_LOW"));
+		Long roleId = roleRepository.save(extra).getId();
+
+		assertThatThrownBy(() -> membershipService.grant(actorId, ownPersonId, roleId, null, null, null, null, actorId))
+				.isInstanceOf(AuthorizationDeniedException.class)
+				.hasMessage("You cannot assign a role to yourself - ask another administrator to do it");
+		assertThat(membershipRepository.findByUserId(actorId)).hasSize(1);
+	}
+
+	@Test
+	void anActorCannotGiveThemselvesASecondLoginWithARole() {
+		Long actorId = actorHolding("ALL_FUNCTIONS");
+		Long ownPersonId = membershipRepository.findByUserId(actorId).get(0).getPerson().getId();
+		Role extra = new Role("Extra " + System.nanoTime(), "anything", false);
+		extra.grant(permission("MS_LOW"));
+		Long roleId = roleRepository.save(extra).getId();
+		User secondLogin = userRepository.save(new User("second-self-" + System.nanoTime() + "@example.com", null, "hash"));
+
+		assertThatThrownBy(() -> membershipService.grant(secondLogin.getId(), ownPersonId, roleId, null, null, null, null, actorId))
+				.isInstanceOf(AuthorizationDeniedException.class);
+		assertThat(membershipRepository.findByUserId(secondLogin.getId())).isEmpty();
+	}
+
+	@Test
+	void internalCallersWithNoActorAreNotTreatedAsSelfGrants() {
+		Role extra = new Role("Extra " + System.nanoTime(), "anything", false);
+		extra.grant(permission("MS_LOW"));
+		Long roleId = roleRepository.save(extra).getId();
+		User target = userRepository.save(new User("internal-" + System.nanoTime() + "@example.com", null, "hash"));
+		Person person = personRepository.save(new Person("In", "Ternal"));
+
+		membershipService.grant(target.getId(), person.getId(), roleId, null, null, null, null, null);
+
+		assertThat(membershipRepository.findByUserId(target.getId())).hasSize(1);
+	}
+
+	@Test
 	void anActorCannotGrantARoleCarryingPermissionsTheyDoNotHold() {
 		Long actorId = actorHolding("MEMBERSHIP_MANAGE", "MS_LOW");
 		Role adminLike = new Role("Admin-like", "more than the actor has", false);

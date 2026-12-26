@@ -96,6 +96,50 @@ class RoleServiceTest {
 		return actor.getId();
 	}
 
+	/** The role the actor's own membership points at. */
+	private Long ownRoleId(Long actorId) {
+		return membershipRepository.findByUserId(actorId).get(0).getRole().getId();
+	}
+
+	@Test
+	void anActorCannotGiveTheirOwnRoleFullAccess() {
+		Long actorId = actorHolding("ROLE_MANAGE", "RS_OWN_LOW");
+		Long roleId = ownRoleId(actorId);
+		findOrCreatePermission("ALL_FUNCTIONS");
+
+		assertThatThrownBy(() -> roleService.updatePermissions(roleId, Set.of("ROLE_MANAGE", "RS_OWN_LOW", "ALL_FUNCTIONS"), actorId))
+				.isInstanceOf(AuthorizationDeniedException.class);
+		assertThat(roleRepository.findById(roleId).orElseThrow().getPermissions()).extracting(Permission::getCode)
+				.containsExactlyInAnyOrder("ROLE_MANAGE", "RS_OWN_LOW");
+	}
+
+	@Test
+	void anActorCannotChangeTheirOwnRoleEvenWithPermissionsTheyHold() {
+		// Holding a permission isn't enough: the own-role rule stops any edit, so nobody can reshape their own access.
+		Long actorId = actorHolding("ROLE_MANAGE", "RS_OWN_A", "RS_OWN_B");
+		Long roleId = ownRoleId(actorId);
+
+		assertThatThrownBy(() -> roleService.updatePermissions(roleId, Set.of("ROLE_MANAGE", "RS_OWN_A"), actorId))
+				.isInstanceOf(AuthorizationDeniedException.class)
+				.hasMessage("You cannot change a role you hold yourself - ask another administrator to do it");
+		assertThat(roleRepository.findById(roleId).orElseThrow().getPermissions()).extracting(Permission::getCode)
+				.containsExactlyInAnyOrder("ROLE_MANAGE", "RS_OWN_A", "RS_OWN_B");
+	}
+
+	@Test
+	void anActorCannotDeactivateOrFlipThePortalFlagOfTheirOwnRole() {
+		Long actorId = actorHolding("ROLE_MANAGE", "RS_OWN_C");
+		Long roleId = ownRoleId(actorId);
+
+		assertThatThrownBy(() -> roleService.changeStatus(roleId, RoleStatus.INACTIVE, actorId))
+				.isInstanceOf(AuthorizationDeniedException.class);
+		assertThatThrownBy(() -> roleService.updatePortalFlag(roleId, true, actorId))
+				.isInstanceOf(AuthorizationDeniedException.class);
+		Role stored = roleRepository.findById(roleId).orElseThrow();
+		assertThat(stored.getStatus()).isEqualTo(RoleStatus.ACTIVE);
+		assertThat(stored.isPortal()).isFalse();
+	}
+
 	@Test
 	void anActorCannotCreateARoleWithPermissionsTheyDoNotHold() {
 		Long actorId = actorHolding("ROLE_MANAGE", "RS_D_LOW");

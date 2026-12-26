@@ -121,13 +121,25 @@ public class AuthController {
 		}
 	}
 
-	/** "Sign out everywhere" - see RefreshTokenService.revokeAllForUser(). Authenticated
-	 * (bearer-protected like every other non-bootstrap endpoint): the caller's own token is
-	 * what resolves which user's sessions to revoke. */
+	/** Signs out this device only: revokes the caller's current session (its access token stops working and its refresh
+	 * tokens are revoked). Authenticated: the caller's own token resolves whose session. A token that predates sessions
+	 * has no session id, so it falls back to the old behaviour - revoke all of the user's refresh tokens. */
 	@PostMapping("/logout")
 	public AckResponse logout() {
-		refreshTokenService.revokeAllForUser(TenantContext.getActorId());
+		Long sessionId = TenantContext.getSessionId();
+		if (sessionId == null) {
+			refreshTokenService.revokeAllForUser(TenantContext.getActorId());
+		} else {
+			authenticationService.logout(TenantContext.getActorId(), sessionId);
+		}
 		return new AckResponse("Logged out");
+	}
+
+	/** "Sign out everywhere": revokes every session (and refresh token) of the caller. */
+	@PostMapping("/logout-all")
+	public AckResponse logoutAll() {
+		authenticationService.logoutAll(TenantContext.getActorId());
+		return new AckResponse("Logged out of all sessions");
 	}
 
 	/** Authenticated - see AuthenticationService.changePassword() for why the "current
@@ -218,12 +230,14 @@ public class AuthController {
 				.orElse(null);
 		String status = activeMemberships.stream().findFirst().map(membership -> membership.getStatus().name()).orElse(null);
 
-		String email = userRepository.findById(userId).map(User::getEmail).orElse(null);
+		User currentUser = userRepository.findById(userId).orElse(null);
+		String email = currentUser == null ? null : currentUser.getEmail();
 		String organisationName = organisationRepository.findById(organisationId).map(Organisation::getName).orElse(null);
 
 		return new MeResponse(userId, organisationId, organisationName, email, personId, personName, firstName, lastName,
 				campusName, status, roleNames, roles, membershipRepository.findActivePermissionCodesForUser(userId),
 				moduleAccessService.disabledModules(organisationId).stream().map(Enum::name).collect(Collectors.toSet()),
-				membershipRepository.existsByUserIdAndStatusAndOwner(userId, MembershipStatus.ACTIVE, true));
+				membershipRepository.existsByUserIdAndStatusAndOwner(userId, MembershipStatus.ACTIVE, true),
+				currentUser != null && currentUser.isMustChangePassword());
 	}
 }

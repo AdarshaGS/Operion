@@ -59,9 +59,17 @@ class AuthenticationServiceTest {
 	@Autowired
 	private RefreshTokenRepository refreshTokenRepository;
 
+	@Autowired
+	private UserSessionRepository userSessionRepository;
+
+	@Autowired
+	private LoginEventRepository loginEventRepository;
+
 	private AuthenticationService authenticationService(LoginAttemptService loginAttemptService) {
 		return new AuthenticationService(organisationRepository, userRepository, membershipRepository, ENCODER,
-				new JwtService(TEST_SECRET, 480), new RefreshTokenService(refreshTokenRepository, ENCODER), loginAttemptService);
+				new JwtService(TEST_SECRET, 480), new RefreshTokenService(refreshTokenRepository, ENCODER), loginAttemptService,
+				new UserSessionService(userSessionRepository, loginEventRepository, new RefreshTokenService(refreshTokenRepository, ENCODER),
+						new JwtService(TEST_SECRET, 480)));
 	}
 
 	@AfterEach
@@ -186,5 +194,49 @@ class AuthenticationServiceTest {
 		service.changePassword(user.getId(), "OldPass123!", "NewPass123!");
 		User reloaded = userRepository.findById(user.getId()).orElseThrow();
 		assertThat(ENCODER.matches("NewPass123!", reloaded.getPasswordHash())).isTrue();
+	}
+
+	private void flagMustChange(String email) {
+		User user = userRepository.findByEmail(email).orElseThrow();
+		user.setMustChangePassword(true);
+		userRepository.save(user);
+	}
+
+	@Test
+	void loginReportsMustChangePasswordWhileTheFlagIsSet() {
+		Organisation organisation = newOrgWithMember("must-login", "must-login@auth-svc.test", "TempPass123!", UserStatus.ACTIVE);
+		flagMustChange("must-login@auth-svc.test");
+		TenantContext.clear();
+
+		LoginResult result = authenticationService(new LoginAttemptService(loginAttemptRepository, 5, 15))
+				.login(organisation.getSlug(), "must-login@auth-svc.test", "TempPass123!");
+
+		assertThat(result.mustChangePassword()).isTrue();
+	}
+
+	@Test
+	void changingThePasswordClearsTheFlag() {
+		newOrgWithMember("must-clear", "must-clear@auth-svc.test", "TempPass123!", UserStatus.ACTIVE);
+		flagMustChange("must-clear@auth-svc.test");
+		User user = userRepository.findByEmail("must-clear@auth-svc.test").orElseThrow();
+		AuthenticationService service = authenticationService(new LoginAttemptService(loginAttemptRepository, 5, 15));
+
+		service.changePassword(user.getId(), "TempPass123!", "MyOwnPass456!");
+
+		assertThat(userRepository.findById(user.getId()).orElseThrow().isMustChangePassword()).isFalse();
+	}
+
+	@Test
+	void aNewPasswordEqualToTheTemporaryOneIsRefusedAndTheFlagStays() {
+		newOrgWithMember("must-same", "must-same@auth-svc.test", "TempPass123!", UserStatus.ACTIVE);
+		flagMustChange("must-same@auth-svc.test");
+		User user = userRepository.findByEmail("must-same@auth-svc.test").orElseThrow();
+		AuthenticationService service = authenticationService(new LoginAttemptService(loginAttemptRepository, 5, 15));
+
+		assertThatThrownBy(() -> service.changePassword(user.getId(), "TempPass123!", "TempPass123!"))
+				.isInstanceOf(com.operion.common.InvalidRequestException.class)
+				.hasMessage("Choose a new password different from the temporary one");
+
+		assertThat(userRepository.findById(user.getId()).orElseThrow().isMustChangePassword()).isTrue();
 	}
 }

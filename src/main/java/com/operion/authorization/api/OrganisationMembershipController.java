@@ -5,10 +5,13 @@ import java.util.Set;
 
 import com.operion.authorization.HrProfileLookup;
 import com.operion.authorization.MembershipService;
+import com.operion.authorization.MembershipStatus;
 import com.operion.authorization.OrganisationMembership;
 import com.operion.authorization.OrganisationMembershipRepository;
 import com.operion.authorization.RequirePermission;
 import com.operion.common.TenantContext;
+import com.operion.identity.auth.SessionRevokeReason;
+import com.operion.identity.auth.UserSessionService;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -24,12 +27,15 @@ import org.springframework.web.bind.annotation.RestController;
 public class OrganisationMembershipController {
 
 	private final MembershipService membershipService;
+	private final UserSessionService userSessionService;
 	private final OrganisationMembershipRepository membershipRepository;
 	private final HrProfileLookup hrProfileLookup;
 
-	public OrganisationMembershipController(MembershipService membershipService, OrganisationMembershipRepository membershipRepository,
+	public OrganisationMembershipController(MembershipService membershipService, UserSessionService userSessionService,
+			OrganisationMembershipRepository membershipRepository,
 			HrProfileLookup hrProfileLookup) {
 		this.membershipService = membershipService;
+		this.userSessionService = userSessionService;
 		this.membershipRepository = membershipRepository;
 		this.hrProfileLookup = hrProfileLookup;
 	}
@@ -52,7 +58,14 @@ public class OrganisationMembershipController {
 
 	@PostMapping("/{id}/revoke")
 	public MembershipResponse revoke(@PathVariable Long id) {
-		return respond(membershipService.revoke(id));
+		OrganisationMembership revoked = membershipService.revoke(id);
+		Long userId = revoked.getUser().getId();
+		boolean stillHasAccess = membershipRepository.findByUserId(userId).stream()
+				.anyMatch(membership -> membership.getStatus() == MembershipStatus.ACTIVE);
+		if (!stillHasAccess) {
+			userSessionService.revokeAll(userId, SessionRevokeReason.MEMBERSHIP_REVOKED, TenantContext.getActorId());
+		}
+		return respond(revoked);
 	}
 
 	private MembershipResponse respond(OrganisationMembership membership) {

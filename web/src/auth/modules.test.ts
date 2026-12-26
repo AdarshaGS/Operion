@@ -6,6 +6,7 @@ describe("moduleForPath", () => {
 		expect(moduleForPath("/fees")).toBe("FEES");
 		expect(moduleForPath("/fees/collect")).toBe("FEES");
 		expect(moduleForPath("/admissions/applicants")).toBe("STUDENTS");
+		expect(moduleForPath("/students?tab=admissions")).toBe("STUDENTS");
 		expect(moduleForPath("/dashboard")).toBe("DASHBOARD");
 	});
 

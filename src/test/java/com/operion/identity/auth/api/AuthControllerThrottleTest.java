@@ -117,7 +117,7 @@ class AuthControllerThrottleTest {
 	void successfulClaimsNeverCountTowardsTheLimit() {
 		// A school onboarding many staff from one office address must not lock itself out (only failed guesses count).
 		org.mockito.Mockito.reset(staffInviteService);
-		when(staffInviteService.claim(any(), any(), any())).thenReturn(new com.operion.identity.auth.LoginResult("t", null, "r", null, 1L, 1L));
+		when(staffInviteService.claim(any(), any(), any())).thenReturn(new com.operion.identity.auth.LoginResult("t", null, "r", null, 1L, 1L, false));
 		for (int i = 0; i < 100; i++) {
 			claimStaffInvite(fromA);
 		}

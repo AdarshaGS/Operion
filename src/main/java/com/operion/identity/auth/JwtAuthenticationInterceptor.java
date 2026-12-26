@@ -31,9 +31,12 @@ public class JwtAuthenticationInterceptor implements HandlerInterceptor {
 	private final UserRepository userRepository;
 	private final OrganisationRepository organisationRepository;
 	private final OrganisationMembershipRepository membershipRepository;
+	private final UserSessionRepository userSessionRepository;
 
 	public JwtAuthenticationInterceptor(JwtService jwtService, UserRepository userRepository,
-			OrganisationRepository organisationRepository, OrganisationMembershipRepository membershipRepository) {
+			OrganisationRepository organisationRepository, OrganisationMembershipRepository membershipRepository,
+			UserSessionRepository userSessionRepository) {
+		this.userSessionRepository = userSessionRepository;
 		this.jwtService = jwtService;
 		this.userRepository = userRepository;
 		this.organisationRepository = organisationRepository;
@@ -60,6 +63,7 @@ public class JwtAuthenticationInterceptor implements HandlerInterceptor {
 		try {
 			JwtService.TokenPrincipal principal = jwtService.decodeToPrincipal(header.substring(BEARER_PREFIX.length()));
 			TenantContext.set(principal.organisationId(), principal.userId());
+			TenantContext.setSessionId(principal.sessionId());
 			// A signature-valid token outlives the account state it was issued under - disabling
 			// a user has to cut off tokens already in their hands, not just future logins.
 			User user = userRepository.findById(principal.userId()).orElse(null);
@@ -71,6 +75,17 @@ public class JwtAuthenticationInterceptor implements HandlerInterceptor {
 			// version claim counts as version 0 - see JwtService.
 			if (principal.credentialVersion() != user.getCredentialVersion()) {
 				return reject(response, "a token issued before the user's last password change", principal, request);
+			}
+			// A token tied to a session ("sid") dies with it: signing that device out, or "sign out
+			// everywhere", must cut off its access token too. Tokens without a "sid" (issued before
+			// sessions existed) skip this. Read-only: last-seen is updated on refresh, not per request.
+			if (principal.sessionId() != null) {
+				boolean sessionActive = userSessionRepository.findByIdAndUserId(principal.sessionId(), principal.userId())
+						.map(session -> !session.isRevoked())
+						.orElse(false);
+				if (!sessionActive) {
+					return reject(response, "a revoked or unknown session", principal, request);
+				}
 			}
 			// Same gates login() and refresh() apply, re-checked per request: suspending or
 			// archiving the org, or revoking the caller's last membership, must cut off access
@@ -85,6 +100,14 @@ public class JwtAuthenticationInterceptor implements HandlerInterceptor {
 					.anyMatch(membership -> membership.getStatus() == MembershipStatus.ACTIVE);
 			if (!hasActiveMembership) {
 				return reject(response, "a user with no active membership", principal, request);
+			}
+			// A login whose password someone else chose may do nothing but read who it is, change the
+			// password, sign out or refresh until it has set its own.
+			if (user.isMustChangePassword() && !isAllowedWhilePasswordChangeRequired(request)) {
+				log.warn("Refused request until password is changed: userId={} {} {}", principal.userId(), request.getMethod(),
+						request.getRequestURI());
+				TenantContext.clear();
+				return rejectPasswordChangeRequired(response);
 			}
 			return true;
 		} catch (InvalidTokenException ex) {
@@ -107,6 +130,27 @@ public class JwtAuthenticationInterceptor implements HandlerInterceptor {
 				request.getMethod(), request.getRequestURI());
 		TenantContext.clear();
 		response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+		return false;
+	}
+
+	private static boolean isAllowedWhilePasswordChangeRequired(HttpServletRequest request) {
+		String path = request.getRequestURI();
+		String method = request.getMethod();
+		return ("GET".equalsIgnoreCase(method) && path.equals("/api/v1/auth/me"))
+				|| ("PUT".equalsIgnoreCase(method) && path.equals("/api/v1/auth/password"))
+				|| ("POST".equalsIgnoreCase(method) && (path.equals("/api/v1/auth/logout") || path.equals("/api/v1/auth/logout-all")
+						|| path.equals("/api/v1/auth/refresh")));
+	}
+
+	private static boolean rejectPasswordChangeRequired(HttpServletResponse response) {
+		response.setStatus(HttpServletResponse.SC_FORBIDDEN);
+		response.setContentType("application/json");
+		response.setCharacterEncoding("UTF-8");
+		try {
+			response.getWriter().write("{\"error\":\"You must change your password before continuing\",\"code\":\"PASSWORD_CHANGE_REQUIRED\"}");
+		} catch (java.io.IOException ex) {
+			throw new java.io.UncheckedIOException(ex);
+		}
 		return false;
 	}
 
@@ -155,6 +199,14 @@ public class JwtAuthenticationInterceptor implements HandlerInterceptor {
 		}
 		// Public admission inquiry form (#218/#219): org resolved by slug in the path, no login.
 		if (path.matches("/api/v1/public/orgs/[^/]+/admission-inquiries(/form-options)?")) {
+			return true;
+		}
+		// Marketing home page "book a walkthrough" form: creates an unowned CRM lead; POST only, rate limited.
+		if (path.equals("/api/v1/public/walkthrough-requests") && "POST".equalsIgnoreCase(request.getMethod())) {
+			return true;
+		}
+		// Marketing price card: the current published price list; GET only (a read-only, cached projection with no internal fields).
+		if (path.equals("/api/v1/public/price-list") && "GET".equalsIgnoreCase(request.getMethod())) {
 			return true;
 		}
 		// Certificate verification (target of the QR on a certificate): org by slug, unguessable token, minimal fields.

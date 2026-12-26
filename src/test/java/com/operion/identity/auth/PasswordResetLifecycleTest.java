@@ -50,9 +50,18 @@ class PasswordResetLifecycleTest {
 	@Autowired
 	private RefreshTokenRepository refreshTokenRepository;
 
+	@Autowired
+	private UserSessionRepository userSessionRepository;
+
+	@Autowired
+	private LoginEventRepository loginEventRepository;
+
 	private PasswordResetService passwordResetService() {
 		return new PasswordResetService(passwordResetTokenRepository, userRepository, organisationRepository, ENCODER,
-				new RefreshTokenService(refreshTokenRepository, ENCODER), new EmailDeliveryService(List.of(), emailOutboxRepository), "http://localhost:5173", false);
+				new RefreshTokenService(refreshTokenRepository, ENCODER),
+				new UserSessionService(userSessionRepository, loginEventRepository, new RefreshTokenService(refreshTokenRepository, ENCODER),
+						new JwtService("test-only-secret-not-for-real-use-but-still-32-bytes-min", 480)),
+				new EmailDeliveryService(List.of(), emailOutboxRepository), "http://localhost:5173", false);
 	}
 
 	private Organisation newOrg(String slugPrefix) {
@@ -112,7 +121,9 @@ class PasswordResetLifecycleTest {
 	void confirmingUpdatesThePasswordAndConsumesTheToken() {
 		Organisation organisation = newOrg("confirm");
 		TenantContext.set(organisation.getId(), null);
-		User user = userRepository.save(new User("confirm-me@pw-reset.test", null, ENCODER.encode("OldPass123!")));
+		User user = new User("confirm-me@pw-reset.test", null, ENCODER.encode("OldPass123!"));
+		user.setMustChangePassword(true);
+		user = userRepository.save(user);
 		String rawToken = "raw-reset-token";
 		PasswordResetToken token = passwordResetTokenRepository
 				.save(new PasswordResetToken(user.getId(), TokenHasher.sha256Hex(rawToken), Instant.now().plusSeconds(3600)));
@@ -123,7 +134,27 @@ class PasswordResetLifecycleTest {
 		TenantContext.set(organisation.getId(), null);
 		User reloaded = userRepository.findById(user.getId()).orElseThrow();
 		assertThat(ENCODER.matches("NewPass123!", reloaded.getPasswordHash())).isTrue();
+		assertThat(reloaded.isMustChangePassword()).isFalse();
 		assertThat(passwordResetTokenRepository.findById(token.getId()).orElseThrow().isConsumed()).isTrue();
+	}
+
+	@Test
+	void confirmingAResetRevokesTheUsersSessions() {
+		Organisation organisation = newOrg("confirm-sess");
+		TenantContext.set(organisation.getId(), null);
+		User user = userRepository.save(new User("sess-me@pw-reset.test", null, ENCODER.encode("OldPass123!")));
+		Long sessionId = userSessionRepository.save(new UserSession(user.getId(), "203.0.113.7", "JUnit")).getId();
+		String rawToken = "raw-reset-token-sess";
+		passwordResetTokenRepository
+				.save(new PasswordResetToken(user.getId(), TokenHasher.sha256Hex(rawToken), Instant.now().plusSeconds(3600)));
+		TenantContext.clear();
+
+		passwordResetService().confirmReset(organisation.getSlug(), rawToken, "NewPass123!");
+
+		TenantContext.set(organisation.getId(), null);
+		UserSession session = userSessionRepository.findById(sessionId).orElseThrow();
+		assertThat(session.isRevoked()).isTrue();
+		assertThat(session.getRevokeReason()).isEqualTo(SessionRevokeReason.PASSWORD_RESET);
 	}
 
 	@Test

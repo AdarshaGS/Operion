@@ -48,6 +48,7 @@ public class PasswordResetService {
 	private final OrganisationRepository organisationRepository;
 	private final PasswordEncoder passwordEncoder;
 	private final RefreshTokenService refreshTokenService;
+	private final UserSessionService userSessionService;
 	private final EmailDeliveryService emailDeliveryService;
 	private final String frontendBaseUrl;
 	private final boolean logRawTokens;
@@ -55,7 +56,7 @@ public class PasswordResetService {
 
 	public PasswordResetService(PasswordResetTokenRepository passwordResetTokenRepository, UserRepository userRepository,
 			OrganisationRepository organisationRepository, PasswordEncoder passwordEncoder, RefreshTokenService refreshTokenService,
-			EmailDeliveryService emailDeliveryService,
+			UserSessionService userSessionService, EmailDeliveryService emailDeliveryService,
 			@Value("${app.frontend.base-url:http://localhost:5173}") String frontendBaseUrl,
 			@Value("${app.dev.log-auth-tokens:false}") boolean logRawTokens) {
 		this.passwordResetTokenRepository = passwordResetTokenRepository;
@@ -63,6 +64,7 @@ public class PasswordResetService {
 		this.organisationRepository = organisationRepository;
 		this.passwordEncoder = passwordEncoder;
 		this.refreshTokenService = refreshTokenService;
+		this.userSessionService = userSessionService;
 		this.emailDeliveryService = emailDeliveryService;
 		this.frontendBaseUrl = frontendBaseUrl;
 		this.logRawTokens = logRawTokens;
@@ -79,27 +81,37 @@ public class PasswordResetService {
 			if (user == null) {
 				return;
 			}
-			// Only the newest link works: an earlier unused one (say, from a leaked inbox) dies here.
-			passwordResetTokenRepository.consumeAllForUser(user.getId());
-			String rawToken = generateToken();
-			PasswordResetToken token = passwordResetTokenRepository
-					.save(new PasswordResetToken(user.getId(), TokenHasher.sha256Hex(rawToken), Instant.now().plus(RESET_TOKEN_VALIDITY)));
-			// Never returned to the HTTP caller - see class javadoc.
-			if (logRawTokens) {
-				log.info("Password reset requested: org={} userId={} link=/reset-password?org={}&token={} expiresAt={}",
-						organisationSlug, user.getId(), organisationSlug, rawToken, token.getExpiresAt());
-			} else {
-				log.info("Password reset requested: org={} userId={} expiresAt={}", organisationSlug, user.getId(), token.getExpiresAt());
-			}
-			String link = frontendBaseUrl + "/reset-password?org=" + urlEncode(organisationSlug) + "&token=" + urlEncode(rawToken);
-			String html = "<p>A password reset was requested for your account at <strong>" + organisationSlug + "</strong> on Operion.</p>"
-					+ "<p><a href=\"" + link + "\">Choose a new password</a></p>"
-					+ "<p>Or paste this link into your browser:<br>" + link + "</p>"
-					+ "<p>This link expires in 1 hour. If you didn't ask for this, you can ignore this email.</p>";
-			emailDeliveryService.sendBestEffort(user.getEmail(), "Reset your Operion password", html);
+			issueAndEmail(user, organisationSlug);
 		} finally {
 			TenantContext.clear();
 		}
+	}
+
+	/** Admin-initiated reset: same token + email as the public flow, but leaves TenantContext alone (the caller is
+	 * already authenticated in the organisation). The caller has already proved the user belongs to it. */
+	public void issueForAdmin(User user, String organisationSlug) {
+		issueAndEmail(user, organisationSlug);
+	}
+
+	private void issueAndEmail(User user, String organisationSlug) {
+		// Only the newest link works: an earlier unused one (say, from a leaked inbox) dies here.
+		passwordResetTokenRepository.consumeAllForUser(user.getId());
+		String rawToken = generateToken();
+		PasswordResetToken token = passwordResetTokenRepository
+				.save(new PasswordResetToken(user.getId(), TokenHasher.sha256Hex(rawToken), Instant.now().plus(RESET_TOKEN_VALIDITY)));
+		// Never returned to the HTTP caller - see class javadoc.
+		if (logRawTokens) {
+			log.info("Password reset requested: org={} userId={} link=/reset-password?org={}&token={} expiresAt={}",
+					organisationSlug, user.getId(), organisationSlug, rawToken, token.getExpiresAt());
+		} else {
+			log.info("Password reset requested: org={} userId={} expiresAt={}", organisationSlug, user.getId(), token.getExpiresAt());
+		}
+		String link = frontendBaseUrl + "/reset-password?org=" + urlEncode(organisationSlug) + "&token=" + urlEncode(rawToken);
+		String html = "<p>A password reset was requested for your account at <strong>" + organisationSlug + "</strong> on Operion.</p>"
+				+ "<p><a href=\"" + link + "\">Choose a new password</a></p>"
+				+ "<p>Or paste this link into your browser:<br>" + link + "</p>"
+				+ "<p>This link expires in 1 hour. If you didn't ask for this, you can ignore this email.</p>";
+		emailDeliveryService.sendBestEffort(user.getEmail(), "Reset your Operion password", html);
 	}
 
 	public void confirmReset(String organisationSlug, String rawToken, String newPassword) {
@@ -118,12 +130,14 @@ public class PasswordResetService {
 
 			User user = userRepository.findById(token.getUserId()).orElseThrow(() -> invalid);
 			user.setPasswordHash(passwordEncoder.encode(newPassword));
+			user.setMustChangePassword(false);
 			userRepository.save(user);
 
 			// Any other reset link still outstanding for this user is now moot, and every session
 			// that predates the reset must go: refresh tokens here, access tokens via credentialVersion.
 			passwordResetTokenRepository.consumeAllForUser(user.getId());
 			refreshTokenService.revokeAllForUser(user.getId());
+			userSessionService.revokeAll(user.getId(), SessionRevokeReason.PASSWORD_RESET, null);
 		} finally {
 			TenantContext.clear();
 		}

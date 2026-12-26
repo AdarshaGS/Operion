@@ -1,5 +1,6 @@
 package com.operion.identity.api;
 
+import com.operion.identity.auth.UserSessionService;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -23,6 +24,9 @@ import com.operion.identity.auth.AuthenticationService;
 import com.operion.identity.auth.EmailVerificationService;
 import com.operion.identity.auth.JwtService;
 import com.operion.identity.auth.LoginAttemptRepository;
+import com.operion.identity.auth.LoginEventRepository;
+import com.operion.identity.auth.UserSessionRepository;
+import com.operion.identity.auth.UserSessionService;
 import com.operion.identity.auth.LoginAttemptService;
 import com.operion.identity.auth.LoginResult;
 import com.operion.identity.auth.RefreshTokenRepository;
@@ -87,6 +91,12 @@ class CreateUserWithPasswordTest {
 	@Autowired
 	private RefreshTokenRepository refreshTokenRepository;
 
+	@Autowired
+	private UserSessionRepository userSessionRepository;
+
+	@Autowired
+	private LoginEventRepository loginEventRepository;
+
 	private final EmailVerificationService emailVerificationService = mock(EmailVerificationService.class);
 
 	@AfterEach
@@ -96,13 +106,18 @@ class CreateUserWithPasswordTest {
 
 	private UserController userController() {
 		return new UserController(userRepository, membershipRepository, ENCODER, mock(UserService.class),
-				mock(StaffInviteService.class), emailVerificationService);
+				new UserSessionService(userSessionRepository, loginEventRepository, new RefreshTokenService(refreshTokenRepository, ENCODER),
+						new JwtService(TEST_SECRET, 480)),
+				mock(StaffInviteService.class), emailVerificationService,
+				mock(com.operion.identity.auth.AdminPasswordResetService.class));
 	}
 
 	private AuthenticationService authenticationService() {
 		return new AuthenticationService(organisationRepository, userRepository, membershipRepository, ENCODER,
 				new JwtService(TEST_SECRET, 480), new RefreshTokenService(refreshTokenRepository, ENCODER),
-				new LoginAttemptService(loginAttemptRepository, 5, 15));
+				new LoginAttemptService(loginAttemptRepository, 5, 15),
+				new UserSessionService(userSessionRepository, loginEventRepository, new RefreshTokenService(refreshTokenRepository, ENCODER),
+						new JwtService(TEST_SECRET, 480)));
 	}
 
 	@Test
@@ -121,6 +136,7 @@ class CreateUserWithPasswordTest {
 		assertThat(stored.getStatus()).isEqualTo(UserStatus.ACTIVE);
 		assertThat(stored.getPasswordHash()).isNotEqualTo(rawPassword);
 		assertThat(ENCODER.matches(rawPassword, stored.getPasswordHash())).isTrue();
+		assertThat(stored.isMustChangePassword()).isTrue();
 		verify(emailVerificationService).issue(created.id());
 
 		// Then the membership grant the Add-member form performs next, per selected role.
@@ -136,6 +152,21 @@ class CreateUserWithPasswordTest {
 		LoginResult result = authenticationService().login(organisation.getSlug(), email, rawPassword);
 		assertThat(result.userId()).isEqualTo(created.id());
 		assertThat(result.organisationId()).isEqualTo(organisation.getId());
+		assertThat(result.mustChangePassword()).isTrue();
+	}
+
+	@Test
+	void aPaddedEmailAndPhoneAreStoredTrimmed() {
+		Organisation organisation = organisationRepository
+				.save(new Organisation("Trim School", "Trim School Trust", "create-user-trim-" + System.nanoTime()));
+		TenantContext.set(organisation.getId(), null);
+
+		UserResponse created = userController()
+				.create(new CreateUserRequest("  padded@create-user.test  ", " 9000000077 ", "AdminSetPassw0rd!"));
+
+		User stored = userRepository.findById(created.id()).orElseThrow();
+		assertThat(stored.getEmail()).isEqualTo("padded@create-user.test");
+		assertThat(stored.getPhone()).isEqualTo("9000000077");
 	}
 
 	@Test
@@ -144,5 +175,22 @@ class CreateUserWithPasswordTest {
 		assertThat(VALIDATOR.validate(new CreateUserRequest("a@create-user.test", null, ""))).isNotEmpty();
 		assertThat(VALIDATOR.validate(new CreateUserRequest("a@create-user.test", null, null))).isNotEmpty();
 		assertThat(VALIDATOR.validate(new CreateUserRequest("a@create-user.test", null, "longenough"))).isEmpty();
+	}
+
+	@Test
+	void aTakenEmailOrPhoneIsRefusedWithAMessageNamingIt() {
+		Organisation organisation = organisationRepository
+				.save(new Organisation("Dup School", "Dup School Trust", "dup-user-" + System.nanoTime()));
+		TenantContext.set(organisation.getId(), null);
+		userController().create(new CreateUserRequest("taken@create-user.test", "9000000001", "longenough"));
+
+		org.assertj.core.api.Assertions.assertThatThrownBy(
+				() -> userController().create(new CreateUserRequest("taken@create-user.test", null, "longenough")))
+				.isInstanceOf(IllegalStateException.class)
+				.hasMessage("A login with the email taken@create-user.test already exists");
+		org.assertj.core.api.Assertions.assertThatThrownBy(
+				() -> userController().create(new CreateUserRequest("other@create-user.test", "9000000001", "longenough")))
+				.isInstanceOf(IllegalStateException.class)
+				.hasMessage("A login with the phone number 9000000001 already exists");
 	}
 }

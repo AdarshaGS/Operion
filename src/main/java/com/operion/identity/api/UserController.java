@@ -11,9 +11,14 @@ import com.operion.identity.User;
 import com.operion.identity.UserRepository;
 import com.operion.identity.UserService;
 import com.operion.identity.UserStatus;
+import com.operion.identity.auth.AdminPasswordResetService;
 import com.operion.identity.auth.EmailVerificationService;
+import com.operion.identity.auth.SessionRevokeReason;
 import com.operion.identity.auth.StaffInviteService;
+import com.operion.identity.auth.UserSessionService;
 import jakarta.validation.Valid;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -48,18 +53,22 @@ public class UserController {
 	private final OrganisationMembershipRepository membershipRepository;
 	private final PasswordEncoder passwordEncoder;
 	private final UserService userService;
+	private final UserSessionService userSessionService;
 	private final StaffInviteService staffInviteService;
 	private final EmailVerificationService emailVerificationService;
+	private final AdminPasswordResetService adminPasswordResetService;
 
 	public UserController(UserRepository userRepository, OrganisationMembershipRepository membershipRepository,
-			PasswordEncoder passwordEncoder, UserService userService, StaffInviteService staffInviteService,
-			EmailVerificationService emailVerificationService) {
+			PasswordEncoder passwordEncoder, UserService userService, UserSessionService userSessionService, StaffInviteService staffInviteService,
+			EmailVerificationService emailVerificationService, AdminPasswordResetService adminPasswordResetService) {
 		this.userRepository = userRepository;
 		this.membershipRepository = membershipRepository;
 		this.passwordEncoder = passwordEncoder;
 		this.userService = userService;
+		this.userSessionService = userSessionService;
 		this.staffInviteService = staffInviteService;
 		this.emailVerificationService = emailVerificationService;
+		this.adminPasswordResetService = adminPasswordResetService;
 	}
 
 	/** How members are onboarded: the admin sets the password (min 8 chars, validated on
@@ -69,7 +78,17 @@ public class UserController {
 	 * issued here is non-blocking - login never requires it. */
 	@PostMapping
 	public UserResponse create(@Valid @RequestBody CreateUserRequest request) {
-		User user = new User(request.email(), request.phone(), passwordEncoder.encode(request.password()));
+		// Name the clash instead of letting the unique key surface as a generic "conflicts with an existing one".
+		String email = request.email().trim();
+		if (userRepository.findByEmail(email).isPresent()) {
+			throw new IllegalStateException("A login with the email " + email + " already exists");
+		}
+		String phone = request.phone() == null || request.phone().isBlank() ? null : request.phone().trim();
+		if (phone != null && userRepository.existsByPhone(phone)) {
+			throw new IllegalStateException("A login with the phone number " + phone + " already exists");
+		}
+		User user = new User(email, phone, passwordEncoder.encode(request.password()));
+		user.setMustChangePassword(true);
 		user = userRepository.save(user);
 		emailVerificationService.issue(user.getId());
 		return UserResponse.from(user);
@@ -113,7 +132,13 @@ public class UserController {
 	@PostMapping("/{id}/status")
 	public UserResponse changeStatus(@PathVariable Long id, @RequestBody ChangeUserStatusRequest request) {
 		requireInCurrentOrg(id);
-		return UserResponse.from(userService.changeStatus(id, EnumParam.parse(UserStatus.class, request.status())));
+		UserStatus status = EnumParam.parse(UserStatus.class, request.status());
+		User updated = userService.changeStatus(id, status);
+		if (status != UserStatus.ACTIVE) {
+			// A disabled account must not keep live sessions (access tokens would otherwise last until expiry).
+			userSessionService.revokeAll(id, SessionRevokeReason.ACCOUNT_DISABLED, TenantContext.getActorId());
+		}
+		return UserResponse.from(updated);
 	}
 
 	/** Re-issues a claim link for a member who never claimed their original invite - see
@@ -126,6 +151,16 @@ public class UserController {
 		}
 		StaffInviteService.IssuedInvite invite = staffInviteService.reissue(id);
 		return new StaffInviteResponse(invite.userId(), invite.inviteId(), invite.rawToken(), invite.expiresAt(), invite.emailSent());
+	}
+
+	/** Admin-initiated password reset; the method (emailed link or one-time temporary password) follows the
+	 * ADMIN_PASSWORD_RESET_VIA_EMAIL setting - see AdminPasswordResetService. */
+	@PostMapping("/{id}/reset-password")
+	public ResponseEntity<AdminPasswordResetResponse> resetPassword(@PathVariable Long id) {
+		AdminPasswordResetService.Result result = adminPasswordResetService.reset(id);
+		// The body may carry a one-time password: keep it out of every cache.
+		return ResponseEntity.ok().header(HttpHeaders.CACHE_CONTROL, "no-store").header(HttpHeaders.PRAGMA, "no-cache")
+				.body(new AdminPasswordResetResponse(result.method().name(), result.temporaryPassword()));
 	}
 
 	/** User is global, so every by-id write must first prove the target has a membership in

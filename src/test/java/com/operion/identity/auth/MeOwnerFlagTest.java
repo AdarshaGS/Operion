@@ -108,6 +108,19 @@ class MeOwnerFlagTest {
 	}
 
 	@Test
+	void meReportsMustChangePasswordFromTheUsersFlag() {
+		Organisation organisation = newOrganisation();
+		Long memberId = activeMember(false, null);
+		assertThat(meAs(organisation, memberId).mustChangePassword()).isFalse();
+
+		User user = userRepository.findById(memberId).orElseThrow();
+		user.setMustChangePassword(true);
+		userRepository.save(user);
+
+		assertThat(meAs(organisation, memberId).mustChangePassword()).isTrue();
+	}
+
+	@Test
 	void anActiveOwnerMembershipReturnsOwnerTrueAlongsideItsRolePermissions() {
 		Organisation organisation = newOrganisation();
 		String code = "ME_OWNER_VIEW_" + System.nanoTime();

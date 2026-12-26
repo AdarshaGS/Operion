@@ -26,7 +26,7 @@ import { useThemeMode, type ThemePreference } from "../theme-mode";
 /** Shows who's logged in (name/email/role(s)/org) - previously nowhere in the UI, only
  * discoverable by finding your own row in Settings > People with access. */
 export function ProfileMenu() {
-	const { profile, logout } = useAuth();
+	const { profile, logout, logoutAll } = useAuth();
 	const { preference, setPreference } = useThemeMode();
 	const navigate = useNavigate();
 	const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null);
@@ -119,6 +119,12 @@ export function ProfileMenu() {
 						<LogoutIcon fontSize="small" />
 					</ListItemIcon>
 					Sign out
+				</MenuItem>
+				<MenuItem onClick={logoutAll}>
+					<ListItemIcon>
+						<LogoutIcon fontSize="small" />
+					</ListItemIcon>
+					Sign out everywhere
 				</MenuItem>
 			</Menu>
 			<ChangePasswordDialog open={changePasswordOpen} onClose={() => setChangePasswordOpen(false)} />

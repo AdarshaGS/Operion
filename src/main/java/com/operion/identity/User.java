@@ -58,6 +58,15 @@ public class User extends TenantScopedEntity {
 	@Column(name = "email_verified_at")
 	private Instant emailVerifiedAt;
 
+	/** True while the password was chosen by someone else (HR / an admin) and the user has not yet set their own;
+	 * the interceptor refuses every request except changing the password until it is cleared. */
+	@Column(name = "force_reset_password", nullable = false)
+	private boolean mustChangePassword;
+
+	public void setMustChangePassword(boolean mustChangePassword) {
+		this.mustChangePassword = mustChangePassword;
+	}
+
 	/** Every route that replaces the hash (self-service change, reset, invite claim) goes
 	 * through here, so each one invalidates previously issued access tokens without having to
 	 * remember to. */

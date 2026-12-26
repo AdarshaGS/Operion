@@ -42,23 +42,21 @@ public class StaffInviteService {
 	private final OrganisationMembershipRepository membershipRepository;
 	private final OrganisationRepository organisationRepository;
 	private final PasswordEncoder passwordEncoder;
-	private final JwtService jwtService;
-	private final RefreshTokenService refreshTokenService;
+	private final UserSessionService userSessionService;
 	private final EmailDeliveryService emailDeliveryService;
 	private final String frontendBaseUrl;
 	private final SecureRandom secureRandom = new SecureRandom();
 
 	public StaffInviteService(StaffInviteRepository staffInviteRepository, UserRepository userRepository,
-			OrganisationMembershipRepository membershipRepository, OrganisationRepository organisationRepository, PasswordEncoder passwordEncoder, JwtService jwtService,
-			RefreshTokenService refreshTokenService, EmailDeliveryService emailDeliveryService,
+			OrganisationMembershipRepository membershipRepository, OrganisationRepository organisationRepository, PasswordEncoder passwordEncoder,
+			UserSessionService userSessionService, EmailDeliveryService emailDeliveryService,
 			@Value("${app.frontend.base-url:http://localhost:5173}") String frontendBaseUrl) {
 		this.staffInviteRepository = staffInviteRepository;
 		this.userRepository = userRepository;
 		this.membershipRepository = membershipRepository;
 		this.organisationRepository = organisationRepository;
 		this.passwordEncoder = passwordEncoder;
-		this.jwtService = jwtService;
-		this.refreshTokenService = refreshTokenService;
+		this.userSessionService = userSessionService;
 		this.emailDeliveryService = emailDeliveryService;
 		this.frontendBaseUrl = frontendBaseUrl;
 	}
@@ -175,16 +173,15 @@ public class StaffInviteService {
 				throw invalidInvite;
 			}
 			user.setPasswordHash(passwordEncoder.encode(password));
+			user.setMustChangePassword(false);
 			user.setStatus(UserStatus.ACTIVE);
 			userRepository.save(user);
 
 			invite.claim();
 			staffInviteRepository.save(invite);
 
-			JwtService.IssuedToken issued = jwtService.issue(user.getId(), organisation.getId());
-			RefreshTokenService.IssuedRefreshToken refresh = refreshTokenService.issue(user.getId());
-			return new LoginResult(issued.token(), issued.expiresAt(), refresh.rawToken(), refresh.expiresAt(), user.getId(),
-					organisation.getId());
+			// A session + SUCCESS login event like any other sign-in (mustChangePassword is already false above).
+			return userSessionService.signIn(user, organisation.getId());
 		} finally {
 			TenantContext.clear();
 		}

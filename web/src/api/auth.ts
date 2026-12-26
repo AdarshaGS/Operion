@@ -11,6 +11,8 @@ export interface LoginResponse {
 	expiresAt: string;
 	userId: number;
 	organisationId: number;
+	/** True while the login still carries an admin-set temporary password (absent on older backends). */
+	mustChangePassword?: boolean;
 }
 
 export interface ClaimInviteRequest {
@@ -73,6 +75,8 @@ export interface MeResponse {
 	owner?: boolean;
 	/** Module codes the platform owner switched off for this organisation (absent on older backends). */
 	disabledModules?: string[];
+	/** True while the login still carries an admin-set temporary password (absent on older backends). */
+	mustChangePassword?: boolean;
 }
 
 export function login(request: LoginRequest): Promise<LoginResponse> {
@@ -93,11 +97,15 @@ export function claimStaffInvite(request: ClaimStaffInviteRequest): Promise<Logi
 	return api.post<LoginResponse>("/api/v1/auth/claim-staff-invite", request);
 }
 
-/** "Sign out everywhere" - revokes every refresh token this user holds, not just the
- * current browser tab's. Best-effort from the caller's side (AuthContext.logout() clears
- * the local session either way). */
+/** Ends only the current device's session. Best-effort from the caller's side
+ * (AuthContext.logout() clears the local session either way). */
 export function logout(): Promise<AckResponse> {
 	return api.post<AckResponse>("/api/v1/auth/logout");
+}
+
+/** "Sign out everywhere" - ends every session of the caller, on every device. */
+export function logoutAll(): Promise<AckResponse> {
+	return api.post<AckResponse>("/api/v1/auth/logout-all");
 }
 
 export function changePassword(request: ChangePasswordRequest): Promise<AckResponse> {

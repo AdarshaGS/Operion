@@ -2,6 +2,7 @@ package com.operion.identity.auth;
 
 import com.operion.authorization.MembershipStatus;
 import com.operion.authorization.OrganisationMembershipRepository;
+import com.operion.common.InvalidRequestException;
 import com.operion.common.TenantContext;
 import com.operion.common.TooManyRequestsException;
 import com.operion.identity.User;
@@ -26,13 +27,16 @@ public class AuthenticationService {
 	private final JwtService jwtService;
 	private final RefreshTokenService refreshTokenService;
 	private final LoginAttemptService loginAttemptService;
+	private final UserSessionService userSessionService;
 	/** A real hash (same encoder, so same cost) of a throwaway value, matched against when no user
 	 * resolves, so "unknown email" costs the same bcrypt work as "wrong password". */
 	private final String dummyPasswordHash;
 
 	public AuthenticationService(OrganisationRepository organisationRepository, UserRepository userRepository,
 			OrganisationMembershipRepository membershipRepository, PasswordEncoder passwordEncoder, JwtService jwtService,
-			RefreshTokenService refreshTokenService, LoginAttemptService loginAttemptService) {
+			RefreshTokenService refreshTokenService, LoginAttemptService loginAttemptService,
+			UserSessionService userSessionService) {
+		this.userSessionService = userSessionService;
 		this.organisationRepository = organisationRepository;
 		this.userRepository = userRepository;
 		this.membershipRepository = membershipRepository;
@@ -57,7 +61,7 @@ public class AuthenticationService {
 		});
 
 		if (!organisation.isOpenForSignIn()) {
-			throw logFailure(failure, organisation, email, null);
+			throw logFailure(failure, organisation, email, null, LoginOutcome.ORGANISATION_CLOSED);
 		}
 
 		// Users, memberships and refresh tokens are tenant-scoped (@TenantId) - identities
@@ -76,6 +80,7 @@ public class AuthenticationService {
 					: loginAttemptService.isLocked(organisation.getId(), email);
 			if (locked) {
 				log.warn("Login rejected (too many recent failures): org={} email={}", organisationSlug, email);
+				userSessionService.recordLoginEvent(organisation.getId(), user != null ? user.getId() : null, email, LoginOutcome.LOCKED_OUT, null);
 				throw failure;
 			}
 
@@ -84,26 +89,24 @@ public class AuthenticationService {
 			// discarded - so neither timing nor status distinguishes them from a wrong password.
 			boolean passwordMatches = passwordMatches(rawPassword, user != null ? user.getPasswordHash() : dummyPasswordHash);
 			if (user == null || !passwordMatches) {
-				throw logFailure(failure, organisation, email, user);
+				throw logFailure(failure, organisation, email, user, LoginOutcome.BAD_CREDENTIALS);
 			}
 
 			if (user.getStatus() != UserStatus.ACTIVE) {
-				throw logFailure(failure, organisation, email, user);
+				throw logFailure(failure, organisation, email, user, LoginOutcome.INACTIVE_USER);
 			}
 
 			TenantContext.set(organisation.getId(), user.getId());
 			boolean hasActiveMembership = membershipRepository.findByUserId(user.getId()).stream()
 					.anyMatch(membership -> membership.getStatus() == MembershipStatus.ACTIVE);
 			if (!hasActiveMembership) {
-				throw logFailure(failure, organisation, email, user);
+				throw logFailure(failure, organisation, email, user, LoginOutcome.NO_ACTIVE_MEMBERSHIP);
 			}
 
-			JwtService.IssuedToken issued = jwtService.issue(user.getId(), organisation.getId(), user.getCredentialVersion());
-			RefreshTokenService.IssuedRefreshToken refresh = refreshTokenService.issue(user.getId());
+			LoginResult result = userSessionService.signIn(user, organisation.getId());
 			loginAttemptService.recordSuccessForUser(organisation.getId(), user.getId());
 			log.info("Login succeeded: org={} userId={}", organisationSlug, user.getId());
-			return new LoginResult(issued.token(), issued.expiresAt(), refresh.rawToken(), refresh.expiresAt(), user.getId(),
-					organisation.getId());
+			return result;
 		} finally {
 			TenantContext.clear();
 		}
@@ -148,13 +151,29 @@ public class AuthenticationService {
 			loginAttemptService.recordPasswordChangeFailure(organisationId, userId);
 			throw new WrongCurrentPasswordException();
 		}
+		if (user.isMustChangePassword() && passwordMatches(newPassword, user.getPasswordHash())) {
+			throw new InvalidRequestException("Choose a new password different from the temporary one");
+		}
 		loginAttemptService.recordPasswordChangeSuccess(organisationId, userId);
 		// setPasswordHash bumps credentialVersion, which cuts off every access token issued before this
 		// point (JwtAuthenticationInterceptor); the refresh tokens are revoked here so they cannot mint
 		// new ones. The caller's own session goes with them - they sign in again with the new password.
 		user.setPasswordHash(passwordEncoder.encode(newPassword));
+		user.setMustChangePassword(false);
 		userRepository.save(user);
 		refreshTokenService.revokeAllForUser(userId);
+		userSessionService.revokeAll(userId, SessionRevokeReason.PASSWORD_CHANGED, userId);
+	}
+
+	/** Signs out the caller's current sign-in only (TenantContext holds the caller's org, actor and session). */
+	public void logout(Long userId, Long sessionId) {
+		userSessionService.find(userId, sessionId).ifPresent(session -> userSessionService.revoke(session, SessionRevokeReason.LOGOUT, userId));
+	}
+
+	/** Signs the caller out of every device. */
+	public void logoutAll(Long userId) {
+		refreshTokenService.revokeAllForUser(userId);
+		userSessionService.revokeAll(userId, SessionRevokeReason.SIGN_OUT_ALL, userId);
 	}
 
 	/**
@@ -172,7 +191,9 @@ public class AuthenticationService {
 		}
 		TenantContext.set(organisation.getId(), null);
 		try {
-			Long userId = refreshTokenService.consumeAndRevoke(rawRefreshToken).orElseThrow(() -> invalid);
+			RefreshTokenService.ConsumedRefreshToken consumed = refreshTokenService.consumeAndRevoke(rawRefreshToken)
+					.orElseThrow(() -> invalid);
+			Long userId = consumed.userId();
 			User user = userRepository.findById(userId).orElseThrow(() -> invalid);
 			// Same account-state gate as login(): a disabled user or revoked membership must not
 			// keep a session alive just because a refresh token was issued before the change.
@@ -186,11 +207,21 @@ public class AuthenticationService {
 				throw invalid;
 			}
 
-			JwtService.IssuedToken issued = jwtService.issue(user.getId(), organisation.getId(), user.getCredentialVersion());
-			RefreshTokenService.IssuedRefreshToken refresh = refreshTokenService.issue(user.getId());
+			// The token's session must still be live; a pre-sessions token (no session id) gets one now.
+			UserSession session = consumed.sessionId() == null ? userSessionService.startSession(user.getId())
+					: userSessionService.touch(consumed.sessionId(), user.getId()).orElseThrow(() -> invalid);
+
+			JwtService.IssuedToken issued = jwtService.issue(user.getId(), organisation.getId(), user.getCredentialVersion(), session.getId());
+			RefreshTokenService.IssuedRefreshToken refresh = refreshTokenService.issue(user.getId(), session.getId());
+			// A revoke that landed between the touch above and this issue would otherwise leave a live refresh
+			// token on a revoked session: re-check, and if it is gone kill what was just issued and fail.
+			if (!userSessionService.isLive(session.getId(), user.getId())) {
+				refreshTokenService.revokeAllForSession(session.getId());
+				throw invalid;
+			}
 			log.info("Token refreshed: org={} userId={}", organisationSlug, user.getId());
 			return new LoginResult(issued.token(), issued.expiresAt(), refresh.rawToken(), refresh.expiresAt(), user.getId(),
-					organisation.getId());
+					organisation.getId(), user.isMustChangePassword());
 		} finally {
 			TenantContext.clear();
 		}
@@ -201,7 +232,8 @@ public class AuthenticationService {
 	 * review can tell a brute-force attempt on one org apart from a mistyped email. Logs
 	 * the org slug and email, never the password. */
 	private AuthenticationFailedException logFailure(AuthenticationFailedException failure, Organisation organisation, String email,
-			User resolvedUser) {
+			User resolvedUser, LoginOutcome outcome) {
+		userSessionService.recordLoginEvent(organisation.getId(), resolvedUser != null ? resolvedUser.getId() : null, email, outcome, null);
 		log.warn("Login failed: org={} email={}", organisation.getSlug(), email);
 		if (resolvedUser != null) {
 			loginAttemptService.recordFailureForUser(organisation.getId(), resolvedUser.getId());

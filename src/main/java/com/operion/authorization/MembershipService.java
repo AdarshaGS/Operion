@@ -63,6 +63,7 @@ public class MembershipService {
 		if (userId == null || personId == null || roleId == null) {
 			throw new InvalidRequestException("userId, personId and roleId are required");
 		}
+		rejectSelfGrant(userId, personId, actorId);
 		User user = userRepository.findById(userId)
 				.orElseThrow(() -> new IllegalArgumentException("No user with id " + userId));
 		Person person = personRepository.findById(personId)
@@ -91,6 +92,20 @@ public class MembershipService {
 	/** The role rules every grant must pass, callable on their own so a caller that does other work first (e.g. issuing a
 	 * login) can refuse an ineligible role up front instead of discovering it half way through: the role exists, is active,
 	 * and - when {@code actorId} is given - the actor already holds everything the role grants. */
+	/** Nobody assigns a role to themselves - not even the Owner or an ALL_FUNCTIONS holder: another administrator must do it.
+	 * Covers the actor's own login and the actor's own person (so a second login for yourself is refused too). Internal
+	 * callers (portal invite claim, org provisioning) pass a null actor and are unaffected. */
+	private void rejectSelfGrant(Long userId, Long personId, Long actorId) {
+		if (actorId == null) {
+			return;
+		}
+		boolean ownPerson = membershipRepository.findByUserId(actorId).stream()
+				.anyMatch(membership -> membership.getPerson().getId().equals(personId));
+		if (userId.equals(actorId) || ownPerson) {
+			throw new AuthorizationDeniedException("You cannot assign a role to yourself - ask another administrator to do it");
+		}
+	}
+
 	public Role requireGrantableRole(Long roleId, Long actorId) {
 		Role role = roleRepository.findById(roleId)
 				.orElseThrow(() -> new IllegalArgumentException("No role with id " + roleId));

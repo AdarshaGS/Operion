@@ -26,6 +26,7 @@ import {
 	type ProfileChangeRequestResponse,
 } from "../../api/profileChangeRequests";
 import { colors } from "../../theme";
+import { SecuritySection } from "./SecuritySection";
 
 const FIELD_ROWS: { label: string; value: (profile: MeResponse) => string }[] = [
 	{ label: "User ID", value: (p) => String(p.userId) },
@@ -190,6 +191,8 @@ export function ProfilePage() {
 					</Paper>
 				</>
 			)}
+
+			<SecuritySection />
 
 			<Dialog open={dialogOpen} onClose={() => setDialogOpen(false)} component="form" onSubmit={handleSubmit} fullWidth maxWidth="xs">
 				<DialogTitle>Request a profile change</DialogTitle>

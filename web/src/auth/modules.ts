@@ -30,7 +30,8 @@ const PATH_MODULES: ReadonlyArray<readonly [string, string]> = [
 ];
 
 /** The module a route belongs to, or null for core areas (settings, members, profile, ...) that can't be switched off. */
-export function moduleForPath(path: string): string | null {
+export function moduleForPath(fullPath: string): string | null {
+	const path = fullPath.split(/[?#]/)[0];
 	const match = PATH_MODULES.find(([prefix]) => path === prefix || path.startsWith(prefix + "/"));
 	return match ? match[1] : null;
 }
