@@ -175,6 +175,17 @@ export function LeadDetailPage() {
 
 			{error && <Alert severity="error">{error}</Alert>}
 
+			{lead && lead.interestedPacks && lead.interestedPacks.length > 0 && (
+				<Stack direction="row" spacing={1} sx={{ alignItems: "center", flexWrap: "wrap", gap: 1 }}>
+					<Typography variant="body2" color="text.secondary">
+						Interested in
+					</Typography>
+					{lead.interestedPacks.map((code) => (
+						<Chip key={code} label={titleCase(code)} size="small" variant="outlined" />
+					))}
+				</Stack>
+			)}
+
 			{lead && (
 				<Paper sx={{ p: 3 }}>
 					<Stack spacing={2}>

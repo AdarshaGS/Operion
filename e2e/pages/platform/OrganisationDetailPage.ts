@@ -48,6 +48,7 @@ export class PlatformOrganisationDetailPage {
 		return this.page.getByRole("table").nth(1).getByRole("row").filter({ hasText: periodStart });
 	}
 
+	/** Generating now creates a DRAFT and opens its page (/platform/invoices/:id); Mark paid only exists on issued invoices. */
 	async markInvoicePaid(periodStart: string) {
 		await this.invoiceRow(periodStart).getByRole("button", { name: "Mark paid" }).click();
 	}

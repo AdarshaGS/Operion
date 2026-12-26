@@ -13,6 +13,8 @@ import BarChartIcon from "@mui/icons-material/BarChart";
 import CardMembershipIcon from "@mui/icons-material/CardMembership";
 import DarkModeIcon from "@mui/icons-material/DarkMode";
 import DashboardIcon from "@mui/icons-material/Dashboard";
+import AccountBalanceWalletIcon from "@mui/icons-material/AccountBalanceWallet";
+import LocalOfferIcon from "@mui/icons-material/LocalOffer";
 import LightModeIcon from "@mui/icons-material/LightMode";
 import LogoutIcon from "@mui/icons-material/Logout";
 import MonitorHeartIcon from "@mui/icons-material/MonitorHeart";
@@ -61,6 +63,8 @@ const NAV_GROUPS: PlatformNavGroup[] = [
 	{
 		label: "Billing",
 		items: [
+			{ label: "Expenses", path: "/platform/finance/expenses", icon: <AccountBalanceWalletIcon />, built: true },
+			{ label: "Pricing", path: "/platform/pricing", icon: <LocalOfferIcon />, built: true },
 			{ label: "Plans", path: "/platform/plans", icon: <SellIcon />, built: true },
 			{ label: "Subscriptions", path: "/platform/subscriptions", icon: <CardMembershipIcon />, built: true },
 			{ label: "Invoices", path: "/platform/invoices", icon: <ReceiptLongIcon />, built: true },

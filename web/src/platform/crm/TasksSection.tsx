@@ -20,7 +20,7 @@ import { SectionCard } from "../../components/DashboardKit";
 
 /** Follow-up reminders on a lead or organisation. Open tasks first (soonest due), completed
  * ones below, struck through. Tasks can't be un-completed - the backend has no such endpoint. */
-export function TasksSection({ owner }: { owner: CrmOwner }) {
+export function TasksSection({ owner, onCountChange }: { owner: CrmOwner; onCountChange?: (count: number) => void }) {
 	const ownerKey = "leadId" in owner ? `lead-${owner.leadId}` : `org-${owner.organisationId}`;
 	const [tasks, setTasks] = useState<CrmTaskResponse[] | null>(null);
 	const [admins, setAdmins] = useState<CrmAdminResponse[]>([]);
@@ -33,7 +33,10 @@ export function TasksSection({ owner }: { owner: CrmOwner }) {
 
 	function refresh() {
 		listTasks(owner)
-			.then(setTasks)
+			.then((list) => {
+				setTasks(list);
+				onCountChange?.(list.length);
+			})
 			.catch((err) => setError(err instanceof PlatformApiError ? err.message : "Failed to load tasks"));
 	}
 

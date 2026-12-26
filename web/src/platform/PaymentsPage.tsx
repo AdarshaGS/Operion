@@ -31,7 +31,7 @@ export function PaymentsPage() {
 	useEffect(() => {
 		Promise.all([listAllInvoices(), listOrganisations()])
 			.then(([inv, orgs]) => {
-				setInvoices(inv.filter((invoice) => invoice.status === "PAID"));
+				setInvoices(inv.filter((invoice) => invoice.status === "PAID" && invoice.documentType !== "CREDIT_NOTE"));
 				setOrganisations(orgs);
 			})
 			.catch((err) => setError(err instanceof PlatformApiError ? err.message : "Failed to load payments"));

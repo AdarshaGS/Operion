@@ -41,6 +41,11 @@ export function bouncePayment(paymentId: number): Promise<PaymentResponse> {
 	return api.post<PaymentResponse>(`/api/v1/fees/payments/${paymentId}/bounce`);
 }
 
+/** Voids a cleared payment entered by mistake. Reverses the books only - a gateway (ONLINE) payment's money is not returned. */
+export function cancelPayment(paymentId: number, reason: string, approvedBy: number): Promise<PaymentResponse> {
+	return api.post<PaymentResponse>(`/api/v1/fees/payments/${paymentId}/cancel`, { reason, approvedBy });
+}
+
 /** The receipt PDF. The first office download is the original; later ones print as DUPLICATE. */
 export function downloadReceipt(paymentId: number, receiptNumber: string): Promise<void> {
 	return downloadFile(`/api/v1/fees/payments/${paymentId}/receipt.pdf`, `receipt-${receiptNumber}.pdf`);

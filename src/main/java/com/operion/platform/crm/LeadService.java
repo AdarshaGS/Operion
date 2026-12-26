@@ -1,7 +1,11 @@
 package com.operion.platform.crm;
 
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Optional;
+import java.util.Set;
 
 import com.operion.common.TenantContext;
 import com.operion.organisation.Organisation;
@@ -19,14 +23,17 @@ public class LeadService {
 	private final ActivityRepository activityRepository;
 	private final OrganisationService organisationService;
 	private final CrmDirectory crmDirectory;
+	private final Optional<WalkthroughPackCatalogue> packCatalogue;
 
 	public LeadService(LeadRepository leadRepository, ContactRepository contactRepository, ActivityRepository activityRepository,
-			OrganisationService organisationService, CrmDirectory crmDirectory) {
+			OrganisationService organisationService, CrmDirectory crmDirectory,
+			Optional<WalkthroughPackCatalogue> packCatalogue) {
 		this.leadRepository = leadRepository;
 		this.contactRepository = contactRepository;
 		this.activityRepository = activityRepository;
 		this.organisationService = organisationService;
 		this.crmDirectory = crmDirectory;
+		this.packCatalogue = packCatalogue;
 	}
 
 	public List<Lead> all() {
@@ -43,6 +50,48 @@ public class LeadService {
 		Long owner = ownerId != null ? ownerId : crmDirectory.currentAdminId();
 		crmDirectory.requireAdmin(owner);
 		return leadRepository.save(new Lead(schoolName.trim(), source, estimatedStudentCount, owner, blankToNull(notes)));
+	}
+
+	/**
+	 * Public walkthrough request from the marketing site: an unowned INBOUND lead plus a contact carrying the
+	 * caller's phone. No admin is involved, so this deliberately skips crmDirectory (owner stays null = "Unowned").
+	 */
+	@PlatformTransactional
+	public Lead createInboundWalkthroughRequest(String name, String mobile, String schoolName, Integer studentCount,
+			List<String> requestedPacks) {
+		List<WalkthroughPackCatalogue.Pack> chosen = chooseKnownPacks(requestedPacks);
+		String notes = "Walkthrough requested from the website home page.";
+		if (!chosen.isEmpty()) {
+			notes += " Interested in: " + String.join(", ", chosen.stream().map(WalkthroughPackCatalogue.Pack::name).toList())
+					+ (studentCount != null ? " (" + studentCount + " students)" : "") + ".";
+		}
+		Lead lead = new Lead(schoolName.trim(), LeadSource.INBOUND, studentCount, null, notes);
+		if (!chosen.isEmpty()) {
+			lead.setInterestedPacks(String.join(",", chosen.stream().map(WalkthroughPackCatalogue.Pack::code).toList()));
+		}
+		lead = leadRepository.save(lead);
+		contactRepository.save(new Contact(new CrmOwner(lead.getId(), null), name.trim(), null, null, mobile.trim()));
+		return lead;
+	}
+
+	/** Keeps only codes in the current price list (unknown ones are dropped silently) and adds the core pack. */
+	private List<WalkthroughPackCatalogue.Pack> chooseKnownPacks(List<String> requested) {
+		if (requested == null || requested.isEmpty() || packCatalogue.isEmpty()) {
+			return List.of();
+		}
+		Set<String> wanted = new LinkedHashSet<>(requested);
+		List<WalkthroughPackCatalogue.Pack> current = packCatalogue.get().currentPacks();
+		boolean anyKnown = current.stream().anyMatch(p -> wanted.contains(p.code()));
+		if (!anyKnown) {
+			return List.of();
+		}
+		List<WalkthroughPackCatalogue.Pack> chosen = new ArrayList<>();
+		for (WalkthroughPackCatalogue.Pack pack : current) {
+			if (pack.core() || wanted.contains(pack.code())) {
+				chosen.add(pack);
+			}
+		}
+		return chosen;
 	}
 
 	/** Partial update: a null field leaves the current value alone; a blank notes string clears it. */

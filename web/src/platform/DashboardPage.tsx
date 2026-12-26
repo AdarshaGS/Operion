@@ -96,6 +96,7 @@ function bucketRevenueByMonth(invoices: PlatformInvoiceResponse[], months: numbe
 	}
 	const byKey = new Map(buckets.map((b) => [b.key, b]));
 	for (const invoice of invoices) {
+		if (!invoice.issuedAt || invoice.status === "DRAFT") continue;
 		const issued = new Date(invoice.issuedAt);
 		const key = `${issued.getFullYear()}-${issued.getMonth()}`;
 		const bucket = byKey.get(key);

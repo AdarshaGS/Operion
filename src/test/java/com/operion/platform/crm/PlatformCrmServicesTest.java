@@ -67,7 +67,11 @@ class PlatformCrmServicesTest {
 	@BeforeEach
 	void setUp() {
 		organisationService = mock(OrganisationService.class);
-		leadService = new LeadService(leadRepository, contactRepository, activityRepository, organisationService, crmDirectory);
+		leadService = new LeadService(leadRepository, contactRepository, activityRepository, organisationService, crmDirectory,
+				java.util.Optional.of(() -> java.util.List.of(
+						new WalkthroughPackCatalogue.Pack("CORE", "Core", true),
+						new WalkthroughPackCatalogue.Pack("STAFF", "Staff", false),
+						new WalkthroughPackCatalogue.Pack("STORES", "Stores", false))));
 		contactService = new ContactService(contactRepository, crmDirectory);
 		activityService = new ActivityService(activityRepository, crmDirectory);
 		crmTaskService = new CrmTaskService(crmTaskRepository, crmDirectory);
@@ -95,6 +99,42 @@ class PlatformCrmServicesTest {
 		assertThat(lead.getOwnerId()).isEqualTo(admin.getId());
 		assertThat(lead.getNotes()).isNull();
 		assertThat(lead.isConverted()).isFalse();
+	}
+
+	@Test
+	void walkthroughRequestCreatesUnownedInboundLeadWithContactPhone() {
+		TenantContext.clear(); // the public caller has no actor
+		Lead lead = leadService.createInboundWalkthroughRequest("  Asha Rao ", " +91 98765 43210 ", " Greenfield Academy ", 400, null);
+
+		assertThat(lead.getOwnerId()).isNull();
+		assertThat(lead.getSource()).isEqualTo(LeadSource.INBOUND);
+		assertThat(lead.getStage()).isEqualTo(LeadStage.NEW);
+		assertThat(lead.getSchoolName()).isEqualTo("Greenfield Academy");
+		assertThat(lead.getEstimatedStudentCount()).isEqualTo(400);
+		assertThat(lead.getNotes()).isEqualTo("Walkthrough requested from the website home page.");
+		List<Contact> contacts = contactRepository.findByLeadIdOrderByNameAsc(lead.getId());
+		assertThat(contacts).hasSize(1);
+		assertThat(contacts.get(0).getName()).isEqualTo("Asha Rao");
+		assertThat(contacts.get(0).getPhone()).isEqualTo("+91 98765 43210");
+		assertThat(contacts.get(0).getEmail()).isNull();
+		assertThat(contacts.get(0).getRole()).isNull();
+	}
+
+	@Test
+	void walkthroughPacksAreFilteredAndCoreIsAdded() {
+		TenantContext.clear();
+		Lead lead = leadService.createInboundWalkthroughRequest("Asha Rao", "9876543210", "Greenfield", 500,
+				List.of("STAFF", "BOGUS"));
+		assertThat(lead.getInterestedPacks()).isEqualTo("CORE,STAFF");
+		assertThat(lead.getNotes()).isEqualTo("Walkthrough requested from the website home page. Interested in: Core, Staff (500 students).");
+	}
+
+	@Test
+	void walkthroughWithOnlyUnknownPacksStoresNoPacks() {
+		TenantContext.clear();
+		Lead lead = leadService.createInboundWalkthroughRequest("Asha Rao", "9876543210", "Greenfield", 500, List.of("BOGUS"));
+		assertThat(lead.getInterestedPacks()).isNull();
+		assertThat(lead.getNotes()).isEqualTo("Walkthrough requested from the website home page.");
 	}
 
 	@Test

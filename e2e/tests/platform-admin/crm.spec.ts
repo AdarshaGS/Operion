@@ -55,6 +55,10 @@ test("platform CRM: lead pipeline, contacts, activity, follow-ups, conversion an
 	// --- Organisation detail carries the same contact/activity/task sections, scoped to the org ---
 	await page.getByRole("link", { name: "view the organisation" }).click();
 	await expect(page).toHaveURL(/\/platform\/organisations\/\d+$/);
+	// Empty sections are tucked behind the "..." menu (UX-2): contacts is empty here, so it's hidden until opened.
+	await expect(page.getByText("No contacts yet.")).toBeHidden();
+	await page.getByRole("button", { name: "More sections" }).click();
+	await page.getByRole("menuitem", { name: "Add contact" }).click();
 	await expect(page.getByText("No contacts yet.")).toBeVisible();
 	await page.getByRole("button", { name: "Add contact" }).click();
 	await page.getByLabel("Name").fill("Omar Finance");

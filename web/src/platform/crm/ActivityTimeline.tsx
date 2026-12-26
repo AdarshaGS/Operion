@@ -22,7 +22,7 @@ const TYPE_COLOR: Record<string, "default" | "info" | "secondary" | "warning"> =
 
 /** Insert-only relationship history (call/email/meeting/note) for a lead or organisation -
  * there's deliberately no edit/delete, the backend treats it as an audit trail. */
-export function ActivityTimeline({ owner }: { owner: CrmOwner }) {
+export function ActivityTimeline({ owner, onCountChange }: { owner: CrmOwner; onCountChange?: (count: number) => void }) {
 	const ownerKey = "leadId" in owner ? `lead-${owner.leadId}` : `org-${owner.organisationId}`;
 	const [activities, setActivities] = useState<ActivityResponse[] | null>(null);
 	const [error, setError] = useState<string | null>(null);
@@ -32,7 +32,10 @@ export function ActivityTimeline({ owner }: { owner: CrmOwner }) {
 
 	function refresh() {
 		listActivities(owner)
-			.then(setActivities)
+			.then((list) => {
+				setActivities(list);
+				onCountChange?.(list.length);
+			})
 			.catch((err) => setError(err instanceof PlatformApiError ? err.message : "Failed to load activity"));
 	}
 

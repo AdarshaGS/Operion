@@ -1,15 +1,18 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { useParams } from "react-router-dom";
+import { Link as RouterLink, useNavigate, useParams } from "react-router-dom";
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Chip from "@mui/material/Chip";
+import Link from "@mui/material/Link";
 import Dialog from "@mui/material/Dialog";
 import DialogActions from "@mui/material/DialogActions";
 import DialogContent from "@mui/material/DialogContent";
 import DialogTitle from "@mui/material/DialogTitle";
 import MenuItem from "@mui/material/MenuItem";
 import Paper from "@mui/material/Paper";
+import IconButton from "@mui/material/IconButton";
+import Menu from "@mui/material/Menu";
 import Stack from "@mui/material/Stack";
 import Switch from "@mui/material/Switch";
 import Table from "@mui/material/Table";
@@ -19,8 +22,10 @@ import TableContainer from "@mui/material/TableContainer";
 import TableHead from "@mui/material/TableHead";
 import TableRow from "@mui/material/TableRow";
 import TextField from "@mui/material/TextField";
+import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import AddIcon from "@mui/icons-material/Add";
+import MoreHorizIcon from "@mui/icons-material/MoreHoriz";
 import BusinessIcon from "@mui/icons-material/Business";
 import CardMembershipIcon from "@mui/icons-material/CardMembership";
 import ExtensionIcon from "@mui/icons-material/Extension";
@@ -36,6 +41,7 @@ import { changeOrganisationStatus, getOrganisation, type OrganisationResponse } 
 import { listPlans, type PlanResponse } from "./api/plans";
 import { generateInvoice, listInvoices, markInvoicePaid, type PlatformInvoiceResponse } from "./api/platformInvoices";
 import { PlatformApiError } from "./api/platformClient";
+import { OrganisationBillingProfilePanel } from "./billing/OrganisationBillingProfilePanel";
 import { createSubscription, listSubscriptions, type SubscriptionResponse } from "./api/subscriptions";
 import { colors } from "../theme";
 import { IconTile, SectionCard } from "../components/DashboardKit";
@@ -55,7 +61,7 @@ const ORG_STATUS_COLOR: Record<string, "success" | "warning" | "error" | "defaul
 
 const ALL_ORG_STATUSES = ["TRIAL", "ACTIVE", "SUSPENDED", "ARCHIVED"];
 
-const INVOICE_STATUS_COLOR: Record<string, "success" | "default"> = { ISSUED: "default", PAID: "success" };
+const INVOICE_STATUS_COLOR: Record<string, "success" | "default" | "warning" | "error"> = { DRAFT: "default", ISSUED: "warning", PAID: "success", CANCELLED: "error" };
 
 function currency(amount: number): string {
 	return `₹${amount.toLocaleString("en-IN")}`;
@@ -94,9 +100,13 @@ function ToggleTile({ label, checked, children }: { label: string; checked: bool
 	);
 }
 
+type CrmSection = "contacts" | "tasks" | "activity";
+const CRM_SECTION_LABEL: Record<CrmSection, string> = { contacts: "Add contact", tasks: "Add follow-up", activity: "Log activity" };
+
 export function OrganisationDetailPage() {
 	const { organisationId } = useParams<{ organisationId: string }>();
 	const orgId = Number(organisationId);
+	const navigate = useNavigate();
 	const successStamp = useSuccessStamp();
 
 	const [organisation, setOrganisation] = useState<OrganisationResponse | null>(null);
@@ -121,6 +131,18 @@ export function OrganisationDetailPage() {
 	const [invoiceAmount, setInvoiceAmount] = useState("");
 
 	const [submitting, setSubmitting] = useState(false);
+
+	// UX-2: Contacts / Follow-ups / Activity only show once they have data, or when opened from the "..." menu.
+	const [crmCounts, setCrmCounts] = useState<Partial<Record<CrmSection, number>>>({});
+	const [crmRevealed, setCrmRevealed] = useState<CrmSection[]>([]);
+	const [moreAnchor, setMoreAnchor] = useState<HTMLElement | null>(null);
+	const setCrmCount = (section: CrmSection, count: number) => setCrmCounts((prev) => (prev[section] === count ? prev : { ...prev, [section]: count }));
+	const isCrmHidden = (section: CrmSection) => crmCounts[section] === 0 && !crmRevealed.includes(section);
+	const hiddenCrm = (Object.keys(CRM_SECTION_LABEL) as CrmSection[]).filter(isCrmHidden);
+	function revealCrm(section: CrmSection) {
+		setCrmRevealed((prev) => [...prev, section]);
+		setMoreAnchor(null);
+	}
 
 	function refresh() {
 		listSubscriptions(orgId)
@@ -196,10 +218,10 @@ export function OrganisationDetailPage() {
 				setError("Enter an invoice amount greater than zero");
 				return;
 			}
-			await generateInvoice(orgId, { periodStart, periodEnd, dueDate, amount });
+			const draft = await generateInvoice(orgId, { periodStart, periodEnd, dueDate, amount });
 			setInvoiceDialogOpen(false);
 			setInvoiceAmount("");
-			refresh();
+			navigate(`/platform/invoices/${draft.id}`);
 		} catch (err) {
 			setError(err instanceof PlatformApiError ? err.message : "Failed to generate invoice");
 		} finally {
@@ -329,6 +351,8 @@ export function OrganisationDetailPage() {
 				</Stack>
 			</SectionCard>
 
+			<OrganisationBillingProfilePanel organisationId={orgId} />
+
 			<SectionCard
 				title="Invoices"
 				icon={<ReceiptLongIcon fontSize="small" />}
@@ -348,6 +372,7 @@ export function OrganisationDetailPage() {
 							<Table size="small">
 								<TableHead>
 									<TableRow>
+										<TableCell>Number</TableCell>
 										<TableCell>Period</TableCell>
 										<TableCell>Students billed</TableCell>
 										<TableCell>Amount</TableCell>
@@ -360,16 +385,21 @@ export function OrganisationDetailPage() {
 									{invoices.map((invoice) => (
 										<TableRow key={invoice.id}>
 											<TableCell>
+												<Link component={RouterLink} to={`/platform/invoices/${invoice.id}`}>
+													{invoice.invoiceNumber ?? "Draft"}
+												</Link>
+											</TableCell>
+											<TableCell>
 												{invoice.periodStart} → {invoice.periodEnd}
 											</TableCell>
 											<TableCell>{invoice.studentCountAtBilling}</TableCell>
 											<TableCell>{currency(invoice.amount)}</TableCell>
 											<TableCell>{invoice.dueDate}</TableCell>
 											<TableCell>
-												<Chip label={invoice.status} size="small" color={INVOICE_STATUS_COLOR[invoice.status] ?? "default"} />
+												<Chip label={invoice.documentType === "CREDIT_NOTE" ? `Credit note · ${invoice.status}` : invoice.status} size="small" color={INVOICE_STATUS_COLOR[invoice.status] ?? "default"} />
 											</TableCell>
 											<TableCell>
-												{invoice.status === "ISSUED" && (
+												{invoice.status === "ISSUED" && invoice.documentType !== "CREDIT_NOTE" && (
 													<Button size="small" onClick={() => handleMarkPaid(invoice.id)}>
 														Mark paid
 													</Button>
@@ -432,10 +462,34 @@ export function OrganisationDetailPage() {
 				</Stack>
 			</SectionCard>
 
-			<ContactsSection owner={{ organisationId: orgId }} />
-			<TasksSection owner={{ organisationId: orgId }} />
-			<ActivityTimeline owner={{ organisationId: orgId }} />
 			<OrganisationDatabaseSection orgId={orgId} />
+
+			{hiddenCrm.length > 0 && (
+				<Box sx={{ display: "flex", justifyContent: "flex-end" }}>
+					<Tooltip title="More sections">
+						<IconButton aria-label="More sections" onClick={(e) => setMoreAnchor(e.currentTarget)}>
+							<MoreHorizIcon />
+						</IconButton>
+					</Tooltip>
+					<Menu anchorEl={moreAnchor} open={moreAnchor !== null} onClose={() => setMoreAnchor(null)}>
+						{hiddenCrm.map((section) => (
+							<MenuItem key={section} onClick={() => revealCrm(section)}>
+								{CRM_SECTION_LABEL[section]}
+							</MenuItem>
+						))}
+					</Menu>
+				</Box>
+			)}
+			{/* Always mounted so each section can load and report whether it has data; empty ones stay hidden until opened from the menu. */}
+			<Box sx={{ display: isCrmHidden("contacts") ? "none" : "block" }}>
+				<ContactsSection owner={{ organisationId: orgId }} onChange={(list) => setCrmCount("contacts", list.length)} />
+			</Box>
+			<Box sx={{ display: isCrmHidden("tasks") ? "none" : "block" }}>
+				<TasksSection owner={{ organisationId: orgId }} onCountChange={(n) => setCrmCount("tasks", n)} />
+			</Box>
+			<Box sx={{ display: isCrmHidden("activity") ? "none" : "block" }}>
+				<ActivityTimeline owner={{ organisationId: orgId }} onCountChange={(n) => setCrmCount("activity", n)} />
+			</Box>
 
 			<Dialog open={subDialogOpen} onClose={() => setSubDialogOpen(false)} component="form" onSubmit={handleSubscribe} fullWidth maxWidth="xs">
 				<DialogTitle>Start subscription</DialogTitle>
@@ -506,7 +560,8 @@ export function OrganisationDetailPage() {
 							fullWidth
 						/>
 						<TextField
-							label="Amount"
+							label="Amount (before GST)"
+							helperText="Enter the amount before GST. A draft is created; GST is added when you review it."
 							type="number"
 							required
 							value={invoiceAmount}

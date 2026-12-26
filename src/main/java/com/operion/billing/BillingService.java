@@ -37,10 +37,12 @@ public class BillingService {
 	private final StudentRepository studentRepository;
 	private final AuditLogService auditLogService;
 	private final AuditLogRepository auditLogRepository;
+	private final PlatformInvoiceService platformInvoiceService;
 
 	public BillingService(PlanRepository planRepository, SubscriptionRepository subscriptionRepository,
 			PlatformInvoiceRepository platformInvoiceRepository, OrganisationRepository organisationRepository,
-			StudentRepository studentRepository, AuditLogService auditLogService, AuditLogRepository auditLogRepository) {
+			StudentRepository studentRepository, AuditLogService auditLogService, AuditLogRepository auditLogRepository,
+			PlatformInvoiceService platformInvoiceService) {
 		this.planRepository = planRepository;
 		this.subscriptionRepository = subscriptionRepository;
 		this.platformInvoiceRepository = platformInvoiceRepository;
@@ -48,6 +50,7 @@ public class BillingService {
 		this.studentRepository = studentRepository;
 		this.auditLogService = auditLogService;
 		this.auditLogRepository = auditLogRepository;
+		this.platformInvoiceService = platformInvoiceService;
 	}
 
 	/** Plan is a global catalog entity, not org-scoped - unlike the subscription/invoice
@@ -114,8 +117,8 @@ public class BillingService {
 	}
 
 	/**
-	 * Bills the org's ACTIVE subscription for an explicit, platform-admin-entered amount, which must be
-	 * greater than zero. studentCountAtBilling is still snapshotted from the live ACTIVE headcount for the record.
+	 * Creates a DRAFT invoice for the org's ACTIVE subscription: one pre-filled line whose unit price is the explicit,
+	 * platform-admin-entered pre-tax amount, which must be greater than zero. studentCountAtBilling is still snapshotted from the live ACTIVE headcount for the record.
 	 *
 	 * Deliberately NOT @Transactional, same reasoning as OrganisationService.provision:
 	 * Hibernate resolves the tenant identifier once per session, not per query, so
@@ -134,9 +137,9 @@ public class BillingService {
 		if (requestedAmount.signum() <= 0) {
 			throw new InvalidRequestException("Invoice amount must be greater than zero");
 		}
-		Organisation organisation = organisationRepository.findById(organisationId)
+		organisationRepository.findById(organisationId)
 				.orElseThrow(() -> new IllegalArgumentException("No organisation with id " + organisationId));
-		Subscription subscription = subscriptionRepository.findByOrganisationIdAndStatus(organisationId, SubscriptionStatus.ACTIVE)
+		subscriptionRepository.findByOrganisationIdAndStatus(organisationId, SubscriptionStatus.ACTIVE)
 				.orElseThrow(() -> new IllegalStateException("Organisation " + organisationId + " has no active subscription"));
 
 		int studentCount = countActiveStudents(organisationId);
@@ -144,43 +147,12 @@ public class BillingService {
 		if (amount.signum() <= 0) {
 			throw new InvalidRequestException("Invoice amount must be greater than zero");
 		}
-
-		PlatformInvoice invoice = platformInvoiceRepository.save(
-				new PlatformInvoice(organisation, subscription, periodStart, periodEnd, studentCount, amount, dueDate));
-
-		// Same TenantContext-borrow as subscribe() above - deliberately not wrapped in
-		// this method's own @Transactional (there isn't one, see the class comment on
-		// why), but AuditLog isn't tenant-scoped so it doesn't need one either.
-		Long previousOrganisationId = TenantContext.getOrganisationId();
-		Long previousActorId = TenantContext.getActorId();
-		try {
-			TenantContext.set(organisationId, previousActorId);
-			auditLogService.record("PlatformInvoice", invoice.getId(), "GENERATE", null, amount);
-		} finally {
-			TenantContext.set(previousOrganisationId, previousActorId);
-		}
-
-		return invoice;
+		return platformInvoiceService.createDraft(organisationId, periodStart, periodEnd, dueDate, amount, studentCount);
 	}
 
 	@PlatformTransactional
 	public PlatformInvoice markPaid(Long invoiceId) {
-		PlatformInvoice invoice = platformInvoiceRepository.findById(invoiceId)
-				.orElseThrow(() -> new IllegalArgumentException("No platform invoice with id " + invoiceId));
-		invoice.markPaid(Instant.now());
-		invoice = platformInvoiceRepository.save(invoice);
-
-		Long organisationId = invoice.getOrganisation().getId();
-		Long previousOrganisationId = TenantContext.getOrganisationId();
-		Long previousActorId = TenantContext.getActorId();
-		try {
-			TenantContext.set(organisationId, previousActorId);
-			auditLogService.record("PlatformInvoice", invoice.getId(), "STATUS_CHANGE", PlatformInvoiceStatus.ISSUED, PlatformInvoiceStatus.PAID);
-		} finally {
-			TenantContext.set(previousOrganisationId, previousActorId);
-		}
-
-		return invoice;
+		return platformInvoiceService.markPaid(invoiceId);
 	}
 
 	public List<PlatformInvoice> invoiceHistory(Long organisationId) {
