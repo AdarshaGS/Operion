@@ -131,7 +131,7 @@ class AcademicYearRolloverServiceTest {
 		Section sectionA = sectionRepository.save(new Section(schoolClass, "A", 40, "Room 1"));
 		sectionRepository.save(new Section(schoolClass, "B", 40, null));
 		Subject maths = subjectRepository.save(new Subject("Maths", "MATH"));
-		classSubjectRepository.save(new ClassSubject(schoolClass, maths, true));
+		classSubjectRepository.save(new ClassSubject(schoolClass, maths));
 		Person teacher = personRepository.save(new Person("Anil", "Rao"));
 		assignmentRepository.save(new TeacherAssignment(source, sectionA, maths, teacher, TeacherAssignmentType.SUBJECT, source.getStartDate()));
 		Period period = periodRepository.save(new Period(1, "P1", LocalTime.of(9, 0), LocalTime.of(9, 45), false));

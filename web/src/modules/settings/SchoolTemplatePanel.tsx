@@ -21,6 +21,8 @@ import TableHead from "@mui/material/TableHead";
 import TableRow from "@mui/material/TableRow";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
+import Tooltip from "@mui/material/Tooltip";
+import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
 import { PanelTitle } from "./PanelTitle";
 import AddIcon from "@mui/icons-material/Add";
 import DeleteIcon from "@mui/icons-material/Delete";
@@ -108,7 +110,23 @@ const CATEGORIES: CategoryConfig[] = [
 		extraColumn: (item) => item.code ?? "—",
 		hint: "A row whose code matches a preset (TC, BONAFIDE, CHARACTER, LEAVING) starts with that preset's wording and rules; any other code starts with generic wording. Edit wording later under Settings > Certificate types.",
 	},
+	{
+		key: "HOLIDAY",
+		label: "Holidays",
+		fields: ["code"],
+		extraColumn: (item) => formatHolidayDate(item.code),
+		hint: "Fixed-date holidays added to the Working calendar of the academic year the template is applied to. Enter the date as MM-DD in the code (for example 01-26 for 26 Jan). Festivals that move each year, like Diwali or Eid, are not included: add those in the Working calendar.",
+	},
 ];
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** A holiday row keeps its fixed date as MM-DD in the code; shown as e.g. "26 Jan". */
+function formatHolidayDate(code: string | null): string {
+	const match = code ? /^(\d{2})-(\d{2})$/.exec(code) : null;
+	const month = match ? Number(match[1]) : 0;
+	return match && month >= 1 && month <= 12 ? `${Number(match[2])} ${MONTHS[month - 1]}` : "—";
+}
 
 const EMPTY_FORM = {
 	name: "",
@@ -264,7 +282,7 @@ function TemplateCategorySection({ config, onChanged }: { config: CategoryConfig
 					fullWidth
 				/>
 				{config.fields.includes("code") && (
-					<TextField label="Code" value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} fullWidth />
+					<TextField label={config.key === "HOLIDAY" ? "Date (MM-DD)" : "Code"} value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} fullWidth />
 				)}
 				{config.fields.includes("description") && (
 					<TextField
@@ -367,10 +385,15 @@ function TemplateCategorySection({ config, onChanged }: { config: CategoryConfig
 			<AccordionDetails>
 				<Stack spacing={1.5}>
 					{error && <Alert severity="error">{error}</Alert>}
-					<Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 1 }}>
-						<Typography variant="caption" color="text.secondary">
-							Tick what your school needs - unticked rows are kept here but skipped when you apply.{config.hint ? ` ${config.hint}` : ""}
-						</Typography>
+					<Box sx={{ display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 1 }}>
+						{/* No standing explanation per section; a section with a real rule keeps it behind an info icon. */}
+						{config.hint && (
+							<Tooltip title={config.hint}>
+								<IconButton size="small" aria-label={`About ${config.label}`}>
+									<InfoOutlinedIcon fontSize="small" />
+								</IconButton>
+							</Tooltip>
+						)}
 						<Can anyOf={["ORGANISATION_MANAGE"]}>
 							<Button size="small" startIcon={<AddIcon />} onClick={openCreate}>
 								Add
@@ -512,6 +535,7 @@ export function SchoolTemplatePanel() {
 			applyResult.sectionsCreated.length +
 			applyResult.subjectsCreated.length +
 			applyResult.certificateTypesCreated.length +
+			applyResult.holidaysCreated.length +
 			(applyResult.gradingScaleCreated ? 1 : 0)
 		: 0;
 
@@ -519,14 +543,14 @@ export function SchoolTemplatePanel() {
 		<Paper sx={{ p: 3 }}>
 			<Stack spacing={2}>
 				<Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 1 }}>
-					<Box>
+					<Stack direction="row" spacing={0.5} sx={{ alignItems: "center" }}>
 						<PanelTitle>School setup template</PanelTitle>
-						<Typography variant="body2" color="text.secondary">
-							Your own editable catalogue of grade levels, departments, designations, roles, fee categories, inventory
-							categories, items, asset types, leave types, subjects, and grading scale bands (a class is created for each ticked grade that also has a ticked class, with every ticked section added to each class) - add, edit, or remove anything below, then apply to create the
-							real records. Nothing is applied automatically.
-						</Typography>
-					</Box>
+						<Tooltip title="Your own editable list of grades, departments, designations, roles, fee categories, inventory, leave types, subjects, grading bands and holidays. Tick what your school needs, then apply to create the real records - unticked rows are kept but skipped. Nothing is applied automatically.">
+							<IconButton size="small" aria-label="About the school setup template">
+								<InfoOutlinedIcon fontSize="small" />
+							</IconButton>
+						</Tooltip>
+					</Stack>
 					<Can anyOf={["ORGANISATION_MANAGE"]}>
 						{needs?.canSelectModules ? (
 							<Button variant="contained" onClick={() => setDialogOpen(true)} disabled={applying}>

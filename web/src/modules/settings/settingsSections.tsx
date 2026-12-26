@@ -16,10 +16,9 @@ import ImportExportIcon from "@mui/icons-material/ImportExport";
 import LocationCityIcon from "@mui/icons-material/LocationCity";
 import NotificationsIcon from "@mui/icons-material/Notifications";
 import RuleIcon from "@mui/icons-material/Rule";
-import SettingsApplicationsIcon from "@mui/icons-material/SettingsApplications";
 import SupportAgentIcon from "@mui/icons-material/SupportAgent";
 import SecurityIcon from "@mui/icons-material/Security";
-import TuneIcon from "@mui/icons-material/Tune";
+import SettingsApplicationsIcon from "@mui/icons-material/SettingsApplications";
 import GavelIcon from "@mui/icons-material/Gavel";
 import PrivacyTipIcon from "@mui/icons-material/PrivacyTip";
 import SyncAltIcon from "@mui/icons-material/SyncAlt";
@@ -29,13 +28,14 @@ import WorkspacePremiumIcon from "@mui/icons-material/WorkspacePremium";
 import { AcademicYearsPanel } from "./AcademicYearsPanel";
 import { AuditLogsPanel } from "./AuditLogsPanel";
 import { CertificateTypesPanel } from "./CertificateTypesPanel";
+import Stack from "@mui/material/Stack";
 import { BusinessSettingsPanel } from "./BusinessSettingsPanel";
 import { CampusesPanel } from "./CampusesPanel";
 import { CustomFieldsPanel } from "./CustomFieldsPanel";
 import { DepartmentsPanel } from "./DepartmentsPanel";
 import { DesignationsPanel } from "./DesignationsPanel";
-import { GlobalConfigurationsPanel } from "./GlobalConfigurationsPanel";
 import { SchoolTemplatePanel } from "./SchoolTemplatePanel";
+import { GlobalConfigurationsPanel } from "./GlobalConfigurationsPanel";
 import { ExternalServicesPanel } from "./ExternalServicesPanel";
 import { IdCardStudioPanel } from "./IdCardStudioPanel";
 import { ImportsExportsPanel } from "./ImportsExportsPanel";
@@ -87,17 +87,14 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
 			{
 				key: "profile",
 				label: "Organisation profile",
-				description: "Name, logo, primary contact, address, and tax identifiers",
+				description: "Name, logo, contact, address, tax identifiers, timezone, currency, date format, and working days",
 				icon: <BadgeIcon />,
-				panel: <OrganisationProfilePanel />,
-				selfTitled: true,
-			},
-			{
-				key: "business",
-				label: "Business settings",
-				description: "Timezone, currency, date format, and working days",
-				icon: <TuneIcon />,
-				panel: <BusinessSettingsPanel />,
+				panel: (
+					<Stack spacing={4}>
+						<OrganisationProfilePanel />
+						<BusinessSettingsPanel />
+					</Stack>
+				),
 				selfTitled: true,
 			},
 			{
@@ -255,6 +252,8 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
 				description: "Track consent, and handle requests to access, correct, export or delete personal data",
 				icon: <PrivacyTipIcon />,
 				panel: <PrivacyConsolePanel />,
+				module: "COMPLIANCE",
+				requiredPermissions: ["PRIVACY_MANAGE"],
 			},
 			{
 				key: "regulatory-exports",
@@ -262,6 +261,8 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
 				description: "Map student or staff records onto an external reporting layout and download it as CSV",
 				icon: <GavelIcon />,
 				panel: <RegulatoryExportsPanel />,
+				module: "COMPLIANCE",
+				requiredPermissions: ["REGULATORY_EXPORT_MANAGE"],
 			},
 			{
 				key: "transfer-connectors",
@@ -269,6 +270,8 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
 				description: "Prepare and track a transferred student's record for an external system",
 				icon: <SyncAltIcon />,
 				panel: <TransferConnectorsPanel />,
+				module: "COMPLIANCE",
+				requiredPermissions: ["REGULATORY_EXPORT_MANAGE"],
 			},
 		],
 	},

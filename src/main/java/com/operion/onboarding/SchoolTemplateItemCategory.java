@@ -14,5 +14,7 @@ public enum SchoolTemplateItemCategory {
 	SECTION,
 	SUBJECT,
 	GRADING_BAND,
-	CERTIFICATE_TYPE
+	CERTIFICATE_TYPE,
+	/** A fixed-date holiday; code holds the month and day as MM-DD. Applied to the Working calendar of the target year. */
+	HOLIDAY
 }

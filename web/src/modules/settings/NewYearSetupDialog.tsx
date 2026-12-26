@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
@@ -45,6 +45,7 @@ function pending(rows: SchoolTemplateCategoryStatus[]): number {
 export function NewYearSetupDialog({ year, canCopyForward, onClose, onCopyForward }: Props) {
 	const navigate = useNavigate();
 	const successStamp = useSuccessStamp();
+	const location = useLocation();
 	const [choice, setChoice] = useState<Choice>("template");
 	const [preview, setPreview] = useState<SchoolTemplatePreviewResponse | null>(null);
 	const [result, setResult] = useState<SchoolTemplateApplyResponse | null>(null);
@@ -206,7 +207,7 @@ export function NewYearSetupDialog({ year, canCopyForward, onClose, onCopyForwar
 
 	function goToAcademicsSetup() {
 		onClose();
-		navigate("/academics/setup");
+		navigate("/academics/setup", { state: { backTo: location.pathname } });
 	}
 
 	return (

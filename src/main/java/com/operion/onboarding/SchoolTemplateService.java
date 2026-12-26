@@ -1,5 +1,7 @@
 package com.operion.onboarding;
 
+import java.time.DateTimeException;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -11,10 +13,14 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
+import com.operion.common.TenantContext;
 import com.operion.certificate.CertificateType;
 import com.operion.certificate.CertificateTypeRepository;
 import com.operion.certificate.CertificateTypeService;
 import com.operion.academic.AcademicService;
+import com.operion.academic.WorkingCalendarEntry;
+import com.operion.academic.WorkingCalendarEntryRepository;
+import com.operion.academic.WorkingCalendarEntryType;
 import com.operion.academic.GradeLevel;
 import com.operion.academic.GradeLevelRepository;
 import com.operion.academic.SchoolClass;
@@ -52,6 +58,9 @@ import com.operion.organisation.Department;
 import com.operion.organisation.DepartmentRepository;
 import com.operion.organisation.Designation;
 import com.operion.organisation.DesignationRepository;
+import com.operion.student.AdmissionFeeClearanceMode;
+import com.operion.student.AdmissionSettings;
+import com.operion.student.AdmissionSettingsRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -70,6 +79,8 @@ public class SchoolTemplateService {
 
 	private static final String OWNER_ROLE_NAME = "Owner";
 	private static final String TRANSPORT_FEE_CATEGORY_TYPE = "TRANSPORT";
+	/** Fee categories every class fee is built from; flagged so they are assigned automatically on enrolment. */
+	private static final Set<String> AUTO_APPLIED_FEE_CATEGORY_CODES = Set.of("TUITION", "ADMISSION");
 	private static final String DEFAULT_ITEM_UNIT = "PCS";
 	private static final String DEFAULT_GRADING_SCALE_NAME = "Standard Grading Scale";
 
@@ -96,6 +107,8 @@ public class SchoolTemplateService {
 	private final CertificateTypeRepository certificateTypeRepository;
 	private final ExaminationService examinationService;
 	private final GradingScaleRepository gradingScaleRepository;
+	private final WorkingCalendarEntryRepository workingCalendarEntryRepository;
+	private final AdmissionSettingsRepository admissionSettingsRepository;
 
 	public SchoolTemplateService(SchoolTemplateItemService schoolTemplateItemService, AcademicService academicService,
 			GradeLevelRepository gradeLevelRepository, DepartmentRepository departmentRepository, DesignationRepository designationRepository,
@@ -104,7 +117,8 @@ public class SchoolTemplateService {
 			ItemCategoryRepository itemCategoryRepository, ItemRepository itemRepository, LeaveTypeRepository leaveTypeRepository, ExaminationService examinationService,
 			GradingScaleRepository gradingScaleRepository, AcademicYearRepository academicYearRepository, CampusRepository campusRepository,
 			SchoolClassRepository schoolClassRepository, SectionRepository sectionRepository, SubjectRepository subjectRepository,
-			CertificateTypeService certificateTypeService, CertificateTypeRepository certificateTypeRepository) {
+			CertificateTypeService certificateTypeService, CertificateTypeRepository certificateTypeRepository,
+			WorkingCalendarEntryRepository workingCalendarEntryRepository, AdmissionSettingsRepository admissionSettingsRepository) {
 		this.schoolTemplateItemService = schoolTemplateItemService;
 		this.academicService = academicService;
 		this.gradeLevelRepository = gradeLevelRepository;
@@ -128,6 +142,8 @@ public class SchoolTemplateService {
 		this.certificateTypeRepository = certificateTypeRepository;
 		this.examinationService = examinationService;
 		this.gradingScaleRepository = gradingScaleRepository;
+		this.workingCalendarEntryRepository = workingCalendarEntryRepository;
+		this.admissionSettingsRepository = admissionSettingsRepository;
 	}
 
 	public SchoolTemplateStatus preview() {
@@ -173,6 +189,7 @@ public class SchoolTemplateService {
 				sectionStatuses(year, disabled),
 				subjectStatuses(disabled),
 				certificateTypeStatuses(disabled),
+				holidayStatuses(year, disabled),
 				!gradingScaleRepository.findAll().isEmpty());
 	}
 
@@ -204,12 +221,14 @@ public class SchoolTemplateService {
 		applyDesignations(result, disabled);
 		applyRoles(result, disabled);
 		applyFeeCategories(result, disabled);
+		applyAdmissionSettings();
 		applyItemCategories(result, disabled);
 		applyInventoryItems(SchoolTemplateItemCategory.ITEM, result.getItemsCreated(), result.getItemsSkipped(), disabled);
 		applyInventoryItems(SchoolTemplateItemCategory.ASSET_TYPE, result.getAssetTypesCreated(), result.getAssetTypesSkipped(), disabled);
 		applyLeaveTypes(result, disabled);
 		applyGradingScale(result, disabled);
 		applyCertificateTypes(result, disabled);
+		applyHolidays(result, year, disabled);
 		return result;
 	}
 
@@ -467,8 +486,19 @@ public class SchoolTemplateService {
 			}
 			FeeCategoryType categoryType =
 					TRANSPORT_FEE_CATEGORY_TYPE.equals(item.getCategoryType()) ? FeeCategoryType.TRANSPORT : FeeCategoryType.GENERAL;
-			feeService.createCategory(item.getCode(), item.getName(), item.getDescription(), categoryType);
+			boolean autoApplied = categoryType != FeeCategoryType.TRANSPORT
+					&& item.getCode() != null && AUTO_APPLIED_FEE_CATEGORY_CODES.contains(item.getCode().trim().toUpperCase(Locale.ROOT));
+			feeService.createCategory(item.getCode(), item.getName(), item.getDescription(), categoryType, autoApplied);
 			result.getFeeCategoriesCreated().add(item.getName());
+		}
+	}
+
+	/** Class fees are applied automatically on enrolment: a school with no admission settings yet starts in TRACK mode. */
+	private void applyAdmissionSettings() {
+		if (admissionSettingsRepository.findByOrganisationId(TenantContext.getOrganisationId()).isEmpty()) {
+			AdmissionSettings settings = new AdmissionSettings();
+			settings.setFeeClearanceMode(AdmissionFeeClearanceMode.TRACK);
+			admissionSettingsRepository.save(settings);
 		}
 	}
 
@@ -691,6 +721,63 @@ public class SchoolTemplateService {
 		return itemStatuses(SchoolTemplateItemCategory.CERTIFICATE_TYPE, existing, disabled);
 	}
 
+	/** Each HOLIDAY row (a fixed MM-DD in its code) becomes an all-campus HOLIDAY entry in the target year's working
+	 * calendar, on whichever calendar year of the academic year the date falls in. A date outside the year, a code
+	 * that is not a valid MM-DD, or a date that already has an all-campus entry is skipped. Nothing is created when
+	 * there is no target year (classesNote already explains that). */
+	private void applyHolidays(SchoolTemplateResult result, AcademicYear year, Set<AppModule> disabled) {
+		if (year == null) {
+			return;
+		}
+		for (SchoolTemplateItem item : items(SchoolTemplateItemCategory.HOLIDAY, disabled)) {
+			LocalDate date = holidayDate(item, year);
+			if (date == null || workingCalendarEntryRepository.existsByAcademicYearIdAndDateAndCampusIsNull(year.getId(), date)) {
+				result.getHolidaysSkipped().add(item.getName());
+				continue;
+			}
+			workingCalendarEntryRepository.save(new WorkingCalendarEntry(year, null, date, item.getName(), WorkingCalendarEntryType.HOLIDAY));
+			result.getHolidaysCreated().add(item.getName());
+		}
+	}
+
+	/** Only the holidays that fall inside the year are listed; one that does not is not something apply would do for it. */
+	private List<SchoolTemplateCategoryStatus> holidayStatuses(AcademicYear year, Set<AppModule> disabled) {
+		if (year == null) {
+			return List.of();
+		}
+		List<SchoolTemplateCategoryStatus> statuses = new ArrayList<>();
+		for (SchoolTemplateItem item : items(SchoolTemplateItemCategory.HOLIDAY, disabled)) {
+			LocalDate date = holidayDate(item, year);
+			if (date != null) {
+				statuses.add(new SchoolTemplateCategoryStatus(item.getName(),
+						workingCalendarEntryRepository.existsByAcademicYearIdAndDateAndCampusIsNull(year.getId(), date)));
+			}
+		}
+		return statuses;
+	}
+
+	/** The date of the item's MM-DD inside the year's range (an academic year spans two calendar years, so each is
+	 * tried), or null when the code is not a valid MM-DD or no occurrence falls in the year. */
+	private LocalDate holidayDate(SchoolTemplateItem item, AcademicYear year) {
+		String code = item.getCode();
+		if (code == null || !code.matches("\\d{2}-\\d{2}")) {
+			return null;
+		}
+		int month = Integer.parseInt(code.substring(0, 2));
+		int day = Integer.parseInt(code.substring(3, 5));
+		for (int calendarYear = year.getStartDate().getYear(); calendarYear <= year.getEndDate().getYear(); calendarYear++) {
+			try {
+				LocalDate candidate = LocalDate.of(calendarYear, month, day);
+				if (!candidate.isBefore(year.getStartDate()) && !candidate.isAfter(year.getEndDate())) {
+					return candidate;
+				}
+			} catch (DateTimeException invalidDate) {
+				// e.g. 02-29 in a non-leap year: try the next calendar year
+			}
+		}
+		return null;
+	}
+
 	private List<SchoolTemplateItem> items(SchoolTemplateItemCategory category, Set<AppModule> disabled) {
 		return schoolTemplateItemService.list(category).stream()
 				.filter(SchoolTemplateItem::isIncluded)
@@ -707,6 +794,7 @@ public class SchoolTemplateService {
 			case ITEM_CATEGORY, ITEM, ASSET_TYPE -> AppModule.INVENTORY;
 			case GRADING_BAND -> AppModule.EXAMINATIONS;
 			case CERTIFICATE_TYPE -> AppModule.STUDENTS;
+			case HOLIDAY -> AppModule.ACADEMICS;
 			default -> null;
 		};
 		if (implied != null && disabled.contains(implied)) {

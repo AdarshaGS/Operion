@@ -1,9 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { useEffect, useMemo, useState, type MouseEvent as ReactMouseEvent } from "react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import Alert from "@mui/material/Alert";
-import Button from "@mui/material/Button";
 import Chip from "@mui/material/Chip";
-import Grid from "@mui/material/Grid";
 import IconButton from "@mui/material/IconButton";
 import ListItemIcon from "@mui/material/ListItemIcon";
 import ListItemText from "@mui/material/ListItemText";
@@ -20,7 +18,6 @@ import TableRow from "@mui/material/TableRow";
 import TextField from "@mui/material/TextField";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
-import AddIcon from "@mui/icons-material/Add";
 import BlockIcon from "@mui/icons-material/Block";
 import EditIcon from "@mui/icons-material/Edit";
 import MailIcon from "@mui/icons-material/Mail";
@@ -28,6 +25,7 @@ import MoreVertIcon from "@mui/icons-material/MoreVert";
 import RemoveCircleIcon from "@mui/icons-material/RemoveCircle";
 import VisibilityIcon from "@mui/icons-material/Visibility";
 import { Can } from "../../auth/Can";
+import { useCan } from "../../auth/useCan";
 import { CompactFilterBar, type ActiveFilter } from "../../components/CompactFilterBar";
 import { MemberStatusChip } from "../../components/MemberStatusChip";
 import { StaffInviteDialog } from "../../components/StaffInviteDialog";
@@ -35,21 +33,22 @@ import { ApiError } from "../../api/client";
 import { listCampuses, type CampusResponse } from "../../api/campuses";
 import { listMemberships, revokeMembership, type MembershipResponse } from "../../api/memberships";
 import { listRoles, type RoleResponse } from "../../api/roles";
+import type { StaffProfileResponse } from "../../api/staffProfiles";
 import { changeUserStatus, resendInvite, type StaffInviteResponse } from "../../api/users";
-import { StatTile } from "../dashboard/StatTile";
+import { useStaffByPerson } from "./useStaffByPerson";
+import { SHOW_EMPTY_OPTION } from "../../components/showEmptyOption";
 
 /** One "Users" section rather than a separate plain login list and a separate "people
  * with access" list. Each table row is a PERSON (one or more OrganisationMembership rows
  * grouped by userId, see groupMembers below), not a single membership - the raw
- * one-row-per-role data still backs the detail page's own Access table. Add member
- * (the full-page MemberCreatePage at /members/new) creates a brand-new Person + User "login shell" + Membership in one sequential flow
- * (the admin sets the password directly); granting an additional role to someone who already has a
- * Person/User record lives on the member detail page instead. */
+ * one-row-per-role data still backs the detail page's own Access table. Logins are created from HR only (HR > Staff);
+ * granting an additional role to someone who already has a Person/User record lives on the member detail page. */
 interface MemberRow {
 	userId: number;
 	personName: string;
 	email: string;
 	phone: string | null;
+	/** The HR staff profile's employee code (Staff ID), when this person is staff the caller may see. */
 	memberId: string | null;
 	memberStatus: "INVITED" | "ACTIVE" | "INACTIVE";
 	lastLoginAt: string | null;
@@ -61,7 +60,7 @@ interface MemberRow {
 	portalOnly: boolean;
 }
 
-function groupMembers(memberships: MembershipResponse[]): MemberRow[] {
+function groupMembers(memberships: MembershipResponse[], staffByPerson: Map<number, StaffProfileResponse>): MemberRow[] {
 	const byUser = new Map<number, MembershipResponse[]>();
 	for (const membership of memberships) {
 		const rows = byUser.get(membership.userId) ?? [];
@@ -80,7 +79,7 @@ function groupMembers(memberships: MembershipResponse[]): MemberRow[] {
 			personName: first.personName,
 			email: first.email,
 			phone: first.phone,
-			memberId: rows.find((row) => row.memberId)?.memberId ?? null,
+			memberId: staffByPerson.get(first.personId)?.employeeCode ?? first.memberId ?? null,
 			memberStatus,
 			lastLoginAt: first.lastLoginAt,
 			memberships: rows,
@@ -109,7 +108,7 @@ export function UsersPanel() {
 	// Still used by "Resend invitation" for members who were invited (PENDING) before
 	// members were created with an admin-set password.
 	const [invite, setInvite] = useState<StaffInviteResponse | null>(null);
-	// MemberCreatePage hands its success message back through navigation state.
+	// Other pages can hand a success message back through navigation state.
 	const [notice, setNotice] = useState<string | null>(
 		(location.state as { notice?: string } | null)?.notice ?? null,
 	);
@@ -118,6 +117,9 @@ export function UsersPanel() {
 	const [roleFilter, setRoleFilter] = useState("");
 	const [campusFilter, setCampusFilter] = useState("");
 	const [statusFilter, setStatusFilter] = useState("");
+
+	const canManageStaff = useCan("HR_STAFF_MANAGE");
+	const { byPersonId } = useStaffByPerson();
 
 	const [menu, setMenu] = useState<{ anchor: HTMLElement; row: MemberRow } | null>(null);
 
@@ -137,7 +139,7 @@ export function UsersPanel() {
 			.catch(() => undefined);
 	}, []);
 
-	const members = useMemo(() => groupMembers(memberships), [memberships]);
+	const members = useMemo(() => groupMembers(memberships, byPersonId), [memberships, byPersonId]);
 
 	const filteredMembers = useMemo(() => {
 		const query = search.trim().toLowerCase();
@@ -162,17 +164,13 @@ export function UsersPanel() {
 			? [
 					{
 						key: "campus",
-						label: `Campus: ${campusFilter === "org-wide" ? "All campuses" : (campuses.find((c) => String(c.id) === campusFilter)?.name ?? campusFilter)}`,
+						label: `Campus: ${campusFilter === "org-wide" ? "Org-wide access only" : (campuses.find((c) => String(c.id) === campusFilter)?.name ?? campusFilter)}`,
 						onDelete: () => setCampusFilter(""),
 					},
 				]
 			: []),
 		...(statusFilter ? [{ key: "status", label: `Status: ${statusFilter.charAt(0)}${statusFilter.slice(1).toLowerCase()}`, onDelete: () => setStatusFilter("") }] : []),
 	];
-
-	const totalCount = members.length;
-	const activeCount = members.filter((row) => row.memberStatus === "ACTIVE").length;
-	const pendingCount = members.filter((row) => row.memberStatus === "INVITED").length;
 
 	function campusLabel(row: MemberRow): string {
 		const campusIds = new Set(row.memberships.map((m) => m.campusId));
@@ -218,18 +216,6 @@ export function UsersPanel() {
 
 	return (
 		<Stack spacing={2}>
-			<Grid container spacing={2}>
-				<Grid size={{ xs: 12, sm: 4 }}>
-					<StatTile label="Total members" value={totalCount} />
-				</Grid>
-				<Grid size={{ xs: 12, sm: 4 }}>
-					<StatTile label="Active" value={activeCount} />
-				</Grid>
-				<Grid size={{ xs: 12, sm: 4 }}>
-					<StatTile label="Pending" value={pendingCount} />
-				</Grid>
-			</Grid>
-
 			<Paper sx={{ p: 3 }}>
 				<Stack spacing={2}>
 					<CompactFilterBar
@@ -243,15 +229,8 @@ export function UsersPanel() {
 							setCampusFilter("");
 							setStatusFilter("");
 						}}
-						endSlot={
-							<Can anyOf={["MEMBERSHIP_MANAGE"]}>
-								<Button variant="contained" startIcon={<AddIcon />} onClick={() => navigate("/members/new", { state: { from: location.pathname } })}>
-									Add member
-								</Button>
-							</Can>
-						}
 					>
-						<TextField select size="small" label="Role" value={roleFilter} onChange={(e) => setRoleFilter(e.target.value)}>
+						<TextField select slotProps={SHOW_EMPTY_OPTION} size="small" label="Role" value={roleFilter} onChange={(e) => setRoleFilter(e.target.value)}>
 							<MenuItem value="">All roles</MenuItem>
 							{roles.map((role) => (
 								<MenuItem key={role.id} value={String(role.id)}>
@@ -259,16 +238,16 @@ export function UsersPanel() {
 								</MenuItem>
 							))}
 						</TextField>
-						<TextField select size="small" label="Campus" value={campusFilter} onChange={(e) => setCampusFilter(e.target.value)}>
+						<TextField select slotProps={SHOW_EMPTY_OPTION} size="small" label="Campus" value={campusFilter} onChange={(e) => setCampusFilter(e.target.value)}>
 							<MenuItem value="">All campuses</MenuItem>
-							<MenuItem value="org-wide">All campuses</MenuItem>
+							<MenuItem value="org-wide">Org-wide access only</MenuItem>
 							{campuses.map((campus) => (
 								<MenuItem key={campus.id} value={String(campus.id)}>
 									{campus.name}
 								</MenuItem>
 							))}
 						</TextField>
-						<TextField select size="small" label="Status" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+						<TextField select slotProps={SHOW_EMPTY_OPTION} size="small" label="Status" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
 							<MenuItem value="">All statuses</MenuItem>
 							<MenuItem value="ACTIVE">Active</MenuItem>
 							<MenuItem value="INVITED">Invited</MenuItem>
@@ -313,7 +292,7 @@ export function UsersPanel() {
 												</Typography>
 												{row.memberId && (
 													<Typography variant="caption" color="text.secondary">
-														{row.memberId}
+														Staff ID: {row.memberId}
 													</Typography>
 												)}
 												{!row.hasStaffProfile && row.isOwner && (
@@ -322,9 +301,25 @@ export function UsersPanel() {
 													</Tooltip>
 												)}
 												{!row.hasStaffProfile && !row.isOwner && !row.portalOnly && (
-													<Tooltip title="This person can sign in but has no HR staff profile, so they will not appear in HR, payroll or leave. Add one from the HR module if they are staff.">
-														<Chip label="No HR profile" size="small" color="warning" variant="outlined" sx={{ ml: row.memberId ? 1 : 0 }} />
-													</Tooltip>
+													canManageStaff ? (
+														<Tooltip title="This person can sign in but has no HR staff profile, so they will not appear in HR, payroll or leave. Click to add an HR profile for this person.">
+															<Chip
+																label="No HR profile"
+																size="small"
+																color="warning"
+																variant="outlined"
+																component={Link}
+																to={`/hr/staff/new?personId=${row.memberships[0].personId}`}
+																clickable
+																onClick={(event: ReactMouseEvent) => event.stopPropagation()}
+																sx={{ ml: row.memberId ? 1 : 0 }}
+															/>
+														</Tooltip>
+													) : (
+														<Tooltip title="This person can sign in but has no HR staff profile, so they will not appear in HR, payroll or leave. Ask someone with HR access to add the profile.">
+															<Chip label="No HR profile" size="small" color="warning" variant="outlined" sx={{ ml: row.memberId ? 1 : 0 }} />
+														</Tooltip>
+													)
 												)}
 											</TableCell>
 											<TableCell>

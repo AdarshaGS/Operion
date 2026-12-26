@@ -31,6 +31,7 @@ import {
 } from "../../api/academicYears";
 import { useSuccessStamp } from "../../components/SuccessStampProvider";
 import { NewYearSetupDialog } from "./NewYearSetupDialog";
+import { AcademicTermsDialog } from "./AcademicTermsDialog";
 import { RolloverDialog } from "./RolloverDialog";
 
 export function AcademicYearsPanel() {
@@ -44,6 +45,7 @@ export function AcademicYearsPanel() {
 	const [submitting, setSubmitting] = useState(false);
 	const [setupYear, setSetupYear] = useState<AcademicYearResponse | null>(null);
 	const [rolloverTarget, setRolloverTarget] = useState<AcademicYearResponse | null>(null);
+	const [termsYear, setTermsYear] = useState<AcademicYearResponse | null>(null);
 	const [rolloverResult, setRolloverResult] = useState<RolloverReport | null>(null);
 	// Create, mark-current, close, set-up (template apply) and copy-forward all need ORGANISATION_MANAGE on the backend.
 	const canManage = useCan("ORGANISATION_MANAGE");
@@ -125,7 +127,7 @@ export function AcademicYearsPanel() {
 								<TableCell>End date</TableCell>
 								<TableCell>Current</TableCell>
 								<TableCell>Status</TableCell>
-								{canManage && <TableCell />}
+								<TableCell />
 							</TableRow>
 						</TableHead>
 						<TableBody>
@@ -138,8 +140,12 @@ export function AcademicYearsPanel() {
 									<TableCell>
 										<Chip label={year.status} size="small" />
 									</TableCell>
-									{canManage && (
-										<TableCell>
+									<TableCell>
+										<Button size="small" onClick={() => setTermsYear(year)}>
+											Terms
+										</Button>
+										{canManage && (
+											<>
 											{year.status !== "CLOSED" && (
 												<Button size="small" onClick={() => setSetupYear(year)}>
 													Set up
@@ -160,8 +166,9 @@ export function AcademicYearsPanel() {
 													Close
 												</Button>
 											)}
-										</TableCell>
-									)}
+											</>
+										)}
+									</TableCell>
 								</TableRow>
 							))}
 						</TableBody>
@@ -178,6 +185,8 @@ export function AcademicYearsPanel() {
 					setRolloverTarget(year);
 				}}
 			/>
+
+			<AcademicTermsDialog year={termsYear} canManage={canManage} onClose={() => setTermsYear(null)} />
 
 			<RolloverDialog
 				target={rolloverTarget}

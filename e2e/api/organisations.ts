@@ -165,6 +165,6 @@ export interface SubjectResponse {
 	code: string;
 }
 
-export function createSubject(token: string, name: string, code: string, elective = false) {
-	return api.post<SubjectResponse>("/api/v1/subjects", { name, code, elective }, token);
+export function createSubject(token: string, name: string, code: string) {
+	return api.post<SubjectResponse>("/api/v1/subjects", { name, code }, token);
 }

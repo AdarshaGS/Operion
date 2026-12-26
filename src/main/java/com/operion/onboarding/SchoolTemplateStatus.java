@@ -19,5 +19,6 @@ public record SchoolTemplateStatus(
 		List<SchoolTemplateCategoryStatus> sections,
 		List<SchoolTemplateCategoryStatus> subjects,
 		List<SchoolTemplateCategoryStatus> certificateTypes,
+		List<SchoolTemplateCategoryStatus> holidays,
 		boolean gradingScaleExists) {
 }

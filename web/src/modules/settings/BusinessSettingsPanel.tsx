@@ -2,6 +2,10 @@ import { useEffect, useMemo, useState, type FormEvent } from "react";
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
+import IconButton from "@mui/material/IconButton";
+import Tooltip from "@mui/material/Tooltip";
+import EditIcon from "@mui/icons-material/Edit";
+import Grid from "@mui/material/Grid";
 import Checkbox from "@mui/material/Checkbox";
 import FormControlLabel from "@mui/material/FormControlLabel";
 import ListSubheader from "@mui/material/ListSubheader";
@@ -11,10 +15,11 @@ import Stack from "@mui/material/Stack";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import { PanelTitle } from "./PanelTitle";
+import { ViewField } from "./ViewField";
 import { Can } from "../../auth/Can";
 import { useCan } from "../../auth/useCan";
 import { ApiError } from "../../api/client";
-import { getOrganisationSettings, updateOrganisationSettings } from "../../api/organisationSettings";
+import { getOrganisationSettings, updateOrganisationSettings, type OrganisationConfigurationResponse } from "../../api/organisationSettings";
 import { listTimezones, type TimezoneResponse } from "../../api/timezones";
 
 /** Bit 0 = Monday .. bit 6 = Sunday, matching OrganisationConfiguration.workingDaysMask
@@ -34,9 +39,11 @@ interface BusinessSettingsPanelProps {
 	onSaved?: () => void;
 	/** Lets a button outside the panel submit this form (the wizard's "Save and continue"). */
 	formId?: string;
+	/** Open straight in the editable form (the setup wizard); otherwise the panel opens read-only. */
+	startInEdit?: boolean;
 }
 
-export function BusinessSettingsPanel({ onSaved, formId }: BusinessSettingsPanelProps = {}) {
+export function BusinessSettingsPanel({ onSaved, formId, startInEdit = false }: BusinessSettingsPanelProps = {}) {
 	// Saving needs ORGANISATION_MANAGE; everyone else gets a read-only view of the same values.
 	const canEdit = useCan("ORGANISATION_MANAGE");
 	const [timezone, setTimezone] = useState("");
@@ -44,28 +51,36 @@ export function BusinessSettingsPanel({ onSaved, formId }: BusinessSettingsPanel
 	const [defaultCurrency, setDefaultCurrency] = useState("");
 	const [dateFormat, setDateFormat] = useState("");
 	const [workingDays, setWorkingDays] = useState<boolean[]>(new Array(7).fill(false));
-	const [logoUrl, setLogoUrl] = useState("");
 	const [primaryColor, setPrimaryColor] = useState("");
 	const [error, setError] = useState<string | null>(null);
 	const [saved, setSaved] = useState(false);
 	const [loading, setLoading] = useState(true);
 	const [submitting, setSubmitting] = useState(false);
+	const [editing, setEditing] = useState(startInEdit);
+	const [current, setCurrent] = useState<OrganisationConfigurationResponse | null>(null);
+
+	function applySettings(settings: OrganisationConfigurationResponse) {
+		setCurrent(settings);
+		setTimezone(settings.timezone ?? "");
+		setDefaultCurrency(settings.defaultCurrency ?? "");
+		setDateFormat(settings.dateFormat ?? "");
+		setWorkingDays(maskToDays(settings.workingDaysMask));
+		setPrimaryColor(settings.primaryColor ?? "");
+	}
 
 	useEffect(() => {
 		getOrganisationSettings()
 			.then((settings) => {
-				setTimezone(settings.timezone ?? "");
-				setDefaultCurrency(settings.defaultCurrency ?? "");
-				setDateFormat(settings.dateFormat ?? "");
-				setWorkingDays(maskToDays(settings.workingDaysMask));
-				setLogoUrl(settings.logoUrl ?? "");
-				setPrimaryColor(settings.primaryColor ?? "");
+				applySettings(settings);
+				// In the setup wizard, settings that already have a timezone open read-only; Edit reopens the form.
+				if (startInEdit && settings.timezone) setEditing(false);
 			})
 			.catch((err) => setError(err instanceof ApiError ? err.message : "Failed to load business settings"))
 			.finally(() => setLoading(false));
 		listTimezones()
 			.then(setTimezones)
 			.catch(() => undefined);
+	// eslint-disable-next-line react-hooks/exhaustive-deps -- load once; startInEdit is fixed for the panel's lifetime
 	}, []);
 
 	// Regions in name order, but each region's own zones already arrive name-sorted from
@@ -88,16 +103,21 @@ export function BusinessSettingsPanel({ onSaved, formId }: BusinessSettingsPanel
 		event.preventDefault();
 		setSubmitting(true);
 		setSaved(false);
+		setError(null);
 		try {
-			await updateOrganisationSettings({
+			const payload = {
 				timezone: timezone || null,
 				defaultCurrency: defaultCurrency || null,
 				dateFormat: dateFormat || null,
 				workingDaysMask: daysToMask(workingDays),
-				logoUrl: logoUrl || null,
 				primaryColor: primaryColor || null,
-			});
+			};
+			await updateOrganisationSettings(payload);
+			// logoUrl isn't sent (the Organisation profile owns it), so keep the loaded value.
+			setCurrent({ ...payload, logoUrl: current?.logoUrl ?? null });
 			setSaved(true);
+			// Show what was saved in readable form, also inside the setup wizard.
+			setEditing(false);
 			onSaved?.();
 		} catch (err) {
 			setError(err instanceof ApiError ? err.message : "Failed to update business settings");
@@ -106,8 +126,47 @@ export function BusinessSettingsPanel({ onSaved, formId }: BusinessSettingsPanel
 		}
 	}
 
+	function handleCancel() {
+		if (current) applySettings(current);
+		setError(null);
+		setSaved(false);
+		setEditing(false);
+	}
+
 	if (loading) {
 		return null;
+	}
+
+	if (!editing) {
+		const v = current;
+		const days = v ? DAYS.filter((_, i) => (v.workingDaysMask & (1 << i)) !== 0).join(", ") : "";
+		return (
+			<Paper sx={{ p: 3 }}>
+				<Stack spacing={2}>
+					<Stack direction="row" sx={{ alignItems: "center", justifyContent: "space-between" }}>
+						<PanelTitle>Business settings</PanelTitle>
+						{canEdit && (
+							<Tooltip title="Edit">
+								<IconButton size="small" aria-label="Edit business settings" onClick={() => { setSaved(false); setEditing(true); }}>
+									<EditIcon fontSize="small" />
+								</IconButton>
+							</Tooltip>
+						)}
+					</Stack>
+
+					{error && <Alert severity="error">{error}</Alert>}
+					{saved && <Alert severity="success">Settings updated</Alert>}
+
+					<Grid container spacing={2}>
+						<ViewField label="Timezone" value={v?.timezone} />
+						<ViewField label="Default currency" value={v?.defaultCurrency} />
+						<ViewField label="Date format" value={v?.dateFormat} />
+						<ViewField label="Primary colour" value={v?.primaryColor} />
+						<ViewField label="Working days" value={days} size={{ xs: 12 }} />
+					</Grid>
+				</Stack>
+			</Paper>
+		);
 	}
 
 	return (
@@ -158,7 +217,6 @@ export function BusinessSettingsPanel({ onSaved, formId }: BusinessSettingsPanel
 					/>
 					<TextField label="Primary colour" placeholder="#1976d2" value={primaryColor} onChange={(e) => setPrimaryColor(e.target.value)} disabled={!canEdit} fullWidth />
 				</Box>
-				<TextField label="Logo URL" value={logoUrl} onChange={(e) => setLogoUrl(e.target.value)} disabled={!canEdit} fullWidth />
 
 				<Box>
 					<Typography variant="body2" sx={{ mb: 1 }}>
@@ -176,7 +234,12 @@ export function BusinessSettingsPanel({ onSaved, formId }: BusinessSettingsPanel
 				</Box>
 
 				<Can anyOf={["ORGANISATION_MANAGE"]}>
-					<Box sx={{ display: "flex", justifyContent: "flex-end" }}>
+					<Box sx={{ display: "flex", justifyContent: "flex-end", gap: 1 }}>
+						{(!startInEdit || Boolean(current?.timezone)) && (
+							<Button variant="outlined" onClick={handleCancel} disabled={submitting}>
+								Cancel
+							</Button>
+						)}
 						<Button type="submit" variant="contained" disabled={submitting}>
 							{submitting ? "Saving..." : "Save"}
 						</Button>

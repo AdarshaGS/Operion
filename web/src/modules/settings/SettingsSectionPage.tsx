@@ -19,6 +19,11 @@ export function SettingsSectionPage() {
 	const groups = useVisibleSettingsGroups();
 	const section = groups.flatMap((group) => group.sections).find((candidate) => candidate.key === sectionKey);
 
+	// Business settings now live on the Organisation profile page; keep old links working.
+	if (sectionKey === "business") {
+		return <Navigate to="/settings/profile" replace />;
+	}
+
 	if (!section) {
 		return <Navigate to="/settings" replace />;
 	}

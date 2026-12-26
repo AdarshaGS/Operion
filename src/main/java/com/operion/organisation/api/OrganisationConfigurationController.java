@@ -50,7 +50,10 @@ public class OrganisationConfigurationController {
 		configuration.setDefaultCurrency(request.defaultCurrency());
 		configuration.setDateFormat(request.dateFormat());
 		configuration.setWorkingDaysMask(request.workingDaysMask());
-		configuration.setLogoUrl(request.logoUrl());
+		// The logo is owned by the Organisation profile form; this endpoint only changes it when a value is sent.
+		if (request.logoUrl() != null) {
+			configuration.setLogoUrl(request.logoUrl());
+		}
 		configuration.setPrimaryColor(request.primaryColor());
 		OrganisationConfigurationResponse after = OrganisationConfigurationResponse.from(configurationRepository.save(configuration));
 		auditLogService.record("OrganisationConfiguration", configuration.getOrganisationId(), "SETTINGS_UPDATED", before, after);

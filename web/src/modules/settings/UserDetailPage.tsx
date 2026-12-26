@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
@@ -28,8 +28,14 @@ import AddIcon from "@mui/icons-material/Add";
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
 import MoreVertIcon from "@mui/icons-material/MoreVert";
 import RemoveCircleIcon from "@mui/icons-material/RemoveCircle";
+import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
+import CheckCircleIcon from "@mui/icons-material/CheckCircle";
 import { Can } from "../../auth/Can";
+import { useAuth } from "../../auth/AuthContext";
 import { useCan } from "../../auth/useCan";
+import { useStaffByPerson } from "./useStaffByPerson";
+import { UserSessionsSection } from "./UserSessionsSection";
+import { ResetPasswordButton } from "./ResetPasswordButton";
 import { MemberStatusChip } from "../../components/MemberStatusChip";
 import { getAuditLogs, type AuditLogResponse } from "../../api/auditLogs";
 import { ApiError } from "../../api/client";
@@ -39,6 +45,7 @@ import { grantMembership, listMemberships, revokeMembership, type MembershipResp
 import { listPersons, type PersonResponse } from "../../api/persons";
 import { listRoles, type RoleResponse } from "../../api/roles";
 import { changeUserStatus, getUser, updateUser, type UserResponse } from "../../api/users";
+import { SHOW_EMPTY_OPTION } from "../../components/showEmptyOption";
 
 /** Mirrors RoleController's status pattern (see RoleController.changeStatus) - the same
  * action also serves as "deactivate" (status DISABLED), see UserService.changeStatus.
@@ -76,12 +83,13 @@ function computeStatus(user: UserResponse | null, memberships: MembershipRespons
 export function UserDetailPage() {
 	const { userId } = useParams<{ userId: string }>();
 	const navigate = useNavigate();
-	const location = useLocation();
 	const [searchParams, setSearchParams] = useSearchParams();
 	const canManageMembers = useCan("MEMBERSHIP_MANAGE");
-	// Reachable from both /members/:userId and /settings/members/:userId - back goes to
-	// whichever list the caller entered from, not always Settings.
-	const fromMembers = location.pathname.startsWith("/members");
+	const { session } = useAuth();
+	// The backend refuses any role grant to your own login (even for the Owner); hide the action here too.
+	const isSelf = session?.userId === Number(userId);
+	const { byPersonId: staffByPerson } = useStaffByPerson();
+	// Back always goes one level up, to the users list (/members now redirects there too).
 
 	const [user, setUser] = useState<UserResponse | null>(null);
 	const [memberships, setMemberships] = useState<MembershipResponse[]>([]);
@@ -126,7 +134,7 @@ export function UserDetailPage() {
 	useEffect(() => {
 		if (searchParams.get("action") === "grant") {
 			// The grant dialog is behind MEMBERSHIP_MANAGE; a hand-typed ?action=grant must not open it for anyone else.
-			if (canManageMembers) {
+			if (canManageMembers && !isSelf) {
 				setDialogOpen(true);
 			}
 			const next = new URLSearchParams(searchParams);
@@ -222,7 +230,8 @@ export function UserDetailPage() {
 
 	const status = computeStatus(user, memberships);
 	const personName = memberships[0]?.personName ?? `Member #${userId}`;
-	const memberId = memberships.find((m) => m.memberId)?.memberId ?? "—";
+	// Staff ID is the HR staff profile's employee code (the membership copy is no longer written).
+	const memberId = (memberships[0] ? staffByPerson.get(memberships[0].personId)?.employeeCode ?? memberships[0].memberId : undefined) ?? "—";
 	const overflowActions = user ? (OVERFLOW_STATUS_ACTIONS[user.status] ?? []) : [];
 	const primaryStatusAction =
 		user?.status === "DISABLED" ? { label: "Reactivate member", nextStatus: "ACTIVE" } : { label: "Disable member", nextStatus: "DISABLED" };
@@ -232,10 +241,10 @@ export function UserDetailPage() {
 			<Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 2 }}>
 				<Box>
 					<Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
-						<Tooltip title={fromMembers ? "Back to members" : "Back to settings"}>
+						<Tooltip title="Back to users">
 							<IconButton
-								onClick={() => navigate(fromMembers ? "/members" : "/settings")}
-								aria-label={fromMembers ? "Back to members" : "Back to settings"}
+								onClick={() => navigate("/settings/members")}
+								aria-label="Back to users"
 								sx={{ ml: -1 }}
 							>
 								<ArrowBackIcon />
@@ -244,15 +253,9 @@ export function UserDetailPage() {
 						<Typography variant="h4" component="h1">
 							{personName}
 						</Typography>
+						{/* Status sits beside the name (as on the student page); email and phone live in the Account card below. */}
+						<StatusMark status={status} />
 					</Stack>
-					{user && (
-						<Typography variant="body2" color="text.secondary">
-							{user.email} · {user.phone ?? "No phone on file"}
-						</Typography>
-					)}
-					<Box sx={{ mt: 1 }}>
-						<MemberStatusChip status={status} />
-					</Box>
 				</Box>
 				{user && (
 					<Can anyOf={["MEMBERSHIP_MANAGE"]}>
@@ -347,12 +350,26 @@ export function UserDetailPage() {
 			<Paper sx={{ p: 3 }}>
 				<Stack spacing={2}>
 					<Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-						<Typography variant="h6">Access</Typography>
-						<Can anyOf={["MEMBERSHIP_MANAGE"]}>
-							<Button size="small" startIcon={<AddIcon />} onClick={() => setDialogOpen(true)}>
-								Grant role
-							</Button>
-						</Can>
+						<Stack direction="row" spacing={0.5} sx={{ alignItems: "center" }}>
+							<Typography variant="h6">Access</Typography>
+							{isSelf && (
+								<Tooltip
+									arrow
+									title="This is your own login. No one can add roles to their own login - not even the Owner - so nobody can give themselves more access. Ask another administrator to add a role for you."
+								>
+									<IconButton size="small" aria-label="Why can't I add roles here?">
+										<InfoOutlinedIcon fontSize="small" />
+									</IconButton>
+								</Tooltip>
+							)}
+						</Stack>
+						{!isSelf && (
+							<Can anyOf={["MEMBERSHIP_MANAGE"]}>
+								<Button size="small" startIcon={<AddIcon />} onClick={() => setDialogOpen(true)}>
+									Grant role
+								</Button>
+							</Can>
+						)}
 					</Box>
 
 					{memberships.length === 0 && <Alert severity="info">This member holds no roles yet.</Alert>}
@@ -439,7 +456,8 @@ export function UserDetailPage() {
 						</TextField>
 						<TextField
 							select
-							label="Campus (optional — all campuses if left blank)"
+							slotProps={SHOW_EMPTY_OPTION}
+							label="Campus"
 							value={campusId}
 							onChange={(e) => setCampusId(e.target.value === "" ? "" : Number(e.target.value))}
 							fullWidth
@@ -474,6 +492,14 @@ export function UserDetailPage() {
 					</Button>
 				</DialogActions>
 			</Dialog>
+
+			<Can anyOf={["MEMBERSHIP_MANAGE"]}>
+				{user && user.id !== session?.userId && <ResetPasswordButton userId={user.id} email={user.email} />}
+			</Can>
+
+			<Can anyOf={["MEMBERSHIP_VIEW", "MEMBERSHIP_MANAGE"]}>
+				{user && <UserSessionsSection userId={user.id} />}
+			</Can>
 
 			<Dialog open={editOpen} onClose={() => setEditOpen(false)} component="form" onSubmit={handleEditSave} fullWidth maxWidth="xs">
 				<DialogTitle>Edit member</DialogTitle>
@@ -513,4 +539,19 @@ function AccountField({ label, value }: { label: string; value: ReactNode }) {
 			</Typography>
 		</Grid>
 	);
+}
+
+/** Header only: Active shows as a green tick beside the name (same as the student page);
+ * every other status keeps its labelled chip, because those need reading. */
+function StatusMark({ status }: { status: string }) {
+	if (status === "ACTIVE") {
+		return (
+			<Tooltip title="Active">
+				<Box component="span" role="img" aria-label="Active" tabIndex={0} sx={{ display: "inline-flex" }}>
+					<CheckCircleIcon color="success" fontSize="small" />
+				</Box>
+			</Tooltip>
+		);
+	}
+	return <MemberStatusChip status={status} />;
 }

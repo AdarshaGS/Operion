@@ -80,6 +80,9 @@ import com.operion.examination.MarksEntry;
 import com.operion.examination.MarksEntryRegisterRepository;
 import com.operion.examination.MarksEntryRepository;
 import com.operion.examination.ReportCardRepository;
+import com.operion.hr.EmploymentType;
+import com.operion.hr.StaffProfile;
+import com.operion.hr.StaffProfileRepository;
 import com.operion.identity.Person;
 import com.operion.identity.PersonRepository;
 import com.operion.communication.CommunicationService;
@@ -140,7 +143,7 @@ import tools.jackson.databind.ObjectMapper;
  */
 @DataJpaTest
 @Import({ MultiTenancyConfig.class, JpaConfig.class, StudentIdGenerator.class, AcademicYearService.class, EnrolmentClosureCheck.class, AdmissionFeeGate.class, ModuleAccessService.class,
-		FeeService.class, TimetableService.class, HomeworkService.class, QuizService.class, TransportService.class, TransportNotificationService.class,
+		FeeService.class, TimetableService.class, com.operion.calendar.WorkingDayService.class, HomeworkService.class, QuizService.class, TransportService.class, TransportNotificationService.class,
 		CommunicationService.class })
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 class ClosedAcademicYearEnforcementTest {
@@ -182,6 +185,8 @@ class ClosedAcademicYearEnforcementTest {
 	@Autowired private SectionRepository sectionRepository;
 	@Autowired private ClassSubjectRepository classSubjectRepository;
 	@Autowired private TeacherAssignmentRepository teacherAssignmentRepository;
+	@Autowired private StaffProfileRepository staffProfileRepository;
+	@Autowired private DesignationRepository designationRepository;
 	@Autowired private StudentRepository studentRepository;
 	@Autowired private StudentEnrollmentRepository studentEnrollmentRepository;
 	@Autowired private StudentDocumentRepository studentDocumentRepository;
@@ -206,7 +211,7 @@ class ClosedAcademicYearEnforcementTest {
 	void setUpServices() {
 		AuditLogService auditLogService = new AuditLogService(auditLogRepository, new ObjectMapper());
 		academicService = new AcademicService(gradeLevelRepository, subjectRepository, schoolClassRepository, sectionRepository,
-				classSubjectRepository, teacherAssignmentRepository);
+				classSubjectRepository, teacherAssignmentRepository, staffProfileRepository);
 		// promote() row-locks the target section, which needs a transaction - proxy the hand-built service like Spring does.
 		ProxyFactory studentServiceProxy = new ProxyFactory(new StudentService(studentRepository, studentEnrollmentRepository,
 				studentDocumentRepository, studentExitRepository, sectionRepository, gradeLevelRepository, null, null, studentIdGenerator,
@@ -215,7 +220,7 @@ class ClosedAcademicYearEnforcementTest {
 		studentServiceProxy.addAdvice(new TransactionInterceptor(transactionManager, new AnnotationTransactionAttributeSource()));
 		studentService = (StudentService) studentServiceProxy.getProxy();
 		promotionService = new StudentPromotionService(studentService, studentRepository, academicYearRepository, sectionRepository,
-				studentEnrollmentRepository);
+				studentEnrollmentRepository, org.mockito.Mockito.mock(com.operion.student.AdmissionEnrollmentPort.class));
 		attendanceService = new AttendanceService(studentAttendanceRepository, classAttendanceRegisterRepository,
 				attendanceCorrectionRepository, staffAttendanceRepository, auditLogService);
 		examinationService = new ExaminationService(examRepository, examScheduleRepository, gradingScaleRepository,
@@ -247,6 +252,9 @@ class ClosedAcademicYearEnforcementTest {
 		GradeLevel grade5 = gradeLevelRepository.save(new GradeLevel("Grade 5", 5, null));
 		Subject maths = subjectRepository.save(new Subject("Mathematics", "MATH"));
 		Person teacher = personRepository.save(new Person("Anil", "Rao"));
+		staffProfileRepository.save(new StaffProfile(teacher, null, "EMP-" + teacher.getId(),
+				designationRepository.save(new Designation("Teacher")), null,
+				LocalDate.of(2025, 6, 1), EmploymentType.PERMANENT));
 
 		SchoolClass class5 = academicService.createSchoolClass(year, campus, grade5, null);
 		Section sectionA = academicService.createSection(class5, "A", 40, null);
@@ -255,7 +263,7 @@ class ClosedAcademicYearEnforcementTest {
 		GradeLevel grade6 = gradeLevelRepository.save(new GradeLevel("Grade 6", 6, null));
 		SchoolClass nextYearClass6 = academicService.createSchoolClass(nextYear, campus, grade6, null);
 		Section nextYearSectionA = academicService.createSection(nextYearClass6, "A", 40, null);
-		ClassSubject classSubject = academicService.assignSubjectToClass(class5, maths, true);
+		ClassSubject classSubject = academicService.assignSubjectToClass(class5, maths);
 		TeacherAssignment assignment =
 				academicService.assignTeacher(sectionA, maths, teacher, TeacherAssignmentType.SUBJECT, LocalDate.of(2025, 6, 1));
 
@@ -302,11 +310,10 @@ class ClosedAcademicYearEnforcementTest {
 		assertClosed(() -> academicService.createSection(schoolClass, "C", 30, null));
 		assertClosed(() -> academicService.updateSection(section, "A2", 35, null));
 		assertClosed(() -> academicService.changeSectionStatus(section, SectionStatus.INACTIVE));
-		assertClosed(() -> academicService.assignSubjectToClass(schoolClass, science, true));
-		assertClosed(() -> academicService.assignSubjectToClass(schoolClass, science, true, 5));
-		assertClosed(() -> academicService.updateClassSubject(classSubject, false, 4));
+		assertClosed(() -> academicService.assignSubjectToClass(schoolClass, science));
+		assertClosed(() -> academicService.assignSubjectToClass(schoolClass, science, 5));
+		assertClosed(() -> academicService.updateClassSubject(classSubject, 4));
 		assertClosed(() -> academicService.changeClassSubjectStatus(classSubject, ClassSubjectStatus.INACTIVE));
-		assertClosed(() -> academicService.updateClassSubjectMandatory(classSubject, false));
 		assertClosed(() -> academicService.assignTeacher(section, fx.maths(), fx.teacher(), TeacherAssignmentType.SUBJECT, DAY_TWO));
 		assertClosed(() -> academicService.endTeacherAssignment(assignment, DAY_TWO));
 		assertClosed(() -> academicService.changeSchoolClassStatus(schoolClass, SchoolClassStatus.INACTIVE));
@@ -337,7 +344,7 @@ class ClosedAcademicYearEnforcementTest {
 
 		academicService.updateSection(section, "A2", 35, null);
 		academicService.changeSectionStatus(section, SectionStatus.ACTIVE);
-		academicService.updateClassSubject(fx.classSubject(), false, 4);
+		academicService.updateClassSubject(fx.classSubject(), 4);
 		academicService.endTeacherAssignment(fx.assignment(), DAY_TWO);
 		academicService.updateSchoolClassDisplayName(fx.class5(), "Renamed");
 		Section created = academicService.createSection(fx.class5(), "C", 30, null);

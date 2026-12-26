@@ -2,15 +2,25 @@ import { useEffect, useState, type FormEvent } from "react";
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
+import IconButton from "@mui/material/IconButton";
+import Tooltip from "@mui/material/Tooltip";
+import EditIcon from "@mui/icons-material/Edit";
+import Grid from "@mui/material/Grid";
 import Paper from "@mui/material/Paper";
 import Stack from "@mui/material/Stack";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
+import { LogoPreview } from "../../components/LogoPreview";
 import { PanelTitle } from "./PanelTitle";
+import { ViewField } from "./ViewField";
 import { Can } from "../../auth/Can";
 import { useCan } from "../../auth/useCan";
 import { ApiError } from "../../api/client";
-import { getOrganisationProfile, updateOrganisationProfile } from "../../api/organisationProfile";
+import {
+	getOrganisationProfile,
+	updateOrganisationProfile,
+	type OrganisationProfileResponse,
+} from "../../api/organisationProfile";
 
 /** Organisation Profile (GitHub #141) - name/legal name, logo, primary contact, address,
  * and tax/legal identifier. Distinct from Business settings (timezone/currency/working
@@ -21,9 +31,16 @@ interface OrganisationProfilePanelProps {
 	onSaved?: () => void;
 	/** Lets a button outside the panel submit this form (the wizard's "Save and continue"). */
 	formId?: string;
+	/** Open straight in the editable form (the setup wizard); otherwise the panel opens read-only. */
+	startInEdit?: boolean;
 }
 
-export function OrganisationProfilePanel({ onSaved, formId }: OrganisationProfilePanelProps = {}) {
+/** Mirrors the setup wizard's profile requirement: primary contact name and email. */
+function isProfileComplete(profile: OrganisationProfileResponse | null): boolean {
+	return Boolean(profile?.primaryContactName?.trim() && profile?.primaryContactEmail?.trim());
+}
+
+export function OrganisationProfilePanel({ onSaved, formId, startInEdit = false }: OrganisationProfilePanelProps = {}) {
 	// Saving needs ORGANISATION_MANAGE; everyone else gets a read-only view of the same values.
 	const canEdit = useCan("ORGANISATION_MANAGE");
 	const [name, setName] = useState("");
@@ -43,26 +60,36 @@ export function OrganisationProfilePanel({ onSaved, formId }: OrganisationProfil
 	const [saved, setSaved] = useState(false);
 	const [loading, setLoading] = useState(true);
 	const [submitting, setSubmitting] = useState(false);
+	const [editing, setEditing] = useState(startInEdit);
+	const [current, setCurrent] = useState<OrganisationProfileResponse | null>(null);
+
+	function applyProfile(profile: OrganisationProfileResponse) {
+		setCurrent(profile);
+		setName(profile.name ?? "");
+		setLegalName(profile.legalName ?? "");
+		setLogoUrl(profile.logoUrl ?? "");
+		setPrimaryContactName(profile.primaryContactName ?? "");
+		setPrimaryContactEmail(profile.primaryContactEmail ?? "");
+		setPrimaryContactPhone(profile.primaryContactPhone ?? "");
+		setAddressLine1(profile.addressLine1 ?? "");
+		setAddressLine2(profile.addressLine2 ?? "");
+		setCity(profile.city ?? "");
+		setState(profile.state ?? "");
+		setCountry(profile.country ?? "");
+		setPincode(profile.pincode ?? "");
+		setTaxIdentifier(profile.taxIdentifier ?? "");
+	}
 
 	useEffect(() => {
 		getOrganisationProfile()
 			.then((profile) => {
-				setName(profile.name ?? "");
-				setLegalName(profile.legalName ?? "");
-				setLogoUrl(profile.logoUrl ?? "");
-				setPrimaryContactName(profile.primaryContactName ?? "");
-				setPrimaryContactEmail(profile.primaryContactEmail ?? "");
-				setPrimaryContactPhone(profile.primaryContactPhone ?? "");
-				setAddressLine1(profile.addressLine1 ?? "");
-				setAddressLine2(profile.addressLine2 ?? "");
-				setCity(profile.city ?? "");
-				setState(profile.state ?? "");
-				setCountry(profile.country ?? "");
-				setPincode(profile.pincode ?? "");
-				setTaxIdentifier(profile.taxIdentifier ?? "");
+				applyProfile(profile);
+				// In the setup wizard, a profile that is already filled in opens read-only; Edit reopens the form.
+				if (startInEdit && isProfileComplete(profile)) setEditing(false);
 			})
 			.catch((err) => setError(err instanceof ApiError ? err.message : "Failed to load organisation profile"))
 			.finally(() => setLoading(false));
+	// eslint-disable-next-line react-hooks/exhaustive-deps -- load once; startInEdit is fixed for the panel's lifetime
 	}, []);
 
 	async function handleSubmit(event: FormEvent) {
@@ -71,7 +98,7 @@ export function OrganisationProfilePanel({ onSaved, formId }: OrganisationProfil
 		setSaved(false);
 		setError(null);
 		try {
-			await updateOrganisationProfile({
+			const payload = {
 				name,
 				legalName: legalName,
 				logoUrl: logoUrl,
@@ -85,8 +112,12 @@ export function OrganisationProfilePanel({ onSaved, formId }: OrganisationProfil
 				country: country,
 				pincode: pincode,
 				taxIdentifier: taxIdentifier,
-			});
+			};
+			await updateOrganisationProfile(payload);
+			setCurrent(payload);
 			setSaved(true);
+			// Show what was saved in readable form, also inside the setup wizard.
+			setEditing(false);
 			onSaved?.();
 		} catch (err) {
 			setError(
@@ -99,8 +130,75 @@ export function OrganisationProfilePanel({ onSaved, formId }: OrganisationProfil
 		}
 	}
 
+	function handleCancel() {
+		if (current) applyProfile(current);
+		setError(null);
+		setSaved(false);
+		setEditing(false);
+	}
+
 	if (loading) {
 		return null;
+	}
+
+	if (!editing) {
+		const v = current;
+		return (
+			<Paper sx={{ p: 3 }}>
+				<Stack spacing={2}>
+					<Stack direction="row" sx={{ alignItems: "center", justifyContent: "space-between" }}>
+						<PanelTitle>Organisation profile</PanelTitle>
+						{canEdit && (
+							<Tooltip title="Edit">
+								<IconButton size="small" aria-label="Edit organisation profile" onClick={() => { setSaved(false); setEditing(true); }}>
+									<EditIcon fontSize="small" />
+								</IconButton>
+							</Tooltip>
+						)}
+					</Stack>
+
+					{error && <Alert severity="error">{error}</Alert>}
+					{saved && <Alert severity="success">Profile updated</Alert>}
+
+					<Grid container spacing={2}>
+						<ViewField label="Organisation name" value={v?.name} />
+						<ViewField label="Legal name" value={v?.legalName} />
+						<ViewField
+							label="Logo"
+							size={{ xs: 12 }}
+							value={
+								v?.logoUrl ? <LogoPreview key={v.logoUrl} url={v.logoUrl} /> : null
+							}
+						/>
+					</Grid>
+
+					<Typography variant="subtitle2" sx={{ mt: 1 }}>
+						Primary contact
+					</Typography>
+					<Grid container spacing={2}>
+						<ViewField label="Contact name" value={v?.primaryContactName} size={{ xs: 12, sm: 4 }} />
+						<ViewField label="Contact email" value={v?.primaryContactEmail} size={{ xs: 12, sm: 4 }} />
+						<ViewField label="Contact phone" value={v?.primaryContactPhone} size={{ xs: 12, sm: 4 }} />
+					</Grid>
+
+					<Typography variant="subtitle2" sx={{ mt: 1 }}>
+						Address
+					</Typography>
+					<Grid container spacing={2}>
+						<ViewField label="Address line 1" value={v?.addressLine1} size={{ xs: 12 }} />
+						<ViewField label="Address line 2" value={v?.addressLine2} size={{ xs: 12 }} />
+						<ViewField label="City" value={v?.city} size={{ xs: 12, sm: 3 }} />
+						<ViewField label="State" value={v?.state} size={{ xs: 12, sm: 3 }} />
+						<ViewField label="Country" value={v?.country} size={{ xs: 12, sm: 3 }} />
+						<ViewField label="Pincode" value={v?.pincode} size={{ xs: 12, sm: 3 }} />
+					</Grid>
+
+					<Grid container spacing={2}>
+						<ViewField label="Legal / tax identifier" value={v?.taxIdentifier} size={{ xs: 12 }} />
+					</Grid>
+				</Stack>
+			</Paper>
+		);
 	}
 
 	return (
@@ -155,7 +253,12 @@ export function OrganisationProfilePanel({ onSaved, formId }: OrganisationProfil
 				/>
 
 				<Can anyOf={["ORGANISATION_MANAGE"]}>
-					<Box sx={{ display: "flex", justifyContent: "flex-end" }}>
+					<Box sx={{ display: "flex", justifyContent: "flex-end", gap: 1 }}>
+						{(!startInEdit || isProfileComplete(current)) && (
+							<Button variant="outlined" onClick={handleCancel} disabled={submitting}>
+								Cancel
+							</Button>
+						)}
 						<Button type="submit" variant="contained" disabled={submitting}>
 							{submitting ? "Saving..." : "Save"}
 						</Button>

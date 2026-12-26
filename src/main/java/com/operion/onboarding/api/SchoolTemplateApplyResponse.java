@@ -18,6 +18,7 @@ public record SchoolTemplateApplyResponse(
 		List<String> sectionsCreated, List<String> sectionsSkipped,
 		List<String> subjectsCreated, List<String> subjectsSkipped,
 		List<String> certificateTypesCreated, List<String> certificateTypesSkipped,
+		List<String> holidaysCreated, List<String> holidaysSkipped,
 		boolean gradingScaleCreated, boolean gradingScaleAlreadyExists) {
 
 	public static SchoolTemplateApplyResponse from(SchoolTemplateResult result) {
@@ -35,6 +36,7 @@ public record SchoolTemplateApplyResponse(
 				result.getSectionsCreated(), result.getSectionsSkipped(),
 				result.getSubjectsCreated(), result.getSubjectsSkipped(),
 				result.getCertificateTypesCreated(), result.getCertificateTypesSkipped(),
+				result.getHolidaysCreated(), result.getHolidaysSkipped(),
 				result.isGradingScaleCreated(), result.isGradingScaleAlreadyExists());
 	}
 }

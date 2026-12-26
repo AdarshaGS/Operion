@@ -81,6 +81,7 @@ import tools.jackson.databind.ObjectMapper;
 class SchoolTemplateServiceTest {
 
 	@Autowired private AdmissionFeeGate admissionFeeGate;
+	@Autowired private com.operion.student.AdmissionSettingsRepository admissionSettingsRepository;
 
 	@Autowired
 	private OrganisationRepository organisationRepository;
@@ -100,6 +101,8 @@ class SchoolTemplateServiceTest {
 	private ClassSubjectRepository classSubjectRepository;
 	@Autowired
 	private TeacherAssignmentRepository teacherAssignmentRepository;
+	@Autowired
+	private com.operion.hr.StaffProfileRepository staffProfileRepository;
 	@Autowired
 	private DepartmentRepository departmentRepository;
 	@Autowired
@@ -176,6 +179,8 @@ class SchoolTemplateServiceTest {
 	@Autowired
 	private ExaminationSettingsRepository examinationSettingsRepository;
 	@Autowired
+	private com.operion.academic.WorkingCalendarEntryRepository workingCalendarEntryRepository;
+	@Autowired
 	private SchoolTemplateItemRepository schoolTemplateItemRepository;
 	@Autowired
 	private SchoolTemplateMasterItemRepository schoolTemplateMasterItemRepository;
@@ -190,7 +195,7 @@ class SchoolTemplateServiceTest {
 
 		AuditLogService auditLogService = new AuditLogService(auditLogRepository, new ObjectMapper());
 		AcademicService academicService = new AcademicService(gradeLevelRepository, subjectRepository, schoolClassRepository,
-				sectionRepository, classSubjectRepository, teacherAssignmentRepository);
+				sectionRepository, classSubjectRepository, teacherAssignmentRepository, staffProfileRepository);
 		RoleService roleService = new RoleService(roleRepository, permissionRepository, auditLogService, membershipRepository);
 		FeeService feeService = new FeeService(feeCategoryRepository, feeStructureGroupRepository, feeStructureRepository,
 				feeStructureInstallmentRepository, studentFeeAssignmentRepository, invoiceRepository, paymentRepository,
@@ -208,7 +213,8 @@ class SchoolTemplateServiceTest {
 				departmentRepository, designationRepository, roleRepository, roleService, permissionRepository, feeService,
 				feeCategoryRepository, inventoryService, itemCategoryRepository, itemRepository, leaveTypeRepository, examinationService, gradingScaleRepository,
 				academicYearRepository, campusRepository, schoolClassRepository, sectionRepository, subjectRepository,
-				new CertificateTypeService(certificateTypeRepository, certificateTypePresetRepository), certificateTypeRepository);
+				new CertificateTypeService(certificateTypeRepository, certificateTypePresetRepository), certificateTypeRepository,
+				workingCalendarEntryRepository, admissionSettingsRepository);
 
 		Organisation organisation = organisationRepository.save(
 				new Organisation("Test School", "Test School Trust", "school-template-test-" + System.nanoTime()));
@@ -953,5 +959,93 @@ class SchoolTemplateServiceTest {
 		schoolTemplateItemService.ensureSeeded();
 
 		assertThat(schoolTemplateItemRepository.findAll()).hasSize(seededCount - 1);
+	}
+
+	private void addHoliday(String name, String monthDay) {
+		schoolTemplateItemService.create(SchoolTemplateItemCategory.HOLIDAY, name, monthDay, null, null, null, null, null, null, null, null, null);
+	}
+
+	@Test
+	void holidaysInsideTheYearAreCreatedAndOthersSkipped() {
+		var year = currentYear();
+		addHoliday("Republic Day", "01-26");
+		addHoliday("Independence Day", "08-15");
+		addHoliday("May Day", "05-01");
+		addHoliday("Broken", "13-45");
+
+		SchoolTemplateResult result = schoolTemplateService.apply();
+
+		assertThat(result.getHolidaysCreated()).containsExactlyInAnyOrder("Republic Day", "Independence Day");
+		assertThat(result.getHolidaysSkipped()).containsExactlyInAnyOrder("May Day", "Broken");
+		assertThat(workingCalendarEntryRepository.findByAcademicYearIdOrderByDateAsc(year.getId()))
+				.extracting(com.operion.academic.WorkingCalendarEntry::getDate, com.operion.academic.WorkingCalendarEntry::getType,
+						com.operion.academic.WorkingCalendarEntry::getLabel)
+				.containsExactly(
+						org.assertj.core.groups.Tuple.tuple(java.time.LocalDate.of(2026, 8, 15), com.operion.academic.WorkingCalendarEntryType.HOLIDAY, "Independence Day"),
+						org.assertj.core.groups.Tuple.tuple(java.time.LocalDate.of(2027, 1, 26), com.operion.academic.WorkingCalendarEntryType.HOLIDAY, "Republic Day"));
+		assertThat(workingCalendarEntryRepository.findByAcademicYearIdOrderByDateAsc(year.getId()))
+				.allMatch(entry -> entry.getCampus() == null);
+		assertThat(schoolTemplateService.preview().holidays()).extracting(SchoolTemplateCategoryStatus::name)
+				.containsExactlyInAnyOrder("Republic Day", "Independence Day");
+	}
+
+	@Test
+	void aDateThatAlreadyHasACalendarEntryIsSkippedAndReapplyIsIdempotent() {
+		var year = currentYear();
+		addHoliday("Republic Day", "01-26");
+		addHoliday("Christmas", "12-25");
+		workingCalendarEntryRepository.save(new com.operion.academic.WorkingCalendarEntry(year, null, java.time.LocalDate.of(2027, 1, 26),
+				"Own label", com.operion.academic.WorkingCalendarEntryType.SPECIAL_WORKING_DAY));
+
+		SchoolTemplateResult first = schoolTemplateService.apply();
+		assertThat(first.getHolidaysCreated()).containsExactly("Christmas");
+		assertThat(first.getHolidaysSkipped()).containsExactly("Republic Day");
+
+		SchoolTemplateResult second = schoolTemplateService.apply();
+		assertThat(second.getHolidaysCreated()).isEmpty();
+		assertThat(second.getHolidaysSkipped()).containsExactlyInAnyOrder("Republic Day", "Christmas");
+		assertThat(workingCalendarEntryRepository.findByAcademicYearIdOrderByDateAsc(year.getId())).hasSize(2);
+		assertThat(schoolTemplateService.preview().holidays()).allMatch(SchoolTemplateCategoryStatus::alreadyExists);
+	}
+
+	@Test
+	void holidaysAreCreatedInAnExplicitYearNotTheCurrentOne() {
+		var current = currentYear();
+		var next = nextYear();
+		addHoliday("Republic Day", "01-26");
+
+		SchoolTemplateResult result = schoolTemplateService.apply(java.util.Set.of(), next.getId());
+
+		assertThat(result.getHolidaysCreated()).containsExactly("Republic Day");
+		assertThat(workingCalendarEntryRepository.findByAcademicYearIdOrderByDateAsc(current.getId())).isEmpty();
+		assertThat(workingCalendarEntryRepository.findByAcademicYearIdOrderByDateAsc(next.getId()))
+				.extracting(com.operion.academic.WorkingCalendarEntry::getDate).containsExactly(java.time.LocalDate.of(2028, 1, 26));
+	}
+
+	@Test
+	void tuitionAndAdmissionCategoriesAreFlaggedForAutomaticAssignmentAndTrackModeIsSwitchedOn() {
+		schoolTemplateService.apply();
+
+		var categories = feeCategoryRepository.findAll();
+		assertThat(categories).filteredOn(c -> c.getCode().equals("TUITION") || c.getCode().equals("ADMISSION"))
+				.hasSize(2).allMatch(com.operion.finance.FeeCategory::isRequiredAtAdmission);
+		assertThat(categories).filteredOn(c -> !c.getCode().equals("TUITION") && !c.getCode().equals("ADMISSION"))
+				.isNotEmpty().noneMatch(com.operion.finance.FeeCategory::isRequiredAtAdmission);
+		assertThat(admissionSettingsRepository.findByOrganisationId(TenantContext.getOrganisationId()))
+				.get().extracting(com.operion.student.AdmissionSettings::getFeeClearanceMode)
+				.isEqualTo(com.operion.student.AdmissionFeeClearanceMode.TRACK);
+	}
+
+	@Test
+	void applyingTheTemplateKeepsAnAdmissionModeTheSchoolAlreadyChose() {
+		var settings = new com.operion.student.AdmissionSettings();
+		settings.setFeeClearanceMode(com.operion.student.AdmissionFeeClearanceMode.BLOCK);
+		admissionSettingsRepository.save(settings);
+
+		schoolTemplateService.apply();
+
+		assertThat(admissionSettingsRepository.findByOrganisationId(TenantContext.getOrganisationId()))
+				.get().extracting(com.operion.student.AdmissionSettings::getFeeClearanceMode)
+				.isEqualTo(com.operion.student.AdmissionFeeClearanceMode.BLOCK);
 	}
 }

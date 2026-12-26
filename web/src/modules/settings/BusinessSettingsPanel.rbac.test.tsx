@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as AuthContext from "../../auth/AuthContext";
 
@@ -35,14 +35,18 @@ describe("BusinessSettingsPanel RBAC", () => {
 	it("lets an ORGANISATION_MANAGE holder edit and save", async () => {
 		grant("ORGANISATION_MANAGE");
 		render(<BusinessSettingsPanel />);
+		fireEvent.click(await screen.findByRole("button", { name: "Edit business settings" }));
 		expect(await screen.findByRole("button", { name: "Save" })).toBeInTheDocument();
-		expect(screen.getByLabelText("Logo URL")).toBeEnabled();
+		expect(screen.getByLabelText("Primary colour")).toBeEnabled();
+		// The logo is edited on the Organisation profile only.
+		expect(screen.queryByLabelText("Logo URL")).not.toBeInTheDocument();
 	});
 
 	it("shows the values read-only and hides Save without ORGANISATION_MANAGE", async () => {
 		grant("STUDENT_VIEW");
 		render(<BusinessSettingsPanel />);
-		expect(await screen.findByLabelText("Logo URL")).toBeDisabled();
+		expect(await screen.findByText("Timezone")).toBeInTheDocument();
+		expect(screen.queryByRole("button", { name: "Edit business settings" })).not.toBeInTheDocument();
 		expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
 	});
 });

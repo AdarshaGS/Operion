@@ -41,8 +41,8 @@ interface Step {
  * designations are deliberately not here: they're part of the school setup template (Academic setup),
  * and the Dashboard's setup card points to what comes next. */
 const STEPS: Step[] = [
-	{ key: "profile", label: "Organisation profile", optional: false, formId: "setup-profile-form", render: (onSaved) => <OrganisationProfilePanel onSaved={onSaved} formId="setup-profile-form" /> },
-	{ key: "business", label: "Business settings", optional: false, formId: "setup-business-form", render: (onSaved) => <BusinessSettingsPanel onSaved={onSaved} formId="setup-business-form" /> },
+	{ key: "profile", label: "Organisation profile", optional: false, formId: "setup-profile-form", render: (onSaved) => <OrganisationProfilePanel onSaved={onSaved} formId="setup-profile-form" startInEdit /> },
+	{ key: "business", label: "Business settings", optional: false, formId: "setup-business-form", render: (onSaved) => <BusinessSettingsPanel onSaved={onSaved} formId="setup-business-form" startInEdit /> },
 	// Optional: a "Main Campus" is created at provisioning; add more only if the school has them.
 	{ key: "campuses", label: "Campuses", optional: true, render: () => <CampusesPanel /> },
 ];
@@ -262,7 +262,19 @@ export function StructureSetupPage() {
 						<Tooltip title={canManageOrganisation ? "" : "You don't have permission to change organisation setup"}>
 							<span>
 								{STEPS[activeStep].formId ? (
-									<Button variant="contained" type="submit" form={STEPS[activeStep].formId} disabled={checking || !canManageOrganisation}>
+									<Button
+										variant="contained"
+										type="submit"
+										form={STEPS[activeStep].formId}
+										disabled={checking || !canManageOrganisation}
+										onClick={(event) => {
+											// The panel shows its saved values read-only (no form on screen): just check and move on.
+											if (!document.getElementById(STEPS[activeStep].formId ?? "")) {
+												event.preventDefault();
+												void advance();
+											}
+										}}
+									>
 										Save and continue
 									</Button>
 								) : (
