@@ -223,6 +223,12 @@ public class SubstitutionService {
 		if (!coversDate(entry.getAcademicYear(), date)) {
 			throw new IllegalStateException("The date is outside the slot's academic year");
 		}
+		NonWorkingDay off = workingDayService.nonWorkingDays(date, date, entry.getSection().getSchoolClass().getCampus().getId()).get(date);
+		if (off != null) {
+			throw new IllegalStateException(date + (off.kind() == NonWorkingDay.Kind.HOLIDAY
+					? " is a holiday (" + off.label() + ") - no cover can be booked"
+					: " is a weekly off - no cover can be booked"));
+		}
 		if (substitute.getId().equals(entry.getTeacherPerson().getId())) {
 			throw new IllegalStateException("The substitute is the slot's own teacher");
 		}

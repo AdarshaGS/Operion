@@ -392,6 +392,14 @@ export interface PortalCover {
 	substitution: SubstitutionResponse;
 }
 
+/** A date in the week with no school at campusId (null = whole organisation); no slots or cover come back for it. */
+export interface PortalDayOff {
+	date: string;
+	kind: "HOLIDAY" | "WEEKLY_OFF";
+	label: string;
+	campusId: number | null;
+}
+
 export interface PortalTimetableResponse {
 	weekStart: string;
 	weekEnd: string;
@@ -400,6 +408,7 @@ export interface PortalTimetableResponse {
 	periods: PeriodResponse[];
 	entries: TimetableEntryResponse[];
 	covers: PortalCover[];
+	daysOff: PortalDayOff[];
 }
 
 /** The signed-in teacher's own published week; date is any day in the week wanted (default today). */
@@ -435,4 +444,41 @@ export function downloadSectionTimetableCsv(sectionId: number): Promise<void> {
 
 export function downloadTeacherTimetableCsv(personId: number): Promise<void> {
 	return downloadCsv(`/api/v1/teachers/${personId}/timetable/export`, "timetable.csv");
+}
+
+// Conflict report
+
+export type TimetableConflictType =
+	| "TEACHER_DOUBLE_BOOKED"
+	| "ROOM_DOUBLE_BOOKED"
+	| "TEACHER_NOT_ASSIGNED"
+	| "TEACHER_UNAVAILABLE"
+	| "WORKLOAD_EXCEEDED_DAY"
+	| "WORKLOAD_EXCEEDED_WEEK"
+	| "QUOTA_EXCEEDED"
+	| "QUOTA_SHORTFALL"
+	| "MIN_GAP_VIOLATED"
+	| "INACTIVE_ROOM"
+	| "SUBSTITUTE_CLASH"
+	| "WEEKLY_OFF";
+
+export interface TimetableConflictResponse {
+	type: TimetableConflictType;
+	severity: "ERROR" | "WARNING";
+	sectionId: number | null;
+	sectionName: string | null;
+	dayOfWeek: string | null;
+	periodId: number | null;
+	periodLabel: string | null;
+	teacherId: number | null;
+	teacherName: string | null;
+	roomId: number | null;
+	roomName: string | null;
+	subjectName: string | null;
+	message: string;
+}
+
+/** Slots whose data has drifted out of line with the timetable rules; the current year unless one is given. */
+export function listTimetableConflicts(academicYearId?: number): Promise<TimetableConflictResponse[]> {
+	return api.get<TimetableConflictResponse[]>(`/api/v1/timetable/conflicts${academicYearId ? `?academicYearId=${academicYearId}` : ""}`);
 }

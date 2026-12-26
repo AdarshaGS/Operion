@@ -35,6 +35,7 @@ public class TimetableService {
 	private final TimetableSubstitutionRepository substitutionRepository;
 	private final PeriodTemplateRepository templateRepository;
 	private final ClassPeriodTemplateRepository classTemplateRepository;
+	private final com.operion.calendar.WorkingDayService workingDayService;
 
 	public TimetableService(PeriodRepository periodRepository, TimetableEntryRepository entryRepository,
 			TeacherAssignmentRepository teacherAssignmentRepository, TimetableSettingsRepository settingsRepository,
@@ -42,7 +43,8 @@ public class TimetableService {
 			TimetablePublicationRepository publicationRepository,
 			TeacherUnavailabilityRepository unavailabilityRepository,
 			TimetableSubstitutionRepository substitutionRepository, PeriodTemplateRepository templateRepository,
-			ClassPeriodTemplateRepository classTemplateRepository) {
+			ClassPeriodTemplateRepository classTemplateRepository,
+			com.operion.calendar.WorkingDayService workingDayService) {
 		this.periodRepository = periodRepository;
 		this.entryRepository = entryRepository;
 		this.teacherAssignmentRepository = teacherAssignmentRepository;
@@ -54,6 +56,7 @@ public class TimetableService {
 		this.substitutionRepository = substitutionRepository;
 		this.templateRepository = templateRepository;
 		this.classTemplateRepository = classTemplateRepository;
+		this.workingDayService = workingDayService;
 	}
 
 	public TimetableSettings settings() {
@@ -252,6 +255,10 @@ public class TimetableService {
 	@Transactional
 	public TimetableEntry setEntry(Section section, Subject subject, Person teacher, DayOfWeek day, Period period, Room room) {
 		AcademicStructureYearGuard.requireOpen(section, "scheduling a timetable entry");
+		if (!workingDayService.isWeeklyWorkingDay(day)) {
+			throw new IllegalStateException(day.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.ENGLISH)
+					+ " is a weekly off - no classes can be scheduled");
+		}
 		if (!period.isTeaching()) {
 			throw new IllegalStateException("Cannot schedule a subject in a " + (period.getSlotType() == SlotType.BREAK ? "break" : "special")
 					+ " period (" + period.getLabel() + ")");
@@ -458,7 +465,8 @@ public class TimetableService {
 		return List.copyOf(byId.values());
 	}
 
-	private static boolean overlaps(Period a, Period b) {
+	/** Shared with TimetableConflictService so the report applies the very same clock-overlap rule as saving a slot. */
+	static boolean overlaps(Period a, Period b) {
 		return a.getStartTime().isBefore(b.getEndTime()) && a.getEndTime().isAfter(b.getStartTime());
 	}
 
@@ -484,7 +492,7 @@ public class TimetableService {
 		entryRepository.delete(entry);
 	}
 
-	private static String className(Section section) {
+	static String className(Section section) {
 		String displayName = section.getSchoolClass().getDisplayName();
 		return displayName != null ? displayName : section.getSchoolClass().getGradeLevel().getName();
 	}

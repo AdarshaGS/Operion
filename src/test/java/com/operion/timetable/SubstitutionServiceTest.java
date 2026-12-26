@@ -111,8 +111,8 @@ class SubstitutionServiceTest {
 		Section sectionB = sectionRepository.save(new Section(schoolClass, "B", 40, null));
 		Subject maths = subjectRepository.save(new Subject("Maths", "MATH"));
 		Subject science = subjectRepository.save(new Subject("Science", "SCI"));
-		Person asha = personRepository.save(new Person("Asha", "Rao"));
-		Person bala = personRepository.save(new Person("Bala", "Iyer"));
+		Person asha = teacher("Asha", "Rao");
+		Person bala = teacher("Bala", "Iyer");
 		LocalDate start = LocalDate.of(2025, 6, 1);
 		academicService.assignTeacher(sectionA, maths, asha, TeacherAssignmentType.SUBJECT, start);
 		academicService.assignTeacher(sectionB, maths, asha, TeacherAssignmentType.SUBJECT, start);
@@ -122,6 +122,15 @@ class SubstitutionServiceTest {
 		Designation designation = designationRepository.save(new Designation("Teacher"));
 		LeaveType leaveType = leaveTypeRepository.save(new LeaveType("CASUAL", "Casual Leave", 12.0));
 		return new School(year, campus, schoolClass, sectionA, sectionB, maths, science, asha, bala, period1, period2, designation, leaveType);
+	}
+
+	/** A teacher must be an ACTIVE staff member to be assigned, so every test teacher gets a staff profile. */
+	private Person teacher(String first, String last) {
+		Person person = personRepository.save(new Person(first, last));
+		staffProfileRepository.save(new StaffProfile(person, null, "EMP-" + person.getId(),
+				designationRepository.findAll().stream().findFirst().orElseGet(() -> designationRepository.save(new Designation("Teacher"))), null,
+				LocalDate.of(2025, 6, 1), EmploymentType.PERMANENT));
+		return person;
 	}
 
 	private LeaveRequest approvedLeave(School s, Person person, LocalDate from, LocalDate to) {
@@ -176,7 +185,7 @@ class SubstitutionServiceTest {
 
 	@Test
 	void uncoveredListsOnlyApprovedLeave() {
-		Person chitra = personRepository.save(new Person("Chitra", "Nair"));
+		Person chitra = teacher("Chitra", "Nair");
 		academicService.assignTeacher(school.sectionB(), school.science(), chitra, TeacherAssignmentType.SUBJECT, LocalDate.of(2025, 6, 1));
 		TimetableEntry ashaSlot = timetableService.setEntry(school.sectionA(), school.maths(), school.asha(), DayOfWeek.MONDAY, school.period1());
 		timetableService.setEntry(school.sectionA(), school.science(), school.bala(), DayOfWeek.MONDAY, school.period2());
@@ -294,7 +303,7 @@ class SubstitutionServiceTest {
 				gradeLevelRepository.save(new GradeLevel("Grade 1", 1, null)), null));
 		Section young = sectionRepository.save(new Section(youngClass, "A", 30, null));
 		timetableService.assignTemplate(youngClass, primary);
-		Person dev = personRepository.save(new Person("Dev", "Menon"));
+		Person dev = teacher("Dev", "Menon");
 		academicService.assignTeacher(young, school.science(), dev, TeacherAssignmentType.SUBJECT, LocalDate.of(2025, 6, 1));
 
 		TimetableEntry ashaFirst = timetableService.setEntry(school.sectionA(), school.maths(), school.asha(), DayOfWeek.MONDAY, school.period1());
@@ -319,7 +328,7 @@ class SubstitutionServiceTest {
 
 	@Test
 	void suggestPrefersTheLighterLoadIncludingProposalsAlreadyMade() {
-		Person zoya = personRepository.save(new Person("Zoya", "Zed"));
+		Person zoya = teacher("Zoya", "Zed");
 		academicService.assignTeacher(school.sectionB(), school.science(), zoya, TeacherAssignmentType.SUBJECT, LocalDate.of(2025, 6, 1));
 		timetableService.setEntry(school.sectionA(), school.maths(), school.asha(), DayOfWeek.MONDAY, school.period1());
 		timetableService.setEntry(school.sectionB(), school.maths(), school.asha(), DayOfWeek.MONDAY, school.period2());
@@ -356,5 +365,40 @@ class SubstitutionServiceTest {
 				.isInstanceOf(IllegalArgumentException.class).hasMessageContaining("14 days");
 		assertThat(substitutionService.suggest(MONDAY, MONDAY.plusDays(14), null)).isEmpty();
 		assertThatThrownBy(() -> substitutionService.suggest(MONDAY, MONDAY.minusDays(1), null)).isInstanceOf(IllegalArgumentException.class);
+	}
+
+	@Test
+	void assignRejectsACoverOnAHolidayOrWeeklyOff() {
+		TimetableEntry mon = timetableService.setEntry(school.sectionA(), school.maths(), school.asha(), DayOfWeek.MONDAY, school.period1());
+		calendarEntryRepository.save(new WorkingCalendarEntry(school.year(), school.campus(), MONDAY, "Founders day", WorkingCalendarEntryType.HOLIDAY));
+
+		assertThatThrownBy(() -> substitutionService.assign(mon, MONDAY, school.bala(), "fever"))
+				.isInstanceOf(IllegalStateException.class).hasMessageContaining("is a holiday (Founders day)");
+		assertThat(substitutionRepository.findByEntryIdAndDate(mon.getId(), MONDAY)).isEmpty();
+
+		// A holiday at another campus does not block this one.
+		TimetableEntry mon2 = timetableService.setEntry(school.sectionB(), school.maths(), school.asha(), DayOfWeek.MONDAY, school.period2());
+		substitutionService.assign(mon2, MONDAY.plusDays(7), school.bala(), null);
+		assertThat(substitutionRepository.findByEntryIdAndDate(mon2.getId(), MONDAY.plusDays(7))).isPresent();
+	}
+
+	@Test
+	void aHolidayCannotBeCreatedOverBookedCover() {
+		TimetableEntry mon = timetableService.setEntry(school.sectionA(), school.maths(), school.asha(), DayOfWeek.MONDAY, school.period1());
+		substitutionService.assign(mon, MONDAY, school.bala(), "fever");
+		Campus otherCampus = campusRepository.save(new Campus("North Campus", "NORTH"));
+		var controller = new com.operion.academic.api.WorkingCalendarController(calendarEntryRepository, academicYearRepository,
+				campusRepository, substitutionRepository);
+
+		assertThatThrownBy(() -> controller.create(new com.operion.academic.api.CreateWorkingCalendarEntryRequest(
+				school.year().getId(), null, MONDAY, "Strike", "HOLIDAY")))
+				.isInstanceOf(IllegalStateException.class).hasMessageContaining("1 substitution(s) are already booked on " + MONDAY);
+		assertThatThrownBy(() -> controller.create(new com.operion.academic.api.CreateWorkingCalendarEntryRequest(
+				school.year().getId(), school.campus().getId(), MONDAY, "Strike", "HOLIDAY")))
+				.isInstanceOf(IllegalStateException.class).hasMessageContaining("already booked");
+		// Another campus has no cover that day, and a special working day is not a holiday.
+		controller.create(new com.operion.academic.api.CreateWorkingCalendarEntryRequest(
+				school.year().getId(), otherCampus.getId(), MONDAY, "North only", "HOLIDAY"));
+		assertThat(calendarEntryRepository.findByAcademicYearIdOrderByDateAsc(school.year().getId())).hasSize(1);
 	}
 }

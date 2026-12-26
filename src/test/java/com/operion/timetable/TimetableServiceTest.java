@@ -24,12 +24,17 @@ import com.operion.academic.TeacherAssignmentType;
 import com.operion.common.JpaConfig;
 import com.operion.common.MultiTenancyConfig;
 import com.operion.common.TenantContext;
+import com.operion.hr.EmploymentType;
+import com.operion.hr.StaffProfile;
+import com.operion.hr.StaffProfileRepository;
 import com.operion.identity.Person;
 import com.operion.identity.PersonRepository;
 import com.operion.organisation.AcademicYear;
 import com.operion.organisation.AcademicYearRepository;
 import com.operion.organisation.Campus;
 import com.operion.organisation.CampusRepository;
+import com.operion.organisation.Designation;
+import com.operion.organisation.DesignationRepository;
 import com.operion.organisation.Organisation;
 import com.operion.organisation.OrganisationRepository;
 import com.operion.timetable.api.TimetableSettingsController;
@@ -58,6 +63,8 @@ class TimetableServiceTest {
 	@Autowired private CampusRepository campusRepository;
 	@Autowired private AcademicYearRepository academicYearRepository;
 	@Autowired private PersonRepository personRepository;
+	@Autowired private StaffProfileRepository staffProfileRepository;
+	@Autowired private DesignationRepository designationRepository;
 	@Autowired private GradeLevelRepository gradeLevelRepository;
 	@Autowired private SchoolClassRepository schoolClassRepository;
 	@Autowired private SectionRepository sectionRepository;
@@ -92,8 +99,8 @@ class TimetableServiceTest {
 		sectionB = sectionRepository.save(new Section(schoolClass, "B", 40, null));
 		maths = subjectRepository.save(new Subject("Maths", "MATH"));
 		science = subjectRepository.save(new Subject("Science", "SCI"));
-		asha = personRepository.save(new Person("Asha", "Rao"));
-		bala = personRepository.save(new Person("Bala", "Iyer"));
+		asha = teacher("Asha", "Rao");
+		bala = teacher("Bala", "Iyer");
 
 		LocalDate start = LocalDate.of(2025, 6, 1);
 		academicService.assignTeacher(sectionA, maths, asha, TeacherAssignmentType.SUBJECT, start);
@@ -103,6 +110,15 @@ class TimetableServiceTest {
 		period1 = timetableService.createPeriod(1, "Period 1", LocalTime.of(9, 0), LocalTime.of(9, 45), false);
 		period2 = timetableService.createPeriod(2, "Period 2", LocalTime.of(9, 45), LocalTime.of(10, 30), false);
 		lunch = timetableService.createPeriod(3, "Lunch", LocalTime.of(10, 30), LocalTime.of(11, 0), true);
+	}
+
+	/** A teacher must be an ACTIVE staff member to be assigned, so every test teacher gets a staff profile. */
+	private Person teacher(String first, String last) {
+		Person person = personRepository.save(new Person(first, last));
+		staffProfileRepository.save(new StaffProfile(person, null, "EMP-" + person.getId(),
+				designationRepository.findAll().stream().findFirst().orElseGet(() -> designationRepository.save(new Designation("Teacher"))), null,
+				LocalDate.of(2025, 6, 1), EmploymentType.PERMANENT));
+		return person;
 	}
 
 	@AfterEach
@@ -272,7 +288,7 @@ class TimetableServiceTest {
 
 	@Test
 	void aSubjectWithAWeeklyQuotaCannotBePlacedMoreOftenThanThatAndCoverageShowsTheShortfall() {
-		ClassSubject classMaths = classSubjectRepository.save(new ClassSubject(sectionA.getSchoolClass(), maths, true));
+		ClassSubject classMaths = classSubjectRepository.save(new ClassSubject(sectionA.getSchoolClass(), maths));
 		classMaths.updateWeeklyPeriods(2);
 		classSubjectRepository.save(classMaths);
 
@@ -308,7 +324,6 @@ class TimetableServiceTest {
 		timetableService.setEntry(sectionA, science, bala, DayOfWeek.MONDAY, period1, lab);
 		academicService.assignTeacher(sectionB, science, bala, TeacherAssignmentType.SUBJECT, LocalDate.of(2025, 6, 1));
 		// Different teacher not needed: the same room in the same period is the clash.
-		academicService.assignTeacher(sectionB, maths, asha, TeacherAssignmentType.SUBJECT, LocalDate.of(2025, 6, 2));
 		assertThatThrownBy(() -> timetableService.setEntry(sectionB, maths, asha, DayOfWeek.MONDAY, period1, lab))
 				.isInstanceOf(IllegalStateException.class).hasMessageContaining("Room Science Lab is already booked");
 		// Another day, or no room, is fine; replacing the slot's own entry keeps its room without clashing.
@@ -351,7 +366,7 @@ class TimetableServiceTest {
 	}
 
 	private void quota(Subject subject, int weekly) {
-		ClassSubject cs = classSubjectRepository.save(new ClassSubject(sectionA.getSchoolClass(), subject, true));
+		ClassSubject cs = classSubjectRepository.save(new ClassSubject(sectionA.getSchoolClass(), subject));
 		cs.updateWeeklyPeriods(weekly);
 		classSubjectRepository.save(cs);
 	}
@@ -570,5 +585,12 @@ class TimetableServiceTest {
 		timetableService.deletePeriod(short1);
 		timetableService.deleteTemplate(primary);
 		assertThat(timetableService.listTemplates()).isEmpty();
+	}
+
+	@Test
+	void setEntryRejectsAWeeklyOff() {
+		// Default working days are Monday-Saturday, so Sunday is the weekly off.
+		assertThatThrownBy(() -> timetableService.setEntry(sectionA, maths, asha, DayOfWeek.SUNDAY, period1))
+				.isInstanceOf(IllegalStateException.class).hasMessageContaining("Sunday is a weekly off");
 	}
 }

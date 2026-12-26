@@ -10,6 +10,9 @@ public interface TimetableSubstitutionRepository extends JpaRepository<Timetable
 
 	List<TimetableSubstitution> findByDate(LocalDate date);
 
+	/** Substitutions on a date, scoped to the organisation (campus filtering is done by the caller via the entry's section). */
+	List<TimetableSubstitution> findByOrganisationIdAndDate(Long organisationId, LocalDate date);
+
 	List<TimetableSubstitution> findByDateBetween(LocalDate from, LocalDate to);
 
 	Optional<TimetableSubstitution> findByEntryIdAndDate(Long entryId, LocalDate date);

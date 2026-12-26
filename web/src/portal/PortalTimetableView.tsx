@@ -17,7 +17,7 @@ import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
 import { ApiError } from "../api/client";
-import type { PortalCover, PortalTimetableResponse } from "../api/timetable";
+import type { PortalCover, PortalDayOff, PortalTimetableResponse } from "../api/timetable";
 import { TimetableGrid } from "../modules/academics/TimetableGrid";
 import { timeLabel } from "../modules/academics/timetableViewShared";
 import { printArea } from "../utils/printArea";
@@ -26,6 +26,16 @@ function addDays(iso: string, days: number): string {
 	const date = new Date(`${iso}T00:00:00`);
 	date.setDate(date.getDate() + days);
 	return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+
+const WEEKDAYS = ["SUNDAY", "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY"];
+
+function dayOffText(off: PortalDayOff): string {
+	return off.kind === "HOLIDAY" ? `${off.label} - holiday` : off.label;
+}
+
+function weekdayOf(iso: string): string {
+	return WEEKDAYS[new Date(`${iso}T00:00:00`).getDay()];
 }
 
 function coverText(cover: PortalCover): string {
@@ -72,6 +82,17 @@ export function PortalTimetableView({
 		coverByEntry.set(cover.substitution.entryId, [...(coverByEntry.get(cover.substitution.entryId) ?? []), cover]);
 	}
 
+	// Weekday -> label for the grid. A day off at only one of a teacher's campuses still has slots from the others, so only
+	// days with no remaining slot are greyed; the day-off list below names every one regardless.
+	const dayOffs: Record<string, string> = {};
+	for (const off of week?.daysOff ?? []) {
+		const day = weekdayOf(off.date);
+		if (!(week?.entries ?? []).some((entry) => entry.dayOfWeek === day)) {
+			dayOffs[day] = dayOffs[day] ? `${dayOffs[day]}, ${dayOffText(off)}` : dayOffText(off);
+		}
+	}
+	const dayOffList = week?.daysOff ?? [];
+
 	return (
 		<Stack spacing={2}>
 			<Stack direction="row" sx={{ justifyContent: "space-between", alignItems: "center" }}>
@@ -112,11 +133,25 @@ export function PortalTimetableView({
 					{!week.published && (
 						<Alert severity="info">The timetable for this class has not been published yet. Check back once the school releases it.</Alert>
 					)}
-					{week.published && week.entries.length === 0 && <Alert severity="info">No timetable slots yet.</Alert>}
+					{dayOffList.length > 0 && (
+						<Stack direction="row" spacing={1} aria-label="Days off this week" sx={{ flexWrap: "wrap", rowGap: 1 }}>
+							{dayOffList.map((off) => (
+								<Chip
+									key={`${off.date}-${off.campusId ?? "all"}`}
+									size="small"
+									variant="outlined"
+									sx={{ color: "text.disabled" }}
+									label={`${off.date} ${weekdayOf(off.date).slice(0, 3).toLowerCase()}: ${dayOffText(off)}`}
+								/>
+							))}
+						</Stack>
+					)}
+					{week.published && week.entries.length === 0 && dayOffList.length === 0 && <Alert severity="info">No timetable slots yet.</Alert>}
 
 					{week.entries.length > 0 && (
 						<Paper sx={{ p: 2 }} className="print-area">
 							<TimetableGrid
+								dayOffs={dayOffs}
 								periods={week.periods}
 								entries={week.entries}
 								renderEntry={(entry) => (
