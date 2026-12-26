@@ -1,4 +1,5 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
+import { useSearchParams } from "react-router-dom";
 import Alert from "@mui/material/Alert";
 import Autocomplete from "@mui/material/Autocomplete";
 import Box from "@mui/material/Box";
@@ -18,7 +19,9 @@ import { colors } from "../theme";
  * (#286), but typing a value that isn't in the catalog is still allowed, since not
  * every org has one, and this pipeline covers non-teaching roles too. */
 export function JobApplicationPage() {
-	const [organisationSlug, setOrganisationSlug] = useState("");
+	// ?org=<slug> comes from the careers link an organisation shares (see careersUrl).
+	const [searchParams] = useSearchParams();
+	const [organisationSlug, setOrganisationSlug] = useState(searchParams.get("org") ?? "");
 	const [applicantName, setApplicantName] = useState("");
 	const [email, setEmail] = useState("");
 	const [specialization, setSpecialization] = useState("");
@@ -34,6 +37,9 @@ export function JobApplicationPage() {
 			.then(setSubjects)
 			.catch(() => setSubjects([]));
 	}
+
+	// eslint-disable-next-line react-hooks/exhaustive-deps
+	useEffect(loadSubjects, []);
 
 	async function handleSubmit(event: FormEvent) {
 		event.preventDefault();

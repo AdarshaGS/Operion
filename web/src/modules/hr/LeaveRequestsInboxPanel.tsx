@@ -11,7 +11,9 @@ import TableCell from "@mui/material/TableCell";
 import TableContainer from "@mui/material/TableContainer";
 import TableHead from "@mui/material/TableHead";
 import TableRow from "@mui/material/TableRow";
+import Divider from "@mui/material/Divider";
 import Typography from "@mui/material/Typography";
+import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
 import { Can } from "../../auth/Can";
 import { ApiError } from "../../api/client";
 import { loadErrorMessage } from "./loadError";
@@ -24,7 +26,7 @@ import { LeaveCoverPanel } from "./LeaveCoverPanel";
 
 /** Org-wide "pending approvals" inbox - the natural core-flow entry point for HR, backed by
  * the new staffProfileId-less GET /api/v1/hr/leave-requests?status=PENDING added for this. */
-export function LeaveRequestsInboxPanel() {
+export function LeaveRequestsInboxPanel({ onPendingCount }: { onPendingCount?: (count: number) => void } = {}) {
 	const navigate = useNavigate();
 	const [requests, setRequests] = useState<LeaveRequestResponse[]>([]);
 	const [staffById, setStaffById] = useState<Map<number, StaffProfileResponse>>(new Map());
@@ -48,6 +50,9 @@ export function LeaveRequestsInboxPanel() {
 	}
 
 	useEffect(refresh, []);
+	useEffect(() => {
+		onPendingCount?.(requests.length);
+	}, [requests, onPendingCount]);
 	useEffect(() => {
 		listStaffProfiles()
 			.then((staff) => setStaffById(new Map(staff.map((s) => [s.id, s]))))
@@ -90,13 +95,15 @@ export function LeaveRequestsInboxPanel() {
 			<Stack spacing={2}>
 				<Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
 					<Typography variant="h6">Pending leave requests</Typography>
+					{requests.length === 0 && !error && (
+						<Box sx={{ display: "flex", alignItems: "center", gap: 0.75, color: "text.secondary" }}>
+							<InfoOutlinedIcon fontSize="small" />
+							<Typography variant="body2">No pending leave requests</Typography>
+						</Box>
+					)}
 				</Box>
 
-				<UpcomingDaysOff />
-
 				{error && <Alert severity="error">{error}</Alert>}
-
-				{requests.length === 0 && !error && <Alert severity="info">No pending leave requests.</Alert>}
 
 				{requests.length > 0 && (
 					<TableContainer>
@@ -152,6 +159,9 @@ export function LeaveRequestsInboxPanel() {
 						</Table>
 					</TableContainer>
 				)}
+
+				<Divider />
+				<UpcomingDaysOff variant="list" />
 			</Stack>
 		</Paper>
 	);

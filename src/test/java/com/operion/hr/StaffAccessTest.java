@@ -1,5 +1,8 @@
 package com.operion.hr;
 
+import com.operion.identity.auth.LoginEventRepository;
+import com.operion.identity.auth.UserSessionRepository;
+import com.operion.identity.auth.UserSessionService;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -108,6 +111,8 @@ class StaffAccessTest {
 	@Autowired private OrganisationMembershipRepository membershipRepository;
 	@Autowired private StaffInviteRepository staffInviteRepository;
 	@Autowired private RefreshTokenRepository refreshTokenRepository;
+	@Autowired private UserSessionRepository userSessionRepository;
+	@Autowired private LoginEventRepository loginEventRepository;
 	@Autowired private EmailOutboxRepository emailOutboxRepository;
 	@Autowired private EmailVerificationTokenRepository emailVerificationTokenRepository;
 	@Autowired private PlatformTransactionManager transactionManager;
@@ -139,7 +144,8 @@ class StaffAccessTest {
 		mail = new EmailDeliveryService(List.of(), emailOutboxRepository);
 		refreshTokenService = new RefreshTokenService(refreshTokenRepository, ENCODER);
 		inviteService = new StaffInviteService(staffInviteRepository, userRepository, membershipRepository, organisationRepository,
-				ENCODER, new JwtService("test-only-secret-not-for-real-use-but-still-32-bytes-min", 480), refreshTokenService, mail,
+				ENCODER, new UserSessionService(userSessionRepository, loginEventRepository, refreshTokenService,
+						new JwtService("test-only-secret-not-for-real-use-but-still-32-bytes-min", 480)), mail,
 				"http://localhost:5173");
 		EmailVerificationService verification = new EmailVerificationService(emailVerificationTokenRepository, userRepository,
 				organisationRepository, mail, "http://localhost:5173", false);
@@ -164,7 +170,9 @@ class StaffAccessTest {
 
 	private StaffAccessService accessService(EmailVerificationService verification) {
 		return new StaffAccessService(hrService, membershipService, membershipRepository, inviteService, verification,
-				refreshTokenService, userRepository, campusRepository, new PermissionChecker(membershipRepository));
+				refreshTokenService, new UserSessionService(userSessionRepository, loginEventRepository, refreshTokenService,
+						new JwtService("test-only-secret-not-for-real-use-but-still-32-bytes-min", 480)),
+				userRepository, campusRepository, new PermissionChecker(membershipRepository), ENCODER);
 	}
 
 	/** Raised by the stand-in mail step below; distinct so a test can assert the failure it caused and not just "something threw". */
@@ -244,6 +252,7 @@ class StaffAccessTest {
 		assertThat(staffProfileRepository.findByPersonId(person.getId())).isPresent();
 		User user = userRepository.findByEmail("asha@staff-access.test").orElseThrow();
 		assertThat(user.getStatus()).isEqualTo(UserStatus.PENDING);
+		assertThat(user.isMustChangePassword()).isFalse();
 		assertThat(result.invite().rawToken()).isNotBlank();
 		assertThat(result.invite().userId()).isEqualTo(user.getId());
 		assertThat(emailVerificationTokenRepository.findAll()).isNotEmpty();
@@ -321,6 +330,65 @@ class StaffAccessTest {
 				.isInstanceOf(IllegalStateException.class).hasMessageContaining("already exists");
 
 		assertThat(staffProfileRepository.findByPersonId(person.getId())).isEmpty();
+	}
+
+	@Test
+	void aPasswordCreatesAnActiveLoginWithMembershipAndProfileAndNoInvite() {
+		Person person = newPerson("Pria");
+
+		StaffAccessService.AccessResult result = createWithAccess(person, "EMP-P1",
+				new StaffAccessRequest("pria@staff-access.test", teacherRole.getId(), null, null, "s3cretpass"), actorId);
+
+		assertThat(result.invite()).isNull();
+		assertThat(staffProfileRepository.findByPersonId(person.getId())).isPresent();
+		User user = userRepository.findByEmail("pria@staff-access.test").orElseThrow();
+		assertThat(user.getStatus()).isEqualTo(UserStatus.ACTIVE);
+		assertThat(ENCODER.matches("s3cretpass", user.getPasswordHash())).isTrue();
+		// HR chose this password, so the person must pick their own on first sign-in.
+		assertThat(user.isMustChangePassword()).isTrue();
+		assertThat(staffInviteRepository.findAll().stream().filter(i -> i.getUserId().equals(user.getId()))).isEmpty();
+		List<OrganisationMembership> memberships = membershipRepository.findByPersonId(person.getId());
+		assertThat(memberships).hasSize(1);
+		assertThat(memberships.get(0).getUser().getId()).isEqualTo(user.getId());
+		assertThat(memberships.get(0).getRole().getId()).isEqualTo(teacherRole.getId());
+		assertThat(memberships.get(0).getStatus()).isEqualTo(MembershipStatus.ACTIVE);
+	}
+
+	@Test
+	void aBlankPasswordFallsBackToTheEmailInvite() {
+		Person person = newPerson("Blanca");
+
+		StaffAccessService.AccessResult result = createWithAccess(person, "EMP-P2",
+				new StaffAccessRequest("blanca@staff-access.test", teacherRole.getId(), null, null, "  "), actorId);
+
+		assertThat(result.invite()).isNotNull();
+		assertThat(userRepository.findByEmail("blanca@staff-access.test").orElseThrow().getStatus()).isEqualTo(UserStatus.PENDING);
+	}
+
+	@Test
+	void aDuplicateEmailWithAPasswordIsRefusedAndLeavesNoStaffProfile() {
+		userRepository.save(new User("taken2@staff-access.test", null, "hash"));
+		Person person = newPerson("Dupe");
+
+		assertThatThrownBy(() -> createWithAccess(person, "EMP-P3",
+				new StaffAccessRequest("taken2@staff-access.test", teacherRole.getId(), null, null, "s3cretpass"), actorId))
+				.isInstanceOf(IllegalStateException.class).hasMessageContaining("already exists");
+
+		assertThat(staffProfileRepository.findByPersonId(person.getId())).isEmpty();
+		assertThat(membershipRepository.findByPersonId(person.getId())).isEmpty();
+	}
+
+	@Test
+	void aWeakPasswordIsRefusedWithAClearMessageAndNothingIsWritten() {
+		Person person = newPerson("Weak");
+
+		assertThatThrownBy(() -> createWithAccess(person, "EMP-P4",
+				new StaffAccessRequest("weak@staff-access.test", teacherRole.getId(), null, null, "short"), actorId))
+				.isInstanceOf(com.operion.common.InvalidRequestException.class)
+				.hasMessage("The password must be between 8 and 72 characters");
+
+		assertThat(staffProfileRepository.findByPersonId(person.getId())).isEmpty();
+		assertThat(userRepository.findByEmail("weak@staff-access.test")).isEmpty();
 	}
 
 	@Test
@@ -512,6 +580,7 @@ class StaffAccessTest {
 		Long userId = created.invite().userId();
 		refreshTokenService.issue(userId);
 		assertThat(refreshTokenRepository.findByUserIdAndRevokedFalse(userId)).hasSize(1);
+		Long sessionId = userSessionRepository.save(new com.operion.identity.auth.UserSession(userId, "203.0.113.7", "JUnit")).getId();
 
 		StaffExit exit = staffAccessService.recordExit(created.staffProfile(), StaffExitType.TERMINATION, LocalDate.of(2025, 2, 1), "x", actorId);
 
@@ -522,6 +591,9 @@ class StaffAccessTest {
 		// Login, refresh and the per-request interceptor all require an ACTIVE membership - none is left.
 		assertThat(membershipRepository.findByUserId(userId)).noneMatch(m -> m.getStatus() == MembershipStatus.ACTIVE);
 		assertThat(refreshTokenRepository.findByUserIdAndRevokedFalse(userId)).isEmpty();
+		// ...and the sign-in itself is marked revoked, not left listed as active.
+		assertThat(userSessionRepository.findById(sessionId).orElseThrow().getRevokeReason())
+				.isEqualTo(com.operion.identity.auth.SessionRevokeReason.MEMBERSHIP_REVOKED);
 	}
 
 	@Test

@@ -1,33 +1,43 @@
 import { Fragment, useEffect, useRef, useState, type FormEvent } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
-import Chip from "@mui/material/Chip";
 import CircularProgress from "@mui/material/CircularProgress";
 import Dialog from "@mui/material/Dialog";
 import DialogActions from "@mui/material/DialogActions";
 import DialogContent from "@mui/material/DialogContent";
 import DialogTitle from "@mui/material/DialogTitle";
+import Grid from "@mui/material/Grid";
+import FormControlLabel from "@mui/material/FormControlLabel";
 import IconButton from "@mui/material/IconButton";
+import Menu from "@mui/material/Menu";
 import MenuItem from "@mui/material/MenuItem";
 import Paper from "@mui/material/Paper";
+import Radio from "@mui/material/Radio";
+import RadioGroup from "@mui/material/RadioGroup";
 import Stack from "@mui/material/Stack";
 import Table from "@mui/material/Table";
 import TableBody from "@mui/material/TableBody";
 import TableCell from "@mui/material/TableCell";
+import Tab from "@mui/material/Tab";
 import TableContainer from "@mui/material/TableContainer";
 import TableHead from "@mui/material/TableHead";
 import TableRow from "@mui/material/TableRow";
+import Tabs from "@mui/material/Tabs";
 import TextField from "@mui/material/TextField";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import AddIcon from "@mui/icons-material/Add";
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
+import CheckCircleIcon from "@mui/icons-material/CheckCircle";
+import EditIcon from "@mui/icons-material/Edit";
+import MoreVertIcon from "@mui/icons-material/MoreVert";
 import { Can } from "../../auth/Can";
 import { ModuleEnabled } from "../../auth/ModuleEnabled";
 import { useAuth } from "../../auth/AuthContext";
 import { MemberStatusChip } from "../../components/MemberStatusChip";
+import { ViewField } from "../settings/ViewField";
 import { StaffInviteDialog } from "../../components/StaffInviteDialog";
 import { TeacherTimetablePanel } from "../academics/TeacherTimetablePanel";
 import { TeacherUnavailabilityPanel } from "../academics/TeacherUnavailabilityPanel";
@@ -35,11 +45,12 @@ import { SalaryStructurePanel } from "../payroll/SalaryStructurePanel";
 import { BorrowerLoanHistoryPanel } from "../library/BorrowerLoanHistoryPanel";
 import { listAcademicYears, type AcademicYearResponse } from "../../api/academicYears";
 import { DialogErrorAlert } from "../../components/DialogErrorAlert";
+import { generateTemporaryPassword } from "../../auth/generateTemporaryPassword";
+import { TemporaryPasswordField, TemporaryPasswordNotice } from "../../components/TemporaryPasswordField";
 import { ApiError } from "../../api/client";
 import { listCampuses, type CampusResponse } from "../../api/campuses";
 import { listDepartments, type DepartmentResponse } from "../../api/departments";
 import { listDesignations, type DesignationResponse } from "../../api/designations";
-import { allocateLeaveBalance, getLeaveBalance, type LeaveBalanceResponse } from "../../api/leaveBalances";
 import {
 	approveLeaveRequest,
 	cancelLeaveRequest,
@@ -51,8 +62,9 @@ import {
 import { listLeaveTypes, type LeaveTypeResponse } from "../../api/leaveTypes";
 import { LeaveDaysHint } from "../../components/LeaveDaysHint";
 import { LeaveCoverPanel } from "./LeaveCoverPanel";
-import { grantMembership, listMemberships, type MembershipResponse } from "../../api/memberships";
-import { getPerson, type PersonResponse } from "../../api/persons";
+import { StaffLeaveBalanceCard } from "./StaffLeaveBalanceCard";
+import { listMemberships, type MembershipResponse } from "../../api/memberships";
+import { GENDER_OPTIONS, getPerson, updatePerson, type PersonResponse } from "../../api/persons";
 import { listRoles, type RoleResponse } from "../../api/roles";
 import {
 	addStaffDocument,
@@ -74,7 +86,8 @@ import {
 	type StaffExitResponse,
 	type StaffProfileResponse,
 } from "../../api/staffProfiles";
-import { createUser, type StaffInviteResponse } from "../../api/users";
+import { type StaffInviteResponse } from "../../api/users";
+import { SHOW_EMPTY_OPTION } from "../../components/showEmptyOption";
 
 /** ON_LEAVE is deliberately excluded - it's derived automatically by StaffLeaveStatusScheduler
  * from approved leave requests, never a manually-set target (see StaffProfileStatus's own doc). */
@@ -85,12 +98,36 @@ function todayIso(): string {
 	return new Date().toISOString().slice(0, 10);
 }
 
-function documentExpiryChip(expiryDate: string | null) {
-	if (!expiryDate) return null;
+const STAFF_TABS = ["overview", "leave", "documents", "bank", "history"] as const;
+type StaffTab = (typeof STAFF_TABS)[number];
+
+/** Plain text, no coloured chip - expiry state is spelled out in words. */
+function documentExpiryText(expiryDate: string | null): string {
+	if (!expiryDate) return "—";
 	const daysUntil = (new Date(expiryDate).getTime() - Date.now()) / (1000 * 60 * 60 * 24);
-	if (daysUntil < 0) return <Chip label={`Expired ${expiryDate}`} size="small" color="error" />;
-	if (daysUntil <= 30) return <Chip label={`Expires ${expiryDate}`} size="small" color="warning" />;
-	return <Chip label={`Expires ${expiryDate}`} size="small" variant="outlined" />;
+	return daysUntil < 0 ? `Expired ${expiryDate}` : `Expires ${expiryDate}`;
+}
+
+/** Shows only the last 4 characters of an account number in view mode. */
+function maskAccountNumber(value: string | null | undefined): string {
+	if (!value) return "";
+	return "•".repeat(Math.max(value.length - 4, 0)) + value.slice(-4);
+}
+
+/** Section title with the pencil-only edit control; editLabel null means no edit control. */
+function SectionHeader({ title, editLabel, onEdit }: { title: string; editLabel: string | null; onEdit: () => void }) {
+	return (
+		<Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+			<Typography variant="h6">{title}</Typography>
+			{editLabel && (
+				<Tooltip title="Edit">
+					<IconButton size="small" aria-label={editLabel} onClick={onEdit}>
+						<EditIcon fontSize="small" />
+					</IconButton>
+				</Tooltip>
+			)}
+		</Box>
+	);
 }
 
 /** No GET-by-id exists for StaffProfile - resolving via list+find, same tradeoff documented
@@ -98,6 +135,9 @@ function documentExpiryChip(expiryDate: string | null) {
 export function StaffDetailPage() {
 	const { staffProfileId } = useParams<{ staffProfileId: string }>();
 	const navigate = useNavigate();
+	const [searchParams, setSearchParams] = useSearchParams();
+	const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
+	const [statusDialogOpen, setStatusDialogOpen] = useState(false);
 
 	const [profile, setProfile] = useState<StaffProfileResponse | null>(null);
 	const [person, setPerson] = useState<PersonResponse | null>(null);
@@ -131,12 +171,13 @@ export function StaffDetailPage() {
 	const [grantDialogOpen, setGrantDialogOpen] = useState(false);
 	const [grantRoleId, setGrantRoleId] = useState<number | "">("");
 	const [grantCampusId, setGrantCampusId] = useState<number | "">("");
-	const [grantDepartmentId, setGrantDepartmentId] = useState<number | "">("");
 	const [grantSubmitting, setGrantSubmitting] = useState(false);
 	const [grantPassword, setGrantPassword] = useState("");
-	const [inviteDialogOpen, setInviteDialogOpen] = useState(false);
-	const [inviteEmail, setInviteEmail] = useState("");
-	const [inviteRoleId, setInviteRoleId] = useState<number | "">("");
+	const [grantEmail, setGrantEmail] = useState("");
+	const [grantPhone, setGrantPhone] = useState("");
+	const [issuedPassword, setIssuedPassword] = useState<string | null>(null);
+	const [grantMethod, setGrantMethod] = useState<"invite" | "password">("password");
+	const [accessNotice, setAccessNotice] = useState<string | null>(null);
 	const [issuedInvite, setIssuedInvite] = useState<StaffInviteResponse | null>(null);
 
 	const [documentDialogOpen, setDocumentDialogOpen] = useState(false);
@@ -162,11 +203,16 @@ export function StaffDetailPage() {
 	const [bankBranchCode, setBankBranchCode] = useState("");
 	const [taxIdentifier, setTaxIdentifier] = useState("");
 	const [bankSubmitting, setBankSubmitting] = useState(false);
+	const [bankEditing, setBankEditing] = useState(false);
+	const [bankError, setBankError] = useState<string | null>(null);
+	const [bankNotice, setBankNotice] = useState<string | null>(null);
 
-	const [balanceLeaveTypeId, setBalanceLeaveTypeId] = useState("");
-	const [balanceAcademicYearId, setBalanceAcademicYearId] = useState("");
-	const [allocatedDays, setAllocatedDays] = useState("");
-	const [balance, setBalance] = useState<LeaveBalanceResponse | null>(null);
+	const [personEditing, setPersonEditing] = useState(false);
+	const [personSubmitting, setPersonSubmitting] = useState(false);
+	const [personError, setPersonError] = useState<string | null>(null);
+	const [personNotice, setPersonNotice] = useState<string | null>(null);
+	const [personForm, setPersonForm] = useState({ firstName: "", lastName: "", dateOfBirth: "", gender: "", email: "", phone: "", address: "" });
+
 
 	const [requestDialogOpen, setRequestDialogOpen] = useState(false);
 	const [requestLeaveTypeId, setRequestLeaveTypeId] = useState("");
@@ -221,49 +267,47 @@ export function StaffDetailPage() {
 			.catch(() => {});
 	}
 
-	async function handleGrantLoginAccess(event: FormEvent) {
-		event.preventDefault();
-		if (!person || grantRoleId === "") return;
-		setGrantSubmitting(true);
+	const grantPasswordInvalid = grantMethod === "password" && (grantPassword.length < 8 || grantPassword.length > 72);
+	const grantInvalid = grantRoleId === "" || grantEmail.trim() === "" || grantPasswordInvalid;
+
+	function openGrantDialog() {
 		setDialogError(null);
-		try {
-			const user = await createUser({ email: person.email ?? "", phone: person.phone, password: grantPassword });
-			await grantMembership({
-				userId: user.id,
-				personId: person.id,
-				roleId: grantRoleId,
-				campusId: grantCampusId === "" ? null : grantCampusId,
-				departmentId: grantDepartmentId === "" ? null : grantDepartmentId,
-			});
-			setGrantPassword("");
-			setGrantRoleId("");
-			setGrantCampusId("");
-			setGrantDepartmentId("");
-			setGrantDialogOpen(false);
-			refreshLoginAccess(person.id);
-			// profile.access drives the card, so re-read it too.
-			if (profile) getStaffProfile(profile.id).then(setProfile).catch(() => {});
-		} catch (err) {
-			setDialogError(err instanceof ApiError ? err.message : "Failed to give login access");
-		} finally {
-			setGrantSubmitting(false);
-		}
+		setGrantEmail(person?.email ?? "");
+		setGrantPhone(person?.phone ?? "");
+		setGrantRoleId("");
+		setGrantCampusId("");
+		setGrantMethod("password");
+		setGrantPassword(generateTemporaryPassword());
+		setGrantDialogOpen(true);
 	}
 
-	async function handleGiveAccess(event: FormEvent) {
+	async function handleGrantLoginAccess(event: FormEvent) {
 		event.preventDefault();
-		if (!profile || inviteRoleId === "") return;
+		if (!profile || !person || grantRoleId === "" || grantInvalid) return;
 		setGrantSubmitting(true);
 		setDialogError(null);
 		try {
-			const updated = await giveStaffAccess(profile.id, { email: inviteEmail, roleId: inviteRoleId });
+			// One atomic call (login + membership), same as HR > Add staff; a failure leaves no half-made login behind.
+			const updated = await giveStaffAccess(profile.id, {
+				email: grantEmail,
+				phone: grantPhone.trim() === "" ? null : grantPhone,
+				roleId: grantRoleId,
+				campusId: grantCampusId === "" ? null : grantCampusId,
+				...(grantMethod === "password" ? { password: grantPassword } : {}),
+			});
 			// The claim token is only returned once and lives only in the dialog's own state - keep it out of the profile held
 			// in page state (and so out of anything that re-renders or logs that profile).
 			const { invite, ...profileWithoutInvite } = updated;
 			setProfile({ ...profileWithoutInvite, invite: null });
-			setInviteDialogOpen(false);
-			setInviteRoleId("");
-			setIssuedInvite(invite);
+			setGrantPassword("");
+			setGrantDialogOpen(false);
+			refreshLoginAccess(person.id);
+			if (grantMethod === "invite") {
+				setIssuedInvite(invite);
+			} else {
+				setAccessNotice("Login is active with the temporary password below.");
+				setIssuedPassword(grantPassword);
+			}
 		} catch (err) {
 			setDialogError(err instanceof ApiError ? err.message : "Failed to give login access");
 		} finally {
@@ -322,8 +366,9 @@ export function StaffDetailPage() {
 		try {
 			const updated = await changeStaffStatus(Number(staffProfileId), { status: statusValue });
 			setProfile(updated);
+			setStatusDialogOpen(false);
 		} catch (err) {
-			setError(err instanceof ApiError ? err.message : "Failed to update status");
+			setDialogError(err instanceof ApiError ? err.message : "Failed to update status");
 		}
 	}
 
@@ -353,31 +398,6 @@ export function StaffDetailPage() {
 			refreshDocuments();
 		} catch (err) {
 			setError(err instanceof ApiError ? err.message : "Failed to verify document");
-		}
-	}
-
-	async function handleCheckBalance() {
-		if (!staffProfileId || !balanceLeaveTypeId || !balanceAcademicYearId) return;
-		try {
-			setBalance(await getLeaveBalance(Number(staffProfileId), Number(balanceLeaveTypeId), Number(balanceAcademicYearId)));
-		} catch (err) {
-			setError(err instanceof ApiError ? err.message : "Failed to load leave balance");
-		}
-	}
-
-	async function handleAllocate() {
-		if (!staffProfileId || !balanceLeaveTypeId || !balanceAcademicYearId || !allocatedDays) return;
-		try {
-			const updated = await allocateLeaveBalance({
-				staffProfileId: Number(staffProfileId),
-				leaveTypeId: Number(balanceLeaveTypeId),
-				academicYearId: Number(balanceAcademicYearId),
-				allocatedDays: Number(allocatedDays),
-			});
-			setBalance(updated);
-			setAllocatedDays("");
-		} catch (err) {
-			setError(err instanceof ApiError ? err.message : "Failed to allocate leave balance");
 		}
 	}
 
@@ -480,6 +500,7 @@ export function StaffDetailPage() {
 		event.preventDefault();
 		if (!staffProfileId) return;
 		setBankSubmitting(true);
+		setBankError(null);
 		try {
 			const saved = await upsertStaffBankDetails(Number(staffProfileId), {
 				bankAccountHolderName: bankAccountHolderName || null,
@@ -489,15 +510,101 @@ export function StaffDetailPage() {
 				taxIdentifier: taxIdentifier || null,
 			});
 			setBankDetails(saved);
+			setBankEditing(false);
+			setBankNotice("Bank details saved.");
 		} catch (err) {
-			setError(err instanceof ApiError ? err.message : "Failed to save bank details");
+			setBankError(err instanceof ApiError ? err.message : "Failed to save bank details");
 		} finally {
 			setBankSubmitting(false);
 		}
 	}
 
+	function fillBankForm(details: StaffBankDetailResponse | null) {
+		setBankAccountHolderName(details?.bankAccountHolderName ?? "");
+		setBankAccountNumber(details?.bankAccountNumber ?? "");
+		setBankName(details?.bankName ?? "");
+		setBankBranchCode(details?.bankBranchCode ?? "");
+		setTaxIdentifier(details?.taxIdentifier ?? "");
+	}
+
+	function startBankEdit() {
+		fillBankForm(bankDetails);
+		setBankError(null);
+		setBankNotice(null);
+		setBankEditing(true);
+	}
+
+	function cancelBankEdit() {
+		fillBankForm(bankDetails);
+		setBankError(null);
+		setBankEditing(false);
+	}
+
+	function startPersonEdit() {
+		if (!person) return;
+		setPersonForm({
+			firstName: person.firstName,
+			lastName: person.lastName,
+			dateOfBirth: person.dateOfBirth ?? "",
+			gender: person.gender ?? "",
+			email: person.email ?? "",
+			phone: person.phone ?? "",
+			address: person.address ?? "",
+		});
+		setPersonError(null);
+		setPersonNotice(null);
+		setPersonEditing(true);
+	}
+
+	async function handleSavePerson(event: FormEvent) {
+		event.preventDefault();
+		if (!person) return;
+		setPersonSubmitting(true);
+		setPersonError(null);
+		try {
+			const saved = await updatePerson(person.id, {
+				firstName: personForm.firstName.trim(),
+				lastName: personForm.lastName.trim(),
+				dateOfBirth: personForm.dateOfBirth || null,
+				gender: personForm.gender || null,
+				email: personForm.email.trim() || null,
+				phone: personForm.phone.trim() || null,
+				address: personForm.address.trim() || null,
+			});
+			setPerson(saved);
+			setPersonEditing(false);
+			setPersonNotice("Personal details saved.");
+		} catch (err) {
+			setPersonError(err instanceof ApiError ? err.message : "Failed to save personal details");
+		} finally {
+			setPersonSubmitting(false);
+		}
+	}
+
 	const reportingManager = allStaffProfiles.find((p) => p.id === profile?.reportingManagerId);
 	const reportingManagerLabel = reportingManager ? `${reportingManager.employeeCode} — ${reportingManager.designationName}` : "";
+
+	const campusName = campuses.find((c) => c.id === profile?.campusId)?.name ?? "";
+	const summary = [profile?.departmentName, campusName].filter(Boolean).join(" · ");
+	const canManage = hasAnyPermission(["HR_STAFF_MANAGE"]);
+	const showGrantAction = !!profile?.access && !hasLoginAccess && !hasLeft && canGiveAccess;
+	const hasMenuActions = canManage || showGrantAction;
+
+	const requestedTab = searchParams.get("tab");
+	const activeTab: StaffTab = (STAFF_TABS as readonly string[]).includes(requestedTab ?? "") && (requestedTab !== "bank" || canViewPayroll) ? (requestedTab as StaffTab) : "overview";
+
+	function selectTab(tab: string) {
+		const next = new URLSearchParams(searchParams);
+		next.set("tab", tab);
+		setSearchParams(next);
+	}
+
+	function closeMenuThen(action: () => void) {
+		return () => {
+			setMenuAnchor(null);
+			action();
+		};
+	}
 
 	if (loading) {
 		return (
@@ -518,383 +625,406 @@ export function StaffDetailPage() {
 				<Typography variant="h4" component="h1">
 					{person ? `${person.firstName} ${person.lastName}` : `Staff #${staffProfileId}`}
 				</Typography>
+				{profile?.status === "ACTIVE" && (
+					<Tooltip title="Active">
+						<Box component="span" role="img" aria-label="Active" tabIndex={0} sx={{ display: "inline-flex" }}>
+							<CheckCircleIcon color="success" />
+						</Box>
+					</Tooltip>
+				)}
+				{hasMenuActions && (
+					<Box sx={{ ml: "auto !important" }}>
+						<Tooltip title="More actions">
+							<IconButton aria-label="More actions" aria-haspopup="menu" onClick={(e) => setMenuAnchor(e.currentTarget)}>
+								<MoreVertIcon />
+							</IconButton>
+						</Tooltip>
+						<Menu anchorEl={menuAnchor} open={menuAnchor !== null} onClose={() => setMenuAnchor(null)}>
+							{showGrantAction && (
+								<MenuItem onClick={closeMenuThen(openGrantDialog)}>Give login access</MenuItem>
+							)}
+							{canManage && (
+								<MenuItem onClick={closeMenuThen(() => { setDialogError(null); setStatusDialogOpen(true); })}>Change status</MenuItem>
+							)}
+							{canManage && (
+								<MenuItem onClick={closeMenuThen(() => { setDialogError(null); setTransferDialogOpen(true); })}>Transfer</MenuItem>
+							)}
+							{canManage && (
+								<MenuItem disabled={hasLeft} onClick={closeMenuThen(() => { setDialogError(null); setExitDialogOpen(true); })}>
+									Record exit
+								</MenuItem>
+							)}
+						</Menu>
+					</Box>
+				)}
 			</Stack>
 
-			{error && <Alert severity="error">{error}</Alert>}
-
-			<Paper sx={{ p: 3 }}>
-				<Stack spacing={2}>
-					<Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-						<Typography variant="body1">
-							{profile?.employeeCode} — {profile?.designationName} {profile?.departmentName ? `(${profile.departmentName})` : ""}
-						</Typography>
-						<Chip label={profile?.status} size="small" />
-					</Box>
-					{person?.address && <Typography variant="body2" color="text.secondary">{person.address}</Typography>}
-					{profile?.reportingManagerId && (
-						<Typography variant="body2" color="text.secondary">
-							Reports to: {reportingManagerLabel}
-						</Typography>
-					)}
-					<Box sx={{ display: "flex", gap: 2, alignItems: "center" }}>
-						<TextField select label="Status" size="small" value={statusValue} onChange={(e) => setStatusValue(e.target.value)} sx={{ minWidth: 160 }}>
-							{/* ON_LEAVE isn't a selectable target (scheduler-derived), but it must still
-							 * appear here - disabled - so the select renders the current value instead of
-							 * going blank when a staff member happens to be on leave right now. */}
-							{profile?.status === "ON_LEAVE" && (
-								<MenuItem value="ON_LEAVE" disabled>
-									ON_LEAVE
-								</MenuItem>
-							)}
-							{STAFF_STATUSES.map((status) => (
-								<MenuItem key={status} value={status}>
-									{status}
-								</MenuItem>
-							))}
-						</TextField>
-						<Can anyOf={["HR_STAFF_MANAGE"]}>
-							<Button size="small" variant="outlined" onClick={handleStatusChange} disabled={statusValue === profile?.status}>
-								Update status
-							</Button>
-						</Can>
-						<Can anyOf={["HR_STAFF_MANAGE"]}>
-							<Button size="small" variant="outlined" onClick={() => { setDialogError(null); setTransferDialogOpen(true); }}>
-								Transfer
-							</Button>
-							<Button
-								size="small"
-								variant="outlined"
-								color="error"
-								onClick={() => { setDialogError(null); setExitDialogOpen(true); }}
-								disabled={profile?.status === "RESIGNED" || profile?.status === "TERMINATED"}
-							>
-								Record exit
-							</Button>
-						</Can>
-					</Box>
-					{assignments.length > 1 && (
-						<TableContainer>
-							<Table size="small">
-								<TableHead>
-									<TableRow>
-										<TableCell>Designation</TableCell>
-										<TableCell>Start</TableCell>
-										<TableCell>End</TableCell>
-										<TableCell>Status</TableCell>
-									</TableRow>
-								</TableHead>
-								<TableBody>
-									{assignments.map((assignment) => (
-										<TableRow key={assignment.id}>
-											<TableCell>{assignment.designationName}</TableCell>
-											<TableCell>{assignment.startDate}</TableCell>
-											<TableCell>{assignment.endDate ?? "—"}</TableCell>
-											<TableCell>
-												<Chip label={assignment.status} size="small" />
-											</TableCell>
-										</TableRow>
-									))}
-								</TableBody>
-							</Table>
-						</TableContainer>
-					)}
-					{exits.length > 0 && (
-						<Stack spacing={1}>
-							<Typography variant="subtitle2">Exit history</Typography>
-							{exits.map((exit) => (
-								<Typography variant="body2" color="text.secondary" key={exit.id}>
-									{exit.exitType} on {exit.exitDate}
-									{exit.reason ? ` — ${exit.reason}` : ""}
-								</Typography>
-							))}
-						</Stack>
-					)}
-				</Stack>
-			</Paper>
-
-			<Can anyOf={["HR_PAYROLL_VIEW"]}>
-				<Paper sx={{ p: 3 }} component="form" onSubmit={handleSaveBankDetails}>
-					<Stack spacing={2}>
-						<Typography variant="h6">Bank &amp; tax details</Typography>
-						<Box sx={{ display: "flex", gap: 2, flexWrap: "wrap" }}>
-							<TextField
-								label="Account holder name"
-								value={bankAccountHolderName}
-								onChange={(e) => setBankAccountHolderName(e.target.value)}
-								sx={{ minWidth: 220 }}
-							/>
-							<TextField
-								label="Account number"
-								value={bankAccountNumber}
-								onChange={(e) => setBankAccountNumber(e.target.value)}
-								sx={{ minWidth: 220 }}
-							/>
-							<TextField label="Bank name" value={bankName} onChange={(e) => setBankName(e.target.value)} sx={{ minWidth: 220 }} />
-							<TextField
-								label="Branch code"
-								value={bankBranchCode}
-								onChange={(e) => setBankBranchCode(e.target.value)}
-								sx={{ minWidth: 180 }}
-							/>
-							<TextField label="Tax identifier" value={taxIdentifier} onChange={(e) => setTaxIdentifier(e.target.value)} sx={{ minWidth: 180 }} />
-						</Box>
-						<Box>
-							<Button type="submit" size="small" variant="contained" disabled={bankSubmitting}>
-								{bankDetails ? "Update" : "Save"}
-							</Button>
-						</Box>
-					</Stack>
-				</Paper>
-			</Can>
-
-			{/* access is null for callers without MEMBERSHIP_VIEW/MANAGE - showing "No login" to them would be a guess, so hide the card. */}
-			{profile?.access && (
-				<Paper sx={{ p: 3 }}>
-					<Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-						<Box>
-							<Typography variant="body1">Login access</Typography>
-							<Typography variant="body2" color="text.secondary">
-								{hasLoginAccess
-									? `Signs in as ${profile?.access?.roleName ?? "a member"}`
-									: profile?.access?.status === "INACTIVE"
-										? "Access was revoked"
-										: "No login — this person cannot sign in"}
-							</Typography>
-						</Box>
-						<Box sx={{ display: "flex", gap: 1, alignItems: "center" }}>
-							{accessStatus && <MemberStatusChip status={accessStatus} />}
-							{!hasLoginAccess && !hasLeft && (
-								<>
-									{canGiveAccess && (
-										<Button
-											size="small"
-											variant="contained"
-											onClick={() => {
-												setDialogError(null);
-												setInviteEmail(person?.email ?? "");
-												setInviteDialogOpen(true);
-											}}
-										>
-											Give access
-										</Button>
-									)}
-									<Can anyOf={["MEMBERSHIP_MANAGE"]}>
-										<Button size="small" variant="outlined" onClick={() => { setDialogError(null); setGrantDialogOpen(true); }}>
-											Give login access
-										</Button>
-									</Can>
-								</>
-							)}
-						</Box>
-					</Box>
-				</Paper>
+			{summary && (
+				<Typography variant="body1" color="text.secondary">
+					{summary}
+				</Typography>
 			)}
 
-			<Paper sx={{ p: 3 }}>
+			{error && <Alert severity="error">{error}</Alert>}
+			{accessNotice && <Alert severity="success" onClose={() => { setAccessNotice(null); setIssuedPassword(null); }}>
+					{accessNotice}
+					{issuedPassword && <TemporaryPasswordNotice password={issuedPassword} />}
+				</Alert>}
+
+			<Tabs value={activeTab} onChange={(_, value: string) => selectTab(value)} variant="scrollable" scrollButtons="auto">
+				<Tab label="Overview" value="overview" />
+				<Tab label="Leave" value="leave" />
+				<Tab label="Documents" value="documents" />
+				{canViewPayroll && <Tab label="Bank & tax" value="bank" />}
+				<Tab label="History" value="history" />
+			</Tabs>
+
+			{activeTab === "overview" && (
 				<Stack spacing={2}>
-					<Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-						<Typography variant="h6">Documents</Typography>
-						<Can anyOf={["HR_STAFF_MANAGE"]}>
-							<Button size="small" startIcon={<AddIcon />} onClick={() => { setDialogError(null); setDocumentDialogOpen(true); }}>
-								Add document
-							</Button>
-						</Can>
-					</Box>
+					<Paper sx={{ p: 3 }}>
+						<Stack spacing={2}>
+							<SectionHeader title="Personal details" editLabel={canManage && !personEditing && person ? "Edit personal details" : null} onEdit={startPersonEdit} />
+							{personNotice && <Alert severity="success" onClose={() => setPersonNotice(null)}>{personNotice}</Alert>}
+							{personEditing ? (
+								<Stack spacing={2} component="form" onSubmit={handleSavePerson}>
+									{personError && <Alert severity="error">{personError}</Alert>}
+									<Box sx={{ display: "flex", gap: 2, flexWrap: "wrap" }}>
+										<TextField label="First name" required value={personForm.firstName} onChange={(e) => setPersonForm({ ...personForm, firstName: e.target.value })} sx={{ minWidth: 220 }} />
+										<TextField label="Last name" required value={personForm.lastName} onChange={(e) => setPersonForm({ ...personForm, lastName: e.target.value })} sx={{ minWidth: 220 }} />
+										<TextField label="Date of birth" type="date" value={personForm.dateOfBirth} onChange={(e) => setPersonForm({ ...personForm, dateOfBirth: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} sx={{ minWidth: 180 }} />
+										<TextField select label="Gender" value={personForm.gender} onChange={(e) => setPersonForm({ ...personForm, gender: e.target.value })} sx={{ minWidth: 180 }}>
+											<MenuItem value="">—</MenuItem>
+											{GENDER_OPTIONS.map((g) => (
+												<MenuItem key={g} value={g}>{g}</MenuItem>
+											))}
+										</TextField>
+										<TextField label="Email" value={personForm.email} onChange={(e) => setPersonForm({ ...personForm, email: e.target.value })} sx={{ minWidth: 220 }} />
+										<TextField label="Phone" value={personForm.phone} onChange={(e) => setPersonForm({ ...personForm, phone: e.target.value })} sx={{ minWidth: 180 }} />
+										<TextField label="Address" value={personForm.address} onChange={(e) => setPersonForm({ ...personForm, address: e.target.value })} sx={{ minWidth: 300 }} />
+									</Box>
+									<Box sx={{ display: "flex", gap: 1 }}>
+										<Button size="small" onClick={() => setPersonEditing(false)} disabled={personSubmitting}>Cancel</Button>
+										<Button type="submit" size="small" variant="contained" disabled={personSubmitting || personForm.firstName.trim() === "" || personForm.lastName.trim() === ""}>Save</Button>
+									</Box>
+								</Stack>
+							) : (
+								<Grid container spacing={2}>
+									<ViewField label="Name" value={person ? `${person.firstName} ${person.lastName}` : ""} />
+									<ViewField label="Date of birth" value={person?.dateOfBirth} />
+									<ViewField label="Gender" value={person?.gender} />
+									<ViewField label="Email" value={person?.email} />
+									<ViewField label="Phone" value={person?.phone} />
+									<ViewField label="Address" value={person?.address ?? profile?.address} />
+								</Grid>
+							)}
+						</Stack>
+					</Paper>
 
-					{documents.length === 0 && <Alert severity="info">No documents on file.</Alert>}
+					<Paper sx={{ p: 3 }}>
+						<Stack spacing={2}>
+							{/* Job changes go through Transfer / Change status / Record exit (⋮ menu) so assignment history is kept - no direct edit API. */}
+							<SectionHeader title="Job details" editLabel={null} onEdit={() => {}} />
+							<Grid container spacing={2}>
+								<ViewField label="Staff ID" value={profile?.employeeCode} />
+								<ViewField label="Designation" value={profile?.designationName} />
+								<ViewField label="Department" value={profile?.departmentName} />
+								<ViewField label="Campus" value={campusName} />
+								<ViewField label="Employment type" value={profile?.employmentType} />
+								<ViewField label="Date of joining" value={profile?.dateOfJoining} />
+								{profile?.dateOfLeaving && <ViewField label="Date of leaving" value={profile.dateOfLeaving} />}
+								<ViewField label="Reports to" value={profile?.reportingManagerId ? reportingManagerLabel : ""} />
+								<ViewField label="Status" value={profile?.status} />
+							</Grid>
+						</Stack>
+					</Paper>
 
-					{documents.length > 0 && (
-						<TableContainer>
-							<Table size="small">
-								<TableHead>
-									<TableRow>
-										<TableCell>Type</TableCell>
-										<TableCell>File name</TableCell>
-										<TableCell>Expiry</TableCell>
-										<TableCell>Verification</TableCell>
-										<TableCell />
-									</TableRow>
-								</TableHead>
-								<TableBody>
-									{documents.map((doc) => (
-										<TableRow key={doc.id}>
-											<TableCell>{doc.documentType}</TableCell>
-											<TableCell>{doc.fileName}</TableCell>
-											<TableCell>{documentExpiryChip(doc.expiryDate) ?? "—"}</TableCell>
-											<TableCell>
-												<Chip label={doc.verificationStatus} size="small" />
-											</TableCell>
-											<TableCell>
-												{doc.verificationStatus === "PENDING" && (
-													<Can anyOf={["HR_STAFF_MANAGE"]}>
-														<Button size="small" onClick={() => handleVerifyDocument(doc.id, "VERIFIED")}>
-															Verify
-														</Button>
-														<Button size="small" color="error" onClick={() => handleVerifyDocument(doc.id, "REJECTED")}>
-															Reject
-														</Button>
-													</Can>
-												)}
-											</TableCell>
-										</TableRow>
-									))}
-								</TableBody>
-							</Table>
-						</TableContainer>
+					{/* access is null for callers without MEMBERSHIP_VIEW/MANAGE - showing "No login" to them would be a guess, so hide the section. */}
+					{profile?.access && (
+						<Paper sx={{ p: 3 }}>
+							<Stack spacing={2}>
+								<SectionHeader title="Login access" editLabel={null} onEdit={() => {}} />
+								<Grid container spacing={2}>
+									<ViewField label="Status" value={accessStatus ? <MemberStatusChip status={accessStatus} /> : "No login"} />
+									<ViewField label="Role" value={profile.access.roleName} />
+								</Grid>
+								<Typography variant="body2" color="text.secondary">
+									{hasLoginAccess
+										? `Signs in as ${profile.access.roleName ?? "a member"}`
+										: profile.access.status === "INACTIVE"
+											? "Access was revoked"
+											: "No login — this person cannot sign in"}
+								</Typography>
+							</Stack>
+						</Paper>
+					)}
+
+					{person && (
+						<ModuleEnabled module="ACADEMICS">
+							<Can anyOf={["TIMETABLE_VIEW"]}>
+								<TeacherTimetablePanel personId={person.id} />
+								<TeacherUnavailabilityPanel personId={person.id} />
+							</Can>
+						</ModuleEnabled>
 					)}
 				</Stack>
-			</Paper>
+			)}
 
-			<Paper sx={{ p: 3 }}>
-				<Stack spacing={2}>
-					<Typography variant="h6">Leave balance</Typography>
-					<Box sx={{ display: "flex", gap: 2, alignItems: "center", flexWrap: "wrap" }}>
-						<TextField select label="Leave type" size="small" value={balanceLeaveTypeId} onChange={(e) => setBalanceLeaveTypeId(e.target.value)} sx={{ minWidth: 180 }}>
-							{leaveTypes.map((type) => (
-								<MenuItem key={type.id} value={type.id}>
-									{type.name}
-								</MenuItem>
-							))}
-						</TextField>
-						<TextField
-							select
-							label="Academic year"
-							size="small"
-							value={balanceAcademicYearId}
-							onChange={(e) => setBalanceAcademicYearId(e.target.value)}
-							sx={{ minWidth: 180 }}
-						>
-							{academicYears.map((year) => (
-								<MenuItem key={year.id} value={year.id}>
-									{year.name}
-								</MenuItem>
-							))}
-						</TextField>
-						<Button size="small" onClick={handleCheckBalance} disabled={!balanceLeaveTypeId || !balanceAcademicYearId}>
-							Check
-						</Button>
-						<Can anyOf={["HR_LEAVE_MANAGE"]}>
-							<TextField label="Allocate days" type="number" size="small" value={allocatedDays} onChange={(e) => setAllocatedDays(e.target.value)} sx={{ width: 130 }} />
-							<Button
-								size="small"
-								variant="contained"
-								onClick={handleAllocate}
-								disabled={!balanceLeaveTypeId || !balanceAcademicYearId || !allocatedDays}
-							>
-								Allocate
-							</Button>
-						</Can>
-					</Box>
-
-					{balance && (
-						<Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
-							<Typography variant="body1" component="span">
-								Allocated:
-							</Typography>
-							<Chip label={balance.allocatedDays} size="small" />
-							<Typography variant="body1" component="span">
-								— Remaining:
-							</Typography>
-							<Chip label={balance.remainingDays} size="small" color="success" />
+			{activeTab === "documents" && (
+				<Paper sx={{ p: 3 }}>
+					<Stack spacing={2}>
+						<Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+							<Typography variant="h6">Documents</Typography>
+							<Can anyOf={["HR_STAFF_MANAGE"]}>
+								<Button size="small" startIcon={<AddIcon />} onClick={() => { setDialogError(null); setDocumentDialogOpen(true); }}>
+									Add document
+								</Button>
+							</Can>
 						</Box>
-					)}
-				</Stack>
-			</Paper>
 
-			<Paper sx={{ p: 3 }}>
-				<Stack spacing={2}>
-					<Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-						<Typography variant="h6">Leave requests</Typography>
-						<Can anyOf={["HR_LEAVE_MANAGE"]}>
-							<Button size="small" startIcon={<AddIcon />} onClick={() => { setDialogError(null); setRequestDialogOpen(true); }}>
-								Raise request
-							</Button>
-						</Can>
-					</Box>
+						{documents.length === 0 && <Alert severity="info">No documents on file.</Alert>}
 
-					{leaveRequests.length === 0 && <Alert severity="info">No leave requests.</Alert>}
-
-					{leaveRequests.length > 0 && (
-						<TableContainer>
-							<Table size="small">
-								<TableHead>
-									<TableRow>
-										<TableCell>Leave type</TableCell>
-										<TableCell>Start</TableCell>
-										<TableCell>End</TableCell>
-										<TableCell>Days</TableCell>
-										<TableCell>Status</TableCell>
-										<TableCell />
-									</TableRow>
-								</TableHead>
-								<TableBody>
-									{leaveRequests.map((request) => (
-										<Fragment key={request.id}>
-											<TableRow>
-												<TableCell>{leaveTypeLabel(request.leaveTypeId)}</TableCell>
-												<TableCell>{request.startDate}</TableCell>
-												<TableCell>{request.endDate}</TableCell>
-												<TableCell>{request.numberOfDays}</TableCell>
+						{documents.length > 0 && (
+							<TableContainer>
+								<Table size="small">
+									<TableHead>
+										<TableRow>
+											<TableCell>Type</TableCell>
+											<TableCell>File name</TableCell>
+											<TableCell>Expiry</TableCell>
+											<TableCell>Verification</TableCell>
+											<TableCell />
+										</TableRow>
+									</TableHead>
+									<TableBody>
+										{documents.map((doc) => (
+											<TableRow key={doc.id}>
+												<TableCell>{doc.documentType}</TableCell>
+												<TableCell>{doc.fileName}</TableCell>
+												<TableCell>{documentExpiryText(doc.expiryDate)}</TableCell>
+												<TableCell>{doc.verificationStatus}</TableCell>
 												<TableCell>
-													<Chip label={request.status} size="small" />
-												</TableCell>
-												<TableCell>
-													{request.status === "APPROVED" && (
-														<Button size="small" aria-expanded={coverOpenId === request.id} onClick={() => setCoverOpenId(coverOpenId === request.id ? null : request.id)}>
-															{coverOpenId === request.id ? "Hide cover" : "Timetable cover"}
-														</Button>
-													)}
-													{request.status === "PENDING" && (
-														<Can anyOf={["HR_LEAVE_MANAGE"]}>
-															<Button size="small" onClick={() => handleApprove(request.id)}>
-																Approve
+													{doc.verificationStatus === "PENDING" && (
+														<Can anyOf={["HR_STAFF_MANAGE"]}>
+															<Button size="small" onClick={() => handleVerifyDocument(doc.id, "VERIFIED")}>
+																Verify
 															</Button>
-															<Button size="small" color="error" onClick={() => handleReject(request.id)}>
+															<Button size="small" color="error" onClick={() => handleVerifyDocument(doc.id, "REJECTED")}>
 																Reject
-															</Button>
-															<Button size="small" onClick={() => handleCancel(request.id)}>
-																Cancel
 															</Button>
 														</Can>
 													)}
 												</TableCell>
 											</TableRow>
-											{request.status === "APPROVED" && coverOpenId === request.id && (
+										))}
+									</TableBody>
+								</Table>
+							</TableContainer>
+						)}
+					</Stack>
+				</Paper>
+			)}
+
+			{activeTab === "bank" && canViewPayroll && (
+				<Stack spacing={2}>
+					<Paper sx={{ p: 3 }}>
+						<Stack spacing={2}>
+							<SectionHeader title="Bank & tax details" editLabel={!bankEditing ? "Edit bank & tax details" : null} onEdit={startBankEdit} />
+							{bankNotice && <Alert severity="success" onClose={() => setBankNotice(null)}>{bankNotice}</Alert>}
+							{bankEditing ? (
+								<Stack spacing={2} component="form" onSubmit={handleSaveBankDetails}>
+									{bankError && <Alert severity="error">{bankError}</Alert>}
+									<Box sx={{ display: "flex", gap: 2, flexWrap: "wrap" }}>
+										<TextField label="Account holder name" value={bankAccountHolderName} onChange={(e) => setBankAccountHolderName(e.target.value)} sx={{ minWidth: 220 }} />
+										<TextField label="Account number" value={bankAccountNumber} onChange={(e) => setBankAccountNumber(e.target.value)} sx={{ minWidth: 220 }} />
+										<TextField label="Bank name" value={bankName} onChange={(e) => setBankName(e.target.value)} sx={{ minWidth: 220 }} />
+										<TextField label="Branch code" value={bankBranchCode} onChange={(e) => setBankBranchCode(e.target.value)} sx={{ minWidth: 180 }} />
+										<TextField label="Tax identifier" value={taxIdentifier} onChange={(e) => setTaxIdentifier(e.target.value)} sx={{ minWidth: 180 }} />
+									</Box>
+									<Box sx={{ display: "flex", gap: 1 }}>
+										<Button size="small" onClick={cancelBankEdit} disabled={bankSubmitting}>Cancel</Button>
+										<Button type="submit" size="small" variant="contained" disabled={bankSubmitting}>Save</Button>
+									</Box>
+								</Stack>
+							) : (
+								<Grid container spacing={2}>
+									<ViewField label="Account holder name" value={bankDetails?.bankAccountHolderName} />
+									<ViewField label="Account number" value={maskAccountNumber(bankDetails?.bankAccountNumber)} />
+									<ViewField label="Bank name" value={bankDetails?.bankName} />
+									<ViewField label="Branch code" value={bankDetails?.bankBranchCode} />
+									<ViewField label="Tax identifier" value={bankDetails?.taxIdentifier} />
+								</Grid>
+							)}
+						</Stack>
+					</Paper>
+					<ModuleEnabled module="PAYROLL">
+						<Can anyOf={["PAYROLL_VIEW"]}>
+							<SalaryStructurePanel staffProfileId={Number(staffProfileId)} />
+						</Can>
+					</ModuleEnabled>
+				</Stack>
+			)}
+
+			{activeTab === "leave" && (
+				<Stack spacing={2}>
+				{staffProfileId && <StaffLeaveBalanceCard staffProfileId={Number(staffProfileId)} academicYears={academicYears} />}
+
+				<Paper sx={{ p: 3 }}>
+					<Stack spacing={2}>
+						<Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+							<Typography variant="h6">Leave requests</Typography>
+							<Can anyOf={["HR_LEAVE_MANAGE"]}>
+								<Button size="small" startIcon={<AddIcon />} onClick={() => { setDialogError(null); setRequestDialogOpen(true); }}>
+									Raise request
+								</Button>
+							</Can>
+						</Box>
+
+						{leaveRequests.length === 0 && <Alert severity="info">No leave requests.</Alert>}
+
+						{leaveRequests.length > 0 && (
+							<TableContainer>
+								<Table size="small">
+									<TableHead>
+										<TableRow>
+											<TableCell>Leave type</TableCell>
+											<TableCell>Start</TableCell>
+											<TableCell>End</TableCell>
+											<TableCell>Days</TableCell>
+											<TableCell>Status</TableCell>
+											<TableCell />
+										</TableRow>
+									</TableHead>
+									<TableBody>
+										{leaveRequests.map((request) => (
+											<Fragment key={request.id}>
 												<TableRow>
-													<TableCell colSpan={6}>
-														<LeaveCoverPanel personId={profile?.personId ?? null} startDate={request.startDate} endDate={request.endDate} numberOfDays={request.numberOfDays} />
+													<TableCell>{leaveTypeLabel(request.leaveTypeId)}</TableCell>
+													<TableCell>{request.startDate}</TableCell>
+													<TableCell>{request.endDate}</TableCell>
+													<TableCell>{request.numberOfDays}</TableCell>
+													<TableCell>
+														{request.status}
+													</TableCell>
+													<TableCell>
+														{request.status === "APPROVED" && (
+															<Button size="small" aria-expanded={coverOpenId === request.id} onClick={() => setCoverOpenId(coverOpenId === request.id ? null : request.id)}>
+																{coverOpenId === request.id ? "Hide cover" : "Timetable cover"}
+															</Button>
+														)}
+														{request.status === "PENDING" && (
+															<Can anyOf={["HR_LEAVE_MANAGE"]}>
+																<Button size="small" onClick={() => handleApprove(request.id)}>
+																	Approve
+																</Button>
+																<Button size="small" color="error" onClick={() => handleReject(request.id)}>
+																	Reject
+																</Button>
+																<Button size="small" onClick={() => handleCancel(request.id)}>
+																	Cancel
+																</Button>
+															</Can>
+														)}
 													</TableCell>
 												</TableRow>
-											)}
-										</Fragment>
-									))}
-								</TableBody>
-							</Table>
-						</TableContainer>
+												{request.status === "APPROVED" && coverOpenId === request.id && (
+													<TableRow>
+														<TableCell colSpan={6}>
+															<LeaveCoverPanel personId={profile?.personId ?? null} startDate={request.startDate} endDate={request.endDate} numberOfDays={request.numberOfDays} />
+														</TableCell>
+													</TableRow>
+												)}
+											</Fragment>
+										))}
+									</TableBody>
+								</Table>
+							</TableContainer>
+						)}
+					</Stack>
+				</Paper>
+				</Stack>
+			)}
+
+			{activeTab === "history" && (
+				<Stack spacing={2}>
+					<Paper sx={{ p: 3 }}>
+						<Stack spacing={2}>
+							<Typography variant="h6">Designation history</Typography>
+							{assignments.length === 0 && <Alert severity="info">No designation history.</Alert>}
+							{assignments.length > 0 && (
+								<TableContainer>
+									<Table size="small">
+										<TableHead>
+											<TableRow>
+												<TableCell>Designation</TableCell>
+												<TableCell>Start</TableCell>
+												<TableCell>End</TableCell>
+												<TableCell>Status</TableCell>
+											</TableRow>
+										</TableHead>
+										<TableBody>
+											{assignments.map((assignment) => (
+												<TableRow key={assignment.id}>
+													<TableCell>{assignment.designationName}</TableCell>
+													<TableCell>{assignment.startDate}</TableCell>
+													<TableCell>{assignment.endDate ?? "—"}</TableCell>
+													<TableCell>{assignment.status}</TableCell>
+												</TableRow>
+											))}
+										</TableBody>
+									</Table>
+								</TableContainer>
+							)}
+						</Stack>
+					</Paper>
+					{exits.length > 0 && (
+						<Paper sx={{ p: 3 }}>
+							<Stack spacing={1}>
+								<Typography variant="h6">Exit history</Typography>
+								{exits.map((exit) => (
+									<Typography variant="body2" color="text.secondary" key={exit.id}>
+										{exit.exitType} on {exit.exitDate}
+										{exit.reason ? ` — ${exit.reason}` : ""}
+									</Typography>
+								))}
+							</Stack>
+						</Paper>
+					)}
+					{person && (
+						<ModuleEnabled module="LIBRARY">
+							<BorrowerLoanHistoryPanel personId={person.id} />
+						</ModuleEnabled>
 					)}
 				</Stack>
-			</Paper>
-
-			{person && (
-				<ModuleEnabled module="LIBRARY">
-					<BorrowerLoanHistoryPanel personId={person.id} />
-				</ModuleEnabled>
 			)}
 
-			{person && (
-				<ModuleEnabled module="ACADEMICS">
-					<Can anyOf={["TIMETABLE_VIEW"]}>
-						<TeacherTimetablePanel personId={person.id} />
-						<TeacherUnavailabilityPanel personId={person.id} />
-					</Can>
-				</ModuleEnabled>
-			)}
 
-			<ModuleEnabled module="PAYROLL">
-				<Can anyOf={["PAYROLL_VIEW"]}>
-					<SalaryStructurePanel staffProfileId={Number(staffProfileId)} />
-				</Can>
-			</ModuleEnabled>
+			<Dialog open={statusDialogOpen} onClose={() => setStatusDialogOpen(false)} fullWidth maxWidth="xs">
+				<DialogTitle>Change status</DialogTitle>
+				<DialogContent>
+					{dialogError && <DialogErrorAlert>{dialogError}</DialogErrorAlert>}
+					<TextField select label="Status" size="small" fullWidth margin="dense" value={statusValue} onChange={(e) => setStatusValue(e.target.value)}>
+						{/* ON_LEAVE isn't a selectable target (scheduler-derived), but it must still
+						 * appear here - disabled - so the select renders the current value instead of
+						 * going blank when a staff member happens to be on leave right now. */}
+						{profile?.status === "ON_LEAVE" && (
+							<MenuItem value="ON_LEAVE" disabled>
+								ON_LEAVE
+							</MenuItem>
+						)}
+						{STAFF_STATUSES.map((status) => (
+							<MenuItem key={status} value={status}>
+								{status}
+							</MenuItem>
+						))}
+					</TextField>
+				</DialogContent>
+				<DialogActions>
+					<Button onClick={() => setStatusDialogOpen(false)}>Cancel</Button>
+					<Button variant="contained" onClick={handleStatusChange} disabled={statusValue === profile?.status}>
+						Update status
+					</Button>
+				</DialogActions>
+			</Dialog>
 
 			<Dialog
 				open={documentDialogOpen}
@@ -1041,41 +1171,6 @@ export function StaffDetailPage() {
 				</DialogActions>
 			</Dialog>
 
-			<Dialog open={inviteDialogOpen} onClose={() => setInviteDialogOpen(false)} component="form" onSubmit={handleGiveAccess} fullWidth maxWidth="xs">
-				<DialogTitle>Give login access</DialogTitle>
-				<DialogContent>
-					{dialogError && <DialogErrorAlert>{dialogError}</DialogErrorAlert>}
-					<Stack spacing={2} sx={{ mt: 1 }}>
-						<Typography variant="body2" color="text.secondary">
-							They are emailed an invite to set their own password. Their campus and department follow this staff profile.
-						</Typography>
-						<TextField label="Email" type="email" value={inviteEmail} onChange={(e) => setInviteEmail(e.target.value)} required fullWidth />
-						<TextField
-							select
-							label="Role"
-							value={inviteRoleId}
-							onChange={(e) => setInviteRoleId(e.target.value === "" ? "" : Number(e.target.value))}
-							required
-							fullWidth
-						>
-							{roles
-								.filter((role) => role.status === "ACTIVE")
-								.map((role) => (
-									<MenuItem key={role.id} value={role.id}>
-										{role.name}
-									</MenuItem>
-								))}
-						</TextField>
-					</Stack>
-				</DialogContent>
-				<DialogActions>
-					<Button onClick={() => setInviteDialogOpen(false)}>Cancel</Button>
-					<Button type="submit" variant="contained" disabled={grantSubmitting}>
-						Send invite
-					</Button>
-				</DialogActions>
-			</Dialog>
-
 			<StaffInviteDialog invite={issuedInvite} onClose={() => setIssuedInvite(null)} />
 
 			<Dialog open={grantDialogOpen} onClose={() => setGrantDialogOpen(false)} component="form" onSubmit={handleGrantLoginAccess} fullWidth maxWidth="xs">
@@ -1083,17 +1178,8 @@ export function StaffDetailPage() {
 				<DialogContent>
 					{dialogError && <DialogErrorAlert>{dialogError}</DialogErrorAlert>}
 					<Stack spacing={2} sx={{ mt: 1 }}>
-						<TextField label="Email" value={person?.email ?? ""} fullWidth disabled />
-						<TextField
-							label="Password"
-							type="password"
-							value={grantPassword}
-							onChange={(e) => setGrantPassword(e.target.value)}
-							required
-							helperText="At least 8 characters. Share it with the member - they sign in with it."
-							slotProps={{ htmlInput: { minLength: 8, autoComplete: "new-password" } }}
-							fullWidth
-						/>
+						<TextField label="Login email" type="email" value={grantEmail} onChange={(e) => setGrantEmail(e.target.value)} required fullWidth />
+						<TextField label="Login phone (optional)" value={grantPhone} onChange={(e) => setGrantPhone(e.target.value)} fullWidth />
 						<TextField
 							select
 							label="Role"
@@ -1112,7 +1198,8 @@ export function StaffDetailPage() {
 						</TextField>
 						<TextField
 							select
-							label="Campus (optional — all campuses if left blank)"
+							slotProps={SHOW_EMPTY_OPTION}
+							label="Campus"
 							value={grantCampusId}
 							onChange={(e) => setGrantCampusId(e.target.value === "" ? "" : Number(e.target.value))}
 							fullWidth
@@ -1124,26 +1211,17 @@ export function StaffDetailPage() {
 								</MenuItem>
 							))}
 						</TextField>
-						<TextField
-							select
-							label="Department (optional)"
-							value={grantDepartmentId}
-							onChange={(e) => setGrantDepartmentId(e.target.value === "" ? "" : Number(e.target.value))}
-							fullWidth
-						>
-							<MenuItem value="">No department</MenuItem>
-							{departments.map((department) => (
-								<MenuItem key={department.id} value={department.id}>
-									{department.name}
-								</MenuItem>
-							))}
-						</TextField>
+						<RadioGroup value={grantMethod} onChange={(e) => setGrantMethod(e.target.value as "invite" | "password")}>
+							<FormControlLabel value="password" control={<Radio />} label="Set a temporary password" />
+							<FormControlLabel value="invite" control={<Radio />} label="Email an invite (they set their own password)" />
+						</RadioGroup>
+						{grantMethod === "password" && <TemporaryPasswordField value={grantPassword} onChange={setGrantPassword} />}
 					</Stack>
 				</DialogContent>
 				<DialogActions>
 					<Button onClick={() => setGrantDialogOpen(false)}>Cancel</Button>
-					<Button type="submit" variant="contained" disabled={grantSubmitting}>
-						Give access
+					<Button type="submit" variant="contained" disabled={grantSubmitting || grantInvalid}>
+						{grantMethod === "invite" ? "Send invite" : "Give access"}
 					</Button>
 				</DialogActions>
 			</Dialog>
@@ -1155,7 +1233,8 @@ export function StaffDetailPage() {
 					<Stack spacing={2} sx={{ mt: 1 }}>
 						<TextField
 							select
-							label="Campus (optional — all campuses if left blank)"
+							slotProps={SHOW_EMPTY_OPTION}
+							label="Campus"
 							value={transferCampusId}
 							onChange={(e) => setTransferCampusId(e.target.value === "" ? "" : Number(e.target.value))}
 							fullWidth

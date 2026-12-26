@@ -271,8 +271,11 @@ public class StaffProfileController {
 	/** Response for the calls that just issued a login - the caller holds MEMBERSHIP_MANAGE, so detail is theirs to see. */
 	private StaffProfileResponse accessResponse(StaffAccessService.AccessResult result) {
 		StaffInviteService.IssuedInvite invite = result.invite();
+		// invite is null when the login was created with a password (ACTIVE, nothing to claim): access.status says ACTIVE then.
+		StaffInviteResponse inviteResponse = invite == null ? null
+				: new StaffInviteResponse(invite.userId(), invite.inviteId(), invite.rawToken(), invite.expiresAt(), invite.emailSent());
 		return StaffProfileResponse.from(result.staffProfile(), staffAccessService.summarise(result.staffProfile().getPerson().getId()),
-				new StaffInviteResponse(invite.userId(), invite.inviteId(), invite.rawToken(), invite.expiresAt(), invite.emailSent()));
+				inviteResponse);
 	}
 
 	private boolean seesAccessDetail() {

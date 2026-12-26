@@ -25,6 +25,7 @@ import { listCampuses, type CampusResponse } from "../../api/campuses";
 import { listDepartments, type DepartmentResponse } from "../../api/departments";
 import { listDesignations, type DesignationResponse } from "../../api/designations";
 import { approveJobApplication, listJobApplications, rejectJobApplication, type JobApplicationResponse } from "../../api/jobApplications";
+import { SHOW_EMPTY_OPTION } from "../../components/showEmptyOption";
 
 /** Org-wide "pending applications" inbox - same shape as LeaveRequestsInboxPanel,
  * backed by GET /api/v1/job-applications?status=PENDING. */
@@ -167,7 +168,7 @@ export function JobApplicationsPanel({ onHired }: { onHired?: () => void }) {
 						</TextField>
 						<TextField label="Date of joining" type="date" value={dateOfJoining} onChange={(e) => setDateOfJoining(e.target.value)} required fullWidth slotProps={{ inputLabel: { shrink: true } }} />
 						<TextField label="Staff ID" value={employeeCode} onChange={(e) => setEmployeeCode(e.target.value)} required fullWidth />
-						<TextField select label="Campus" value={campusId} onChange={(e) => setCampusId(e.target.value === "" ? "" : Number(e.target.value))} fullWidth>
+						<TextField select slotProps={SHOW_EMPTY_OPTION} label="Campus" value={campusId} onChange={(e) => setCampusId(e.target.value === "" ? "" : Number(e.target.value))} fullWidth>
 							<MenuItem value="">All campuses</MenuItem>
 							{campuses.map((c) => (
 								<MenuItem key={c.id} value={c.id}>

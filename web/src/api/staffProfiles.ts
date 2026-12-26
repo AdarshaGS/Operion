@@ -15,13 +15,15 @@ export interface CreateStaffProfileRequest {
 	access?: StaffAccessRequest | null;
 }
 
-/** Login access for a staff member: an invited User plus a membership with `roleId`. `campusId` overrides the staff member's own
- * campus for the membership; `phone` is the login's optional phone. */
+/** Login access for a staff member: a User plus a membership with `roleId`. With no `password` the User is invited by email
+ * (the response carries `invite`); with a `password` (8-72 characters) it is created ACTIVE and `invite` is null.
+ * `campusId` overrides the staff member's own campus for the membership; `phone` is the login's optional phone. */
 export interface StaffAccessRequest {
 	email: string;
 	roleId: number;
 	campusId?: number | null;
 	phone?: string | null;
+	password?: string | null;
 }
 
 /** Whether a staff member can sign in. `hasAccess` = an active membership exists. `status` is INVITED / ACTIVE / INACTIVE, or null
@@ -46,11 +48,14 @@ export interface StaffProfileResponse {
 	departmentName: string | null;
 	reportingManagerId: number | null;
 	dateOfJoining: string;
+	/** Set when an exit is recorded. */
+	dateOfLeaving?: string | null;
 	employmentType: string;
 	status: string;
 	/** Null when the caller may not view memberships - treat as "unknown", never as "no login". */
 	access: StaffAccessSummary | null;
-	/** Set only on the response that just issued a login (create-with-access, give-access) - carries the one-time claim token. */
+	/** Set only on the response that just issued an emailed-invite login (create-with-access, give-access) - carries the one-time claim token.
+	 * Null when the login was created active with a password. */
 	invite: StaffInviteResponse | null;
 }
 

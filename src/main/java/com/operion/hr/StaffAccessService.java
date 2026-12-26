@@ -18,7 +18,9 @@ import com.operion.authorization.PermissionChecker;
 import com.operion.authorization.Role;
 import com.operion.hr.api.StaffAccessRequest;
 import com.operion.hr.api.StaffAccessSummary;
+import com.operion.common.InvalidRequestException;
 import com.operion.identity.Person;
+import com.operion.identity.User;
 import com.operion.identity.UserRepository;
 import com.operion.identity.auth.EmailVerificationService;
 import com.operion.identity.auth.RefreshTokenService;
@@ -27,6 +29,7 @@ import com.operion.organisation.Campus;
 import com.operion.organisation.CampusRepository;
 import com.operion.organisation.Department;
 import com.operion.organisation.Designation;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -52,15 +55,19 @@ public class StaffAccessService {
 	private final StaffInviteService staffInviteService;
 	private final EmailVerificationService emailVerificationService;
 	private final RefreshTokenService refreshTokenService;
+	private final com.operion.identity.auth.UserSessionService userSessionService;
 	private final UserRepository userRepository;
 	private final CampusRepository campusRepository;
 	private final PermissionChecker permissionChecker;
+	private final PasswordEncoder passwordEncoder;
 
 	public StaffAccessService(HrService hrService, MembershipService membershipService,
 			OrganisationMembershipRepository membershipRepository, StaffInviteService staffInviteService,
-			EmailVerificationService emailVerificationService, RefreshTokenService refreshTokenService, UserRepository userRepository,
-			CampusRepository campusRepository, PermissionChecker permissionChecker) {
+			EmailVerificationService emailVerificationService, RefreshTokenService refreshTokenService,
+			com.operion.identity.auth.UserSessionService userSessionService, UserRepository userRepository,
+			CampusRepository campusRepository, PermissionChecker permissionChecker, PasswordEncoder passwordEncoder) {
 		this.hrService = hrService;
+		this.userSessionService = userSessionService;
 		this.membershipService = membershipService;
 		this.membershipRepository = membershipRepository;
 		this.staffInviteService = staffInviteService;
@@ -69,6 +76,7 @@ public class StaffAccessService {
 		this.userRepository = userRepository;
 		this.campusRepository = campusRepository;
 		this.permissionChecker = permissionChecker;
+		this.passwordEncoder = passwordEncoder;
 	}
 
 	/** A new staff profile and its login, or neither. {@code reportingManagerId} (nullable) is resolved by HrService inside this
@@ -84,6 +92,7 @@ public class StaffAccessService {
 		Long campusId = resolveCampusId(access, campus);
 		requireEmailFree(access.email());
 		requirePhoneFree(normalisedPhone(access));
+		requireValidPassword(access);
 
 		StaffProfile staffProfile = hrService.createStaffProfile(person, campus, employeeCode, designation, department, dateOfJoining,
 				employmentType, reportingManagerId);
@@ -103,6 +112,7 @@ public class StaffAccessService {
 		Long campusId = resolveCampusId(access, staffProfile.getCampus());
 		requireEmailFree(access.email());
 		requirePhoneFree(normalisedPhone(access));
+		requireValidPassword(access);
 		return issueAccess(staffProfile, role, campusId, access, actorId);
 	}
 
@@ -140,6 +150,7 @@ public class StaffAccessService {
 					.anyMatch(membership -> membership.getStatus() == MembershipStatus.ACTIVE);
 			if (!stillHasAccess) {
 				refreshTokenService.revokeAllForUser(userId);
+				userSessionService.revokeAll(userId, com.operion.identity.auth.SessionRevokeReason.MEMBERSHIP_REVOKED, initiatedBy);
 				staffInviteService.withdrawUnclaimed(userId);
 			}
 		}
@@ -178,12 +189,39 @@ public class StaffAccessService {
 	}
 
 	private AccessResult issueAccess(StaffProfile staffProfile, Role role, Long campusId, StaffAccessRequest access, Long actorId) {
-		StaffInviteService.IssuedInvite invite = staffInviteService.issue(access.email().trim(), normalisedPhone(access));
-		emailVerificationService.issue(invite.userId());
-		OrganisationMembership membership = membershipService.grant(invite.userId(), staffProfile.getPerson().getId(), role.getId(),
+		Long userId;
+		StaffInviteService.IssuedInvite invite = null;
+		if (hasPassword(access)) {
+			// Admin-set password: ACTIVE straight away, no invite (same as UserController.create). The verification mail is non-blocking.
+			User newUser = new User(access.email().trim(), normalisedPhone(access), passwordEncoder.encode(access.password()));
+			newUser.setMustChangePassword(true);
+			User user = userRepository.save(newUser);
+			emailVerificationService.issue(user.getId());
+			userId = user.getId();
+		} else {
+			invite = staffInviteService.issue(access.email().trim(), normalisedPhone(access));
+			emailVerificationService.issue(invite.userId());
+			userId = invite.userId();
+		}
+		OrganisationMembership membership = membershipService.grant(userId, staffProfile.getPerson().getId(), role.getId(),
 				campusId, staffProfile.getDepartment() == null ? null : staffProfile.getDepartment().getId(), null,
 				staffProfile.getDateOfJoining(), actorId);
 		return new AccessResult(staffProfile, membership, invite);
+	}
+
+	private static boolean hasPassword(StaffAccessRequest access) {
+		return access.password() != null && !access.password().isBlank();
+	}
+
+	/** Same rule as CreateUserRequest (8-72 characters), stated as one sentence rather than a field dump. */
+	private static void requireValidPassword(StaffAccessRequest access) {
+		if (!hasPassword(access)) {
+			return;
+		}
+		int length = access.password().length();
+		if (length < 8 || length > 72) {
+			throw new InvalidRequestException("The password must be between 8 and 72 characters");
+		}
 	}
 
 	private void requireMembershipManage(Long actorId) {
@@ -226,6 +264,7 @@ public class StaffAccessService {
 		return access.campusId();
 	}
 
+	/** {@code invite} is null when the login was created with an admin-set password (ACTIVE, nothing emailed to claim). */
 	public record AccessResult(StaffProfile staffProfile, OrganisationMembership membership, StaffInviteService.IssuedInvite invite) {
 	}
 }
