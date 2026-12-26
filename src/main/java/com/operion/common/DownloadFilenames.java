@@ -22,7 +22,7 @@ public final class DownloadFilenames {
 
 	static String safeBaseName(String baseName) {
 		String safe = baseName == null ? "" : baseName.replaceAll("[^A-Za-z0-9._-]", "_");
-		safe = safe.replaceAll("^\\.+", "");
+		safe = safe.replaceAll("\\.{2,}", "_").replaceAll("^\\.+", "");
 		if (safe.length() > MAX_BASE_LENGTH) {
 			safe = safe.substring(0, MAX_BASE_LENGTH);
 		}

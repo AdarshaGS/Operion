@@ -73,7 +73,8 @@ class StompAuthenticationInterceptorTest {
 		when(user.getCredentialVersion()).thenReturn(0L);
 		when(organisationRepository.findById(ORG_ID)).thenReturn(Optional.of(organisation));
 		when(organisation.isOpenForSignIn()).thenReturn(true);
-		when(membershipRepository.findByUserId(USER_ID)).thenReturn(List.of(membership(500L, MembershipStatus.ACTIVE, PERSON_ID)));
+		OrganisationMembership activeMembership = membership(500L, MembershipStatus.ACTIVE, PERSON_ID);
+		when(membershipRepository.findByUserId(USER_ID)).thenReturn(List.of(activeMembership));
 	}
 
 	@AfterEach
@@ -223,7 +224,8 @@ class StompAuthenticationInterceptorTest {
 
 	@Test
 	void connectWithOnlyInactiveMembershipsIsRejected() {
-		when(membershipRepository.findByUserId(USER_ID)).thenReturn(List.of(membership(500L, MembershipStatus.INACTIVE, PERSON_ID)));
+		OrganisationMembership inactive = membership(500L, MembershipStatus.INACTIVE, PERSON_ID);
+		when(membershipRepository.findByUserId(USER_ID)).thenReturn(List.of(inactive));
 
 		assertThatThrownBy(() -> interceptor.preSend(frame(StompCommand.CONNECT, null, "good", new HashMap<>()), null))
 				.isInstanceOf(InvalidTokenException.class);
@@ -231,10 +233,11 @@ class StompAuthenticationInterceptorTest {
 
 	@Test
 	void identityIsTheLowestIdActiveMembershipRegardlessOfRepositoryOrder() {
-		when(membershipRepository.findByUserId(USER_ID)).thenReturn(List.of(
+		List<OrganisationMembership> memberships = List.of(
 				membership(900L, MembershipStatus.ACTIVE, 90L),
 				membership(100L, MembershipStatus.INACTIVE, 10L),
-				membership(300L, MembershipStatus.ACTIVE, 30L)));
+				membership(300L, MembershipStatus.ACTIVE, 30L));
+		when(membershipRepository.findByUserId(USER_ID)).thenReturn(memberships);
 		Map<String, Object> session = new HashMap<>();
 
 		interceptor.preSend(frame(StompCommand.CONNECT, null, "good", session), null);
@@ -292,7 +295,8 @@ class StompAuthenticationInterceptorTest {
 				.isInstanceOf(InvalidTokenException.class);
 
 		when(organisation.isOpenForSignIn()).thenReturn(true);
-		when(membershipRepository.findByUserId(USER_ID)).thenReturn(List.of(membership(500L, MembershipStatus.INACTIVE, PERSON_ID)));
+		OrganisationMembership revoked = membership(500L, MembershipStatus.INACTIVE, PERSON_ID);
+		when(membershipRepository.findByUserId(USER_ID)).thenReturn(List.of(revoked));
 		assertThatThrownBy(() -> interceptor.preSend(frame(StompCommand.SUBSCRIBE, "/topic/threads/5", null, session), null))
 				.isInstanceOf(InvalidTokenException.class);
 	}
@@ -312,7 +316,15 @@ class StompAuthenticationInterceptorTest {
 		brokerChannel.subscribe(broker);
 		broker.start();
 
-		Map<String, Object> session = connected();
+		// The simple broker only delivers to sessions it saw CONNECT for, so connect through the inbound channel.
+		Map<String, Object> session = new HashMap<>();
+		StompHeaderAccessor connect = StompHeaderAccessor.create(StompCommand.CONNECT);
+		connect.addNativeHeader("Authorization", "Bearer good");
+		connect.setSessionId("session-1");
+		connect.setSessionAttributes(session);
+		connect.setLeaveMutable(true);
+		clientInbound.send(MessageBuilder.createMessage(new byte[0], connect.getMessageHeaders()));
+		delivered.clear();
 		when(threadParticipantRepository.existsByThreadIdAndPersonId(5L, PERSON_ID)).thenReturn(true);
 		StompHeaderAccessor subscribe = StompHeaderAccessor.create(StompCommand.SUBSCRIBE);
 		subscribe.setDestination("/topic/threads/5");
@@ -333,7 +345,7 @@ class StompAuthenticationInterceptorTest {
 
 		new SimpMessagingTemplate(brokerChannel).convertAndSend("/topic/threads/5", "from the server");
 		assertThat(delivered).hasSize(1);
-		assertThat(MessageHeaderAccessor.getAccessor(delivered.get(0), StompHeaderAccessor.class)).isNotNull();
+		assertThat(MessageHeaderAccessor.getAccessor(delivered.get(0), org.springframework.messaging.simp.SimpMessageHeaderAccessor.class)).isNotNull();
 		assertThat(new String((byte[]) toBytes(delivered.get(0).getPayload()))).contains("from the server");
 	}
 

@@ -33,6 +33,11 @@ class CsvUtilFormulaInjectionTest {
 	}
 
 	@Test
+	void loneDashPlaceholderIsLeftAloneButFormulasAreStillNeutralised() {
+		assertThat(CsvUtil.formatLine(List.of("-", "=1+1", "-1+1"))).isEqualTo("-,'=1+1,'-1+1");
+	}
+
+	@Test
 	void nullsBecomeEmptyAndExistingQuotingStillApplies() {
 		assertThat(CsvUtil.formatLine(Arrays.asList(null, "a,b", "say \"hi\""))).isEqualTo(",\"a,b\",\"say \"\"hi\"\"\"");
 	}

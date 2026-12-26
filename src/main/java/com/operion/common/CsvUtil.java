@@ -52,7 +52,7 @@ public final class CsvUtil {
 	 * Inverse of {@link #parseLine}: quotes any field containing a comma, quote or line break. A field a spreadsheet
 	 * would read as a formula (starts with = + - @, tab, CR or LF) is prefixed with an apostrophe so exported
 	 * user-supplied text cannot run in Excel/Sheets (CSV injection). Fields are untyped strings here, so the rule is
-	 * decided by content: plain decimals are left alone, everything else that starts with a trigger is prefixed -
+	 * decided by content: plain decimals and a lone "-" (the exports' empty-value placeholder, not a formula) are left alone, everything else that starts with a trigger is prefixed -
 	 * which includes phone numbers written +91..., an accepted cost of the safe default.
 	 */
 	public static String formatLine(List<String> fields) {
@@ -72,7 +72,8 @@ public final class CsvUtil {
 	}
 
 	private static String neutraliseFormula(String field) {
-		if (field.isEmpty() || "=+-@\t\r\n".indexOf(field.charAt(0)) < 0 || PLAIN_NUMBER.matcher(field).matches()) {
+		if (field.isEmpty() || "=+-@\t\r\n".indexOf(field.charAt(0)) < 0 || PLAIN_NUMBER.matcher(field).matches()
+				|| "-".equals(field)) {
 			return field;
 		}
 		return "'" + field;
