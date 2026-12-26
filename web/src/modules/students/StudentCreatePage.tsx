@@ -127,7 +127,7 @@ function StudentCreateForm() {
 		getAcademicSetupStatus()
 			.then((status) => {
 				if (!status.configured) {
-					navigate("/academics/setup", { replace: true, state: { blockedMessage: ACADEMIC_SETUP_REQUIRED_MESSAGE } });
+					navigate("/academics/setup", { replace: true, state: { blockedMessage: ACADEMIC_SETUP_REQUIRED_MESSAGE, backTo: "/students" } });
 					return;
 				}
 				setCheckingPrerequisite(false);

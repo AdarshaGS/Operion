@@ -43,7 +43,6 @@ import { listAcademicYears } from "../../api/academicYears";
 import { listSchoolClasses } from "../../api/schoolClasses";
 import { listStudents } from "../../api/students";
 import { listTransferRequests } from "../../api/transferRequests";
-import { ApplicantsPanel } from "./ApplicantsPanel";
 import { StudentCreatePage } from "./StudentCreatePage";
 import { TransferRequestsInboxPanel } from "./TransferRequestsInboxPanel";
 
@@ -63,7 +62,7 @@ function renderInRouter(node: React.ReactNode) {
 beforeEach(() => {
 	vi.clearAllMocks();
 	vi.mocked(listApplicants).mockResolvedValue([
-		{ id: 5, personId: 9, inquiryDate: "2026-01-10", source: "Walk-in", notes: null, status: "INQUIRY" },
+		{ id: 5, personId: 9, inquiryDate: "2026-01-10", source: "Walk-in", notes: null, status: "ENQUIRY" },
 	]);
 	vi.mocked(listPersons).mockResolvedValue([]);
 	vi.mocked(listStudents).mockResolvedValue([]);
@@ -74,27 +73,6 @@ beforeEach(() => {
 	vi.mocked(getAcademicSetupStatus).mockResolvedValue({ configured: true });
 	vi.mocked(listAcademicYears).mockResolvedValue([]);
 	vi.mocked(listSchoolClasses).mockResolvedValue([]);
-});
-
-describe("ApplicantsPanel", () => {
-	it("shows record-enquiry, convert and reject with STUDENT_MANAGE", async () => {
-		grant("STUDENT_MANAGE");
-		renderInRouter(<ApplicantsPanel />);
-
-		expect(screen.getByRole("button", { name: /record enquiry/i })).toBeInTheDocument();
-		expect(await screen.findByRole("button", { name: /convert to student/i })).toBeInTheDocument();
-		expect(screen.getByRole("button", { name: /^reject$/i })).toBeInTheDocument();
-	});
-
-	it("hides every mutating control (and the actions column) with only STUDENT_VIEW", async () => {
-		grant("STUDENT_VIEW");
-		renderInRouter(<ApplicantsPanel />);
-
-		expect(await screen.findByText("Walk-in")).toBeInTheDocument();
-		expect(screen.queryByRole("button", { name: /record enquiry/i })).not.toBeInTheDocument();
-		expect(screen.queryByRole("button", { name: /convert to student/i })).not.toBeInTheDocument();
-		expect(screen.queryByRole("button", { name: /^reject$/i })).not.toBeInTheDocument();
-	});
 });
 
 describe("TransferRequestsInboxPanel", () => {

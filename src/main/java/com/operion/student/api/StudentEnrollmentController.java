@@ -66,6 +66,7 @@ public class StudentEnrollmentController {
 
 		StudentEnrollment enrollment = studentService.promote(
 				student, academicYear, section, request.rollNumber(), request.promotionDate(), request.repeated());
+		admissionEnrollmentPort.applyClassFees(enrollment);
 		return StudentEnrollmentResponse.from(enrollment);
 	}
 

@@ -8,7 +8,7 @@ public record StudentEnrollmentResponse(Long id, Long studentId, Long academicYe
 		Integer rollNumber, String enrollmentStatus, boolean current, LocalDate enrolledDate, LocalDate exitDate,
 		String feeClearanceStatus) {
 
-	static StudentEnrollmentResponse from(StudentEnrollment enrollment) {
+	public static StudentEnrollmentResponse from(StudentEnrollment enrollment) {
 		return new StudentEnrollmentResponse(enrollment.getId(), enrollment.getStudent().getId(),
 				enrollment.getAcademicYear().getId(), enrollment.getSection().getId(),
 				enrollment.getSection().getSchoolClass().getId(), enrollment.getRollNumber(),

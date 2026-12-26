@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
@@ -7,6 +7,8 @@ import Chip from "@mui/material/Chip";
 import MenuItem from "@mui/material/MenuItem";
 import Paper from "@mui/material/Paper";
 import Stack from "@mui/material/Stack";
+import Tab from "@mui/material/Tab";
+import Tabs from "@mui/material/Tabs";
 import Table from "@mui/material/Table";
 import TableBody from "@mui/material/TableBody";
 import TableCell from "@mui/material/TableCell";
@@ -19,6 +21,8 @@ import Typography from "@mui/material/Typography";
 import AddIcon from "@mui/icons-material/Add";
 import { ApiError } from "../../api/client";
 import { Can } from "../../auth/Can";
+import { useAuth } from "../../auth/AuthContext";
+import { AdmissionsPage } from "../admissions/AdmissionsPage";
 import { CompactFilterBar, type ActiveFilter } from "../../components/CompactFilterBar";
 import { listSchoolClasses, type SchoolClassResponse } from "../../api/schoolClasses";
 import { useCampusAndYearFiltered } from "../../layout/scopedSchoolClasses";
@@ -31,7 +35,34 @@ import { TransferRequestsInboxPanel } from "./TransferRequestsInboxPanel";
 const PAGE_SIZE = 20;
 const STUDENT_STATUSES = ["ADMITTED", "ACTIVE", "TRANSFERRED_OUT", "GRADUATED", "WITHDRAWN", "ALUMNI"];
 
+/** Students page: the student list plus an Admissions tab (formerly its own sidebar item).
+ * The tab is kept in the URL as ?tab=admissions so refresh/back keep it. It needs the same
+ * permission the old Admissions nav item did (STUDENT_VIEW); the module gate is the same
+ * STUDENTS route module already applied to /students. */
 export function StudentListPage() {
+	const { hasAnyPermission } = useAuth();
+	const [searchParams, setSearchParams] = useSearchParams();
+	const canSeeAdmissions = hasAnyPermission(["STUDENT_VIEW"]);
+	const tab = canSeeAdmissions && searchParams.get("tab") === "admissions" ? "admissions" : "students";
+
+	function selectTab(next: string) {
+		setSearchParams(next === "admissions" ? { tab: "admissions" } : {}, { replace: true });
+	}
+
+	return (
+		<Stack spacing={2}>
+			{canSeeAdmissions && (
+				<Tabs value={tab} onChange={(_, v: string) => selectTab(v)} aria-label="Students sections">
+					<Tab value="students" label="Students" />
+					<Tab value="admissions" label="Admissions" />
+				</Tabs>
+			)}
+			{tab === "admissions" ? <AdmissionsPage /> : <StudentsListPanel />}
+		</Stack>
+	);
+}
+
+function StudentsListPanel() {
 	const navigate = useNavigate();
 	const classLabel = useSchoolClassLabel();
 	const [rows, setRows] = useState<StudentListRowResponse[]>([]);

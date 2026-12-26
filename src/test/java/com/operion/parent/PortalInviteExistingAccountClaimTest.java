@@ -1,5 +1,8 @@
 package com.operion.parent;
 
+import com.operion.identity.auth.LoginEventRepository;
+import com.operion.identity.auth.UserSessionRepository;
+import com.operion.identity.auth.UserSessionService;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -77,12 +80,18 @@ class PortalInviteExistingAccountClaimTest {
 	@Autowired
 	private RefreshTokenRepository refreshTokenRepository;
 
+	@Autowired
+	private UserSessionRepository userSessionRepository;
+
+	@Autowired
+	private LoginEventRepository loginEventRepository;
+
 	private PortalInviteService portalInviteService() {
 		MembershipService membershipService = new MembershipService(membershipRepository, userRepository, personRepository,
 				roleRepository, campusRepository, departmentRepository, new AuditLogService(auditLogRepository, new ObjectMapper()));
 		return new PortalInviteService(portalInviteRepository, guardianRepository, userRepository, roleRepository,
-				permissionRepository, organisationRepository, membershipService, ENCODER, new JwtService(TEST_SECRET, 480),
-				new RefreshTokenService(refreshTokenRepository, ENCODER));
+				permissionRepository, organisationRepository, membershipService, ENCODER, new UserSessionService(userSessionRepository, loginEventRepository,
+						new RefreshTokenService(refreshTokenRepository, ENCODER), new JwtService(TEST_SECRET, 480)));
 	}
 
 	@AfterEach

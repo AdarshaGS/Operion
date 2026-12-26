@@ -1,5 +1,8 @@
 package com.operion.parent;
 
+import com.operion.identity.auth.LoginEventRepository;
+import com.operion.identity.auth.UserSessionRepository;
+import com.operion.identity.auth.UserSessionService;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -92,12 +95,18 @@ class PortalInviteLifecycleTest {
 	@Autowired
 	private RefreshTokenRepository refreshTokenRepository;
 
+	@Autowired
+	private UserSessionRepository userSessionRepository;
+
+	@Autowired
+	private LoginEventRepository loginEventRepository;
+
 	private PortalInviteService portalInviteService() {
 		MembershipService membershipService = new MembershipService(membershipRepository, userRepository, personRepository,
 				roleRepository, campusRepository, departmentRepository, new AuditLogService(auditLogRepository, new ObjectMapper()));
 		return new PortalInviteService(portalInviteRepository, guardianRepository, userRepository, roleRepository,
-				permissionRepository, organisationRepository, membershipService, ENCODER, new JwtService(TEST_SECRET, 480),
-				new RefreshTokenService(refreshTokenRepository, ENCODER));
+				permissionRepository, organisationRepository, membershipService, ENCODER, new UserSessionService(userSessionRepository, loginEventRepository,
+						new RefreshTokenService(refreshTokenRepository, ENCODER), new JwtService(TEST_SECRET, 480)));
 	}
 
 	/** No role seeded here deliberately - proves claim() still works for an org that has
@@ -158,6 +167,14 @@ class PortalInviteLifecycleTest {
 		User createdUser = userRepository.findByEmail("rahul-claim@example.com").orElseThrow();
 		assertThat(result.userId()).isEqualTo(createdUser.getId());
 		assertThat(ENCODER.matches("NewParentPass123!", createdUser.getPasswordHash())).isTrue();
+		Long sessionId = new JwtService(TEST_SECRET, 480).decodeToPrincipal(result.token()).sessionId();
+		assertThat(sessionId).isNotNull();
+		assertThat(userSessionRepository.findByIdAndUserId(sessionId, createdUser.getId())).isPresent();
+		assertThat(loginEventRepository.findByOrganisationIdAndUserIdOrderByCreatedAtDesc(organisation.getId(), createdUser.getId()))
+				.singleElement().satisfies(event -> {
+					assertThat(event.getOutcome()).isEqualTo(com.operion.identity.auth.LoginOutcome.SUCCESS);
+					assertThat(event.getSessionId()).isEqualTo(sessionId);
+				});
 
 		TenantContext.set(organisation.getId(), null);
 		assertThat(membershipRepository.findByUserId(createdUser.getId())).hasSize(1);

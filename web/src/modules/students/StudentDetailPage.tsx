@@ -46,6 +46,8 @@ import { AdmissionFeeCard } from "./AdmissionFeeCard";
 import { AdmissionFeePreview } from "./AdmissionFeePreview";
 import { StudentAttendanceSummaryPanel } from "./StudentAttendanceSummaryPanel";
 import { StudentGuardiansPanel } from "./StudentGuardiansPanel";
+import { StudentSuspensionPanel } from "./StudentSuspensionPanel";
+import { suspensionLabel, type StudentSuspensionResponse } from "../../api/studentSuspensions";
 import { StudentRecordsDrawer } from "./StudentRecordsDrawer";
 import { isRecordsTab, useAvailableRecordsTabs, type RecordsTab } from "./studentRecordsTabs";
 
@@ -406,6 +408,7 @@ export function StudentDetailPage() {
 	const [enrollDialogOpen, setEnrollDialogOpen] = useState(false);
 	const [editDialogOpen, setEditDialogOpen] = useState(false);
 	const [uploadingPhoto, setUploadingPhoto] = useState(false);
+	const [activeSuspension, setActiveSuspension] = useState<StudentSuspensionResponse | null>(null);
 
 	async function handlePhotoChange(event: React.ChangeEvent<HTMLInputElement>) {
 		const file = event.target.files?.[0];
@@ -493,6 +496,9 @@ export function StudentDetailPage() {
 	const enrolledText = currentEnrollment
 		? `Enrolled — roll number ${currentEnrollment.rollNumber ?? "—"}, since ${currentEnrollment.enrolledDate}`
 		: "";
+	// Student.status moves ADMITTED -> ACTIVE on enrolment (and can be set ACTIVE directly), so
+	// status is the source of truth for "active"; the enrolment detail is only extra tooltip text.
+	const activeText = enrolledText || "Active";
 
 	return (
 		<Stack spacing={2}>
@@ -506,9 +512,9 @@ export function StudentDetailPage() {
 					<Typography variant="h4" component="h1">
 						{person ? `${person.firstName} ${person.lastName}` : `Student #${student.id}`}
 					</Typography>
-					{currentEnrollment ? (
-						<Tooltip title={enrolledText}>
-							<Box component="span" role="img" aria-label={enrolledText} tabIndex={0} sx={{ display: "inline-flex" }}>
+					{student.status === "ACTIVE" ? (
+						<Tooltip title={activeText}>
+							<Box component="span" role="img" aria-label={activeText} tabIndex={0} sx={{ display: "inline-flex" }}>
 								<CheckCircleIcon color="success" />
 							</Box>
 						</Tooltip>
@@ -522,6 +528,7 @@ export function StudentDetailPage() {
 						)
 					)}
 					<Chip size="small" label={student.status} />
+					{activeSuspension && <Chip size="small" color="warning" label={suspensionLabel(activeSuspension.kind)} />}
 				</Stack>
 				<Stack direction="row" spacing={1.5} sx={{ alignItems: "center" }}>
 					{recordsTabs.length > 0 && (
@@ -653,6 +660,11 @@ export function StudentDetailPage() {
 					<StudentAttendanceSummaryPanel enrollmentId={currentEnrollment.id} />
 				</ModuleEnabled>
 			)}
+
+
+			{student.status === "ACTIVE" || activeSuspension ? (
+				<StudentSuspensionPanel studentId={student.id} canRecord={student.status === "ACTIVE" && !!currentEnrollment} onActiveChange={setActiveSuspension} />
+			) : null}
 
 			<StudentGuardiansPanel studentId={student.id} />
 

@@ -109,6 +109,20 @@ describe("StudentDetailPage records and enrolment indicator", () => {
 		expect(screen.getByText("ACTIVE")).toBeInTheDocument();
 	});
 
+	it("shows the tick for an ACTIVE student even without a current enrolment", async () => {
+		vi.mocked(listStudentEnrollments).mockResolvedValue([]);
+		renderPage();
+		expect(await screen.findByRole("img", { name: "Active" })).toBeInTheDocument();
+	});
+
+	it("shows no tick for a non-active, non-admitted student", async () => {
+		vi.mocked(getStudent).mockResolvedValue({ id: 7, personId: 70, status: "WITHDRAWN" } as Awaited<ReturnType<typeof getStudent>>);
+		vi.mocked(listStudentEnrollments).mockResolvedValue([]);
+		renderPage();
+		await screen.findByText("WITHDRAWN");
+		expect(screen.queryByRole("img")).not.toBeInTheDocument();
+	});
+
 	it("shows a not-enrolled marker for an admitted student", async () => {
 		vi.mocked(getStudent).mockResolvedValue({ id: 7, personId: 70, status: "ADMITTED" } as Awaited<ReturnType<typeof getStudent>>);
 		vi.mocked(listStudentEnrollments).mockResolvedValue([]);
