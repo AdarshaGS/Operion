@@ -74,4 +74,16 @@ public interface OrganisationMembershipRepository extends JpaRepository<Organisa
 			  AND (m.owner = true OR p.code = :permissionCode)
 			""")
 	List<OrganisationMembership> findActiveMembersWithPermission(@Param("permissionCode") String permissionCode);
+
+	/** One row per ACTIVE membership of the user whose role is ACTIVE and not a portal role, with the campus it is
+	 * tied to (null = organisation-wide) and ALL_FUNCTIONS if the role holds it. Backs {@link CampusScope}. */
+	@Query("""
+			SELECT new com.operion.authorization.CampusGrant(m.owner, m.campus.id, p.code)
+			FROM OrganisationMembership m
+			JOIN m.role r
+			LEFT JOIN r.permissions p ON p.code = 'ALL_FUNCTIONS'
+			WHERE m.user.id = :userId AND m.status = com.operion.authorization.MembershipStatus.ACTIVE
+			  AND r.status = com.operion.authorization.RoleStatus.ACTIVE AND r.portal = false
+			""")
+	List<CampusGrant> findCampusGrantsForUser(@Param("userId") Long userId);
 }

@@ -22,10 +22,10 @@ export class DashboardPage {
 	}
 
 	setupProgressCount() {
-		// "N of 12 setup tasks complete" (shown while the card is expanded, its default) - the card counts
+		// "N of 11 setup tasks complete" (shown while the card is expanded, its default) - the card counts
 		// every step except the last one, academic year closure, which is listed but not counted. The
-		// total shrinks if a module (fees, library...) is switched off (see SetupProgress.tsx).
-		return this.page.getByText(/of 12 setup tasks complete/);
+		// total follows the modules that are on: 11 for a new school, 12 once Library is on (see SetupProgress.tsx).
+		return this.page.getByText(/of \d+ setup tasks complete/);
 	}
 
 	/** label is a lifecycle step's title, e.g. "Organisation profile" or "Classes & sections". */

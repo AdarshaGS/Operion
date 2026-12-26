@@ -18,7 +18,7 @@ import { join } from "node:path";
 import { devices, expect, test, type Browser, type BrowserContext, type Locator, type Page } from "@playwright/test";
 import { api } from "../../api/client";
 import { createPerson, createSection, createSubject, type LoginResponse } from "../../api/organisations";
-import { assignTeacher, claimStaffInvite, grantMembership, inviteUser } from "../../api/roles";
+import { assignTeacher, claimStaffInvite, createStaffProfile, grantMembership, inviteUser } from "../../api/roles";
 import { AUTH_DIR, FRONTEND_BASE_URL } from "../../env";
 import { FIXED_PASSWORD, type SeedData } from "../../global-setup";
 import { tokenFor } from "../../support/auth";
@@ -117,6 +117,9 @@ test.beforeAll(async () => {
 		staff[key] = profile.id;
 	}
 
+	// Bhavin never takes leave, but only staff can be assigned to teach.
+	await createStaffProfile(t, people.bhavin, seed.campusId);
+
 	// The school day: three teaching periods, with gaps between them.
 	const periods: number[] = [];
 	for (const [i, [start, end]] of [["08:00", "08:45"], ["09:00", "09:45"], ["10:00", "10:45"]].entries()) {
@@ -151,7 +154,7 @@ test.beforeAll(async () => {
 	await slot(sectionB.id, subjects.dinesh, people.dinesh, "MONDAY", p1);
 	await slot(sectionB.id, subjects.bhavin, people.bhavin, "MONDAY", p2); // Bhavin is busy exactly when Anita's second period needs cover
 	await slot(sectionB.id, subjects.farah, people.farah, "SATURDAY", p1);
-	await slot(sectionB.id, subjects.farah, people.farah, "SUNDAY", p1);
+	await expect(slot(sectionB.id, subjects.farah, people.farah, "SUNDAY", p1), "the weekly off takes no classes").rejects.toThrow(/weekly off/);
 	await slot(sectionB.id, subjects.farah, people.farah, "MONDAY", p3);
 
 	// Leave type, balances, and the leave requests (all start PENDING).
@@ -196,7 +199,7 @@ test.beforeAll(async () => {
 	);
 });
 
-// The pending-leave table on /hr; the staff directory above it also names these people, so scope to this one.
+// The pending-leave table on HR's Leave tab.
 function inboxTable(page: Page) {
 	return page.getByRole("table").filter({ has: page.getByRole("columnheader", { name: "Leave type" }) });
 }
@@ -209,8 +212,19 @@ const dataRows = (table: Locator) => table.getByRole("row").filter({ hasNot: tab
 async function openUncovered(page: Page, from: string, to: string) {
 	await page.goto("/academics?tab=uncovered"); // legacy link: redirected to Timetable > Cover > Needs cover
 	await expect(page.getByRole("tab", { name: /^Needs cover/, selected: true })).toBeVisible();
-	await page.getByRole("textbox", { name: "From", exact: true }).fill(from);
-	await page.getByRole("textbox", { name: "To", exact: true }).fill(to);
+	await setRange(page, from, to);
+}
+
+/** Changes one date at a time and lets each list load. */
+async function setRange(page: Page, from: string, to: string) {
+	await page.waitForLoadState("networkidle");
+	for (const [label, value] of [["From", from], ["To", to]] as const) {
+		const box = page.getByRole("textbox", { name: label, exact: true });
+		if ((await box.inputValue()) === value) continue;
+		const loaded = page.waitForResponse((r) => r.url().includes("/substitutions/uncovered") && r.url().includes(`${label.toLowerCase()}=${value}`), { timeout: 3_000 }).catch(() => null); // no request while the range is invalid or too long
+		await box.fill(value);
+		await loaded;
+	}
 }
 
 interface PreviewRow {
@@ -254,7 +268,7 @@ test("b. leave inbox: pending leave shows its timetable cover, Assign cover deep
 	const anitaRow = () => inboxRow(PEOPLE.anita);
 
 	await test.step("pending request has a Timetable cover toggle that lists the periods it takes", async () => {
-		await page.goto("/hr");
+		await page.goto("/hr?tab=leave");
 		await expect(anitaRow()).toBeVisible();
 		await expect(anitaRow().getByRole("button", { name: "Timetable cover" })).toBeVisible();
 		await anitaRow().getByRole("button", { name: "Timetable cover" }).click();
@@ -284,7 +298,7 @@ test("b. leave inbox: pending leave shows its timetable cover, Assign cover deep
 	});
 
 	await test.step("Approve and Reject still work with the cover panel open", async () => {
-		await page.goto("/hr");
+		await page.goto("/hr?tab=leave");
 		const dineshRow = inboxRow(PEOPLE.dinesh);
 		await dineshRow.getByRole("button", { name: "Timetable cover" }).click();
 		await expect(page.getByRole("table", { name: "Periods missed during leave" })).toBeVisible();
@@ -312,7 +326,7 @@ test("a. owner: approve leave, find uncovered periods, auto-suggest (preview, ca
 	let chosen: Record<string, string> = {}; // "date|period|absent" -> substitute's name, as confirmed
 
 	await test.step("approve Anita's leave from the inbox", async () => {
-		await page.goto("/hr");
+		await page.goto("/hr?tab=leave");
 		const row = inboxTable(page).getByRole("row", { name: new RegExp(`^${name(PEOPLE.anita)} \\(`) });
 		await row.getByRole("button", { name: "Approve" }).click();
 		await expect(row).toHaveCount(0);
@@ -425,7 +439,7 @@ test("a. owner: approve leave, find uncovered periods, auto-suggest (preview, ca
 
 	await test.step("the confirmed cover appears under Substitutions", async () => {
 		await page.getByRole("tab", { name: "Substitutions" }).click(); // inner tab under Timetable > Cover
-		await expect(page.getByText(/^Cover arranged for \d{4}-\d{2}-\d{2}$/)).toBeVisible(); // the new panel is mounted (and defaulted to today)
+		await expect(page.getByText(/^Cover arranged for \d{4}-\d{2}-\d{2}$/)).toBeVisible();
 		await page.getByRole("textbox", { name: "From", exact: true }).fill(MON);
 		const arranged = page.getByRole("table", { name: "Cover arranged" });
 		await expect(arranged).toBeVisible();
@@ -485,7 +499,7 @@ test.describe("c. permissions", () => {
 			const context = await newContext(browser, join(AUTH_DIR, `${fixture}.json`));
 			const page = await context.newPage();
 			await page.goto("/academics?tab=uncovered");
-			await expect(page.getByRole("tab", { name: "Substitutions" }).or(page.getByRole("tab").first())).toBeVisible();
+			await expect(page.getByRole("tab").first()).toBeVisible();
 			await expect(page.getByRole("tab", { name: /^Needs cover/ }), `${fixture} should not get the Needs cover tab`).toHaveCount(0);
 			await expect(page.getByRole("table", { name: "Uncovered periods" })).toHaveCount(0);
 			await shot(page, `c4-${fixture}-no-uncovered-tab`);
@@ -503,18 +517,15 @@ test.describe("d. edge cases", () => {
 		await expect(uncoveredTable(page).locator("tbody tr")).toHaveCount(1); // control: the working Saturday is listed
 		await expect(uncoveredTable(page)).toContainText(name(PEOPLE.farah));
 
-		await page.getByRole("textbox", { name: "From", exact: true }).fill(SUN2);
-		await page.getByRole("textbox", { name: "To", exact: true }).fill(SUN2);
-		await expect(empty).toBeVisible(); // Sunday: the weekly off, though Farah has a Sunday period in the timetable
+		await setRange(page, SUN2, SUN2);
+		await expect(empty).toBeVisible(); // Sunday: the weekly off
 		await shot(page, "d1-weekly-off-nothing-uncovered");
 
-		await page.getByRole("textbox", { name: "From", exact: true }).fill(MON2);
-		await page.getByRole("textbox", { name: "To", exact: true }).fill(MON2);
+		await setRange(page, MON2, MON2);
 		await expect(empty).toBeVisible(); // Monday 23rd: a holiday, though Farah has a Monday period 3
 		await shot(page, "d2-holiday-nothing-uncovered");
 
-		await page.getByRole("textbox", { name: "From", exact: true }).fill(SAT2);
-		await page.getByRole("textbox", { name: "To", exact: true }).fill(MON2);
+		await setRange(page, SAT2, MON2);
 		await expect(uncoveredTable(page).locator("tbody tr")).toHaveCount(1); // the whole leave: only Saturday counts
 		diagnostics.assertClean("weekly off / holiday");
 	});
@@ -531,5 +542,25 @@ test.describe("d. edge cases", () => {
 		await expect(page.getByRole("button", { name: "Auto-suggest cover" })).toBeEnabled();
 		await expect(page.getByText("Auto-suggest works on at most 14 days")).toHaveCount(0);
 		diagnostics.assertClean("range over 14 days");
+	});
+
+	// Changing From then To sends two requests; if the first (wider) one answers last, its rows must be ignored.
+	test("a late answer for the previous dates does not replace the list for the current dates", async ({ page }) => {
+		await openUncovered(page, MON, TUE);
+		await expect(uncoveredTable(page).locator("tbody tr")).toHaveCount(4);
+
+		await page.route(`**/substitutions/uncovered?from=${MON}&to=${SAT2}*`, async (route) => {
+			const response = await route.fetch();
+			await new Promise((resolve) => setTimeout(resolve, 1_000));
+			await route.fulfill({ response });
+		});
+		const late = page.waitForResponse((r) => r.url().includes(`from=${MON}&to=${SAT2}`));
+		const to = page.getByRole("textbox", { name: "To", exact: true });
+		await to.fill(SAT2);
+		await to.fill(TUE);
+		await (await late).finished();
+		await page.waitForTimeout(300); // let the page draw the late answer
+
+		await expect(uncoveredTable(page)).not.toContainText(name(PEOPLE.farah)); // Farah's Saturday is outside Mon-Tue
 	});
 });

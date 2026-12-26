@@ -29,12 +29,12 @@ export class StructureSetupPage {
 	async fillOrganisationProfile(input: { contactName: string; contactEmail: string }) {
 		await this.page.getByLabel("Contact name").fill(input.contactName);
 		await this.page.getByLabel("Contact email").fill(input.contactEmail);
-		await this.page.getByRole("button", { name: "Save" }).click();
+		await this.page.getByRole("button", { name: "Save and continue" }).click();
 	}
 
 	/** Timezone defaults at org creation - saving as-is confirms it and advances. */
 	async saveBusinessSettings() {
-		await this.page.getByRole("button", { name: "Save" }).click();
+		await this.page.getByRole("button", { name: "Save and continue" }).click();
 	}
 
 	async continue() {

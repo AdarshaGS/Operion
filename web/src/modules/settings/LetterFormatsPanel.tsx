@@ -18,6 +18,7 @@ import {
 	type DocumentTemplateResponse,
 	type TemplateStyle,
 } from "../../api/documentTemplates";
+import { AssetImage } from "../../components/AssetImage";
 import { Can } from "../../auth/Can";
 import { useAuth } from "../../auth/AuthContext";
 import { colors } from "../../theme";
@@ -217,9 +218,8 @@ export function LetterFormatsPanel() {
 							}}
 						>
 							{branding?.logoUrl && (
-								<Box
-									component="img"
-									src={branding.logoUrl}
+								<AssetImage
+									url={branding.logoUrl}
 									alt="Logo"
 									sx={{ height: 32, mb: 1, display: "inline-block" }}
 								/>

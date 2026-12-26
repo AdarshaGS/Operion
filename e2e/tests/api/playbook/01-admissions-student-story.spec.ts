@@ -10,10 +10,10 @@ test.beforeAll(async () => {
 	w = await createWorld();
 });
 
-async function newApplicant(label = "Enq") {
+async function newApplicant(label = "Enq", guardian: { guardianName?: string; guardianPhone?: string } = {}) {
 	const person = await createPerson(w.ownerToken, { firstName: `${label}${uid("")}`, lastName: "Pb", dateOfBirth: "2016-02-02", gender: "MALE" });
 	const applicant = await must(
-		post("/api/v1/applicants", w.ownerToken, { personId: person.id, inquiryDate: "2026-05-20", source: "Walk-in", notes: "pb" }),
+		post("/api/v1/applicants", w.ownerToken, { personId: person.id, inquiryDate: "2026-05-20", source: "Walk-in", notes: "pb", ...guardian }),
 		"create applicant",
 	);
 	return { person, applicant };
@@ -32,8 +32,8 @@ async function findEnquiryByFirstName(first: string) {
 	return undefined;
 }
 
-/** Public enquiry form is the only way guardian name/phone get onto an applicant (CreateApplicantRequest has no
- * guardian fields), and it is rate-limited to 10 per client+slug per hour - use it only where guardians matter. */
+/** Submits the public enquiry form, which always records a guardian. It is rate-limited to 10 per client+slug per
+ * hour, so use it sparingly. */
 async function publicApplicant(label = "Pub") {
 	const first = `${label}${uid("")}`;
 	const submit = await post(`/api/v1/public/orgs/${w.slug}/admission-inquiries`, undefined, {
@@ -122,7 +122,7 @@ test.describe("Story 1: new student joins", () => {
 	});
 
 	test("verify fails with 409 until the checklist passes, then the checklist reports verified", async () => {
-		const { applicant } = await newApplicant("Vfy");
+		const applicant = await publicApplicant("Vfy"); // the checklist needs guardian name and phone
 		await moveTo(applicant.id, "APPLICATION");
 		const failed = await post(`/api/v1/applicants/${applicant.id}/verify`, w.ownerToken, {});
 		expect(failed.status).toBe(409);
@@ -138,6 +138,26 @@ test.describe("Story 1: new student joins", () => {
 		const after = await get(`/api/v1/applicants/${applicant.id}/verification`, w.ownerToken);
 		expect(after.body.allPassed).toBe(true);
 		expect(after.body.verified).toBe(true);
+	});
+
+	test("an applicant entered by staff with a guardian can be verified once their documents are", async () => {
+		const { applicant } = await newApplicant("Wlk", { guardianName: "Ravi Pb", guardianPhone: "9999900000" });
+		expect(applicant.guardianName).toBe("Ravi Pb");
+		await moveTo(applicant.id, "APPLICATION");
+		await uploadAndVerifyDocs(applicant.id);
+		const verified = await post(`/api/v1/applicants/${applicant.id}/verify`, w.ownerToken, {});
+		expect(verified.status, JSON.stringify(verified.body)).toBe(200);
+	});
+
+	test("a guardian added later unblocks an applicant who was entered without one", async () => {
+		const { applicant } = await newApplicant("Wkl");
+		await moveTo(applicant.id, "APPLICATION");
+		await uploadAndVerifyDocs(applicant.id);
+		expect((await post(`/api/v1/applicants/${applicant.id}/verify`, w.ownerToken, {})).status).toBe(409);
+		const contact = await put(`/api/v1/applicants/${applicant.id}/guardian-contact`, w.ownerToken, { guardianName: "Ravi Pb", guardianPhone: "9999900000" });
+		expect(contact.status, JSON.stringify(contact.body)).toBe(200);
+		const verified = await post(`/api/v1/applicants/${applicant.id}/verify`, w.ownerToken, {});
+		expect(verified.status, JSON.stringify(verified.body)).toBe(200);
 	});
 
 	test("a pending (unverified) document file keeps the checklist failing", async () => {

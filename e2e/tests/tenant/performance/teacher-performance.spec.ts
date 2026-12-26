@@ -84,6 +84,7 @@ test("appraisal cycle: a reviewer rates and sets a goal, and the teacher sees on
 	const seed = JSON.parse(readFileSync(join(AUTH_DIR, "seed.json"), "utf-8"));
 	const owner = await login(seed.organisationSlug, seed.ownerEmail, seed.ownerPassword);
 	const teacherToken = tokenFor("teacher");
+	const teacherStaffId = `E2ET${seed.organisationSlug.replace("e2e-", "")}`; // set in global-setup.ts
 	const platform = await platformLogin(PLATFORM_ADMIN_CREDENTIALS.email, PLATFORM_ADMIN_CREDENTIALS.password);
 	await api.put(`/api/v1/platform/organisations/${owner.organisationId}/modules/PERFORMANCE`, { enabled: true }, platform.token);
 	await api.put("/api/v1/performance/metrics/STAFF_PRESENCE", { enabled: true, weight: 1, target: 100 }, owner.token);
@@ -106,9 +107,9 @@ test("appraisal cycle: a reviewer rates and sets a goal, and the teacher sees on
 	await expect(createDialog).toBeHidden();
 
 	await expect(page.getByText("Pending reviews")).toBeVisible();
-	const staffRow = page.getByRole("table", { name: "Staff performance" }).locator("tbody tr").first();
+	const staffRow = page.getByRole("table", { name: "Staff performance" }).locator("tbody tr").filter({ hasText: teacherStaffId });
 	await expect(staffRow.getByText("Pending", { exact: true })).toBeVisible();
-	await expect(staffRow.getByText("No employee ID")).toBeVisible();
+	await expect(staffRow.getByText(teacherStaffId)).toBeVisible();
 	const pendingBefore = await api.get<{ cycle: { id: number }; summary: { totalStaff: number; pending: number; completed: number } }>(
 		`/api/v1/performance/cycles/${(await api.get<{ id: number; name: string }[]>("/api/v1/performance/cycles", owner.token)).find((c) => c.name === cycleName)!.id}/overview`,
 		owner.token,

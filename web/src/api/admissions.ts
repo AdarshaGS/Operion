@@ -243,6 +243,16 @@ export function getApplicantAssessment(id: number): Promise<AssessmentResponse> 
 	return api.get<AssessmentResponse>(`/api/v1/applicants/${id}/assessment`);
 }
 
+export interface UpdateGuardianContactRequest {
+	guardianName: string;
+	guardianPhone: string;
+	guardianEmail?: string | null;
+}
+
+export function updateApplicantGuardianContact(id: number, request: UpdateGuardianContactRequest): Promise<AdmissionApplicantResponse> {
+	return api.put<AdmissionApplicantResponse>(`/api/v1/applicants/${id}/guardian-contact`, request);
+}
+
 export function recordApplicantAdmissionFee(id: number, request: RecordAdmissionFeeRequest): Promise<AdmissionApplicantResponse> {
 	return api.put<AdmissionApplicantResponse>(`/api/v1/applicants/${id}/admission-fee`, request);
 }

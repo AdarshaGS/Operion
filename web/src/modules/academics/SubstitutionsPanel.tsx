@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import Alert from "@mui/material/Alert";
 import Button from "@mui/material/Button";
@@ -62,9 +62,15 @@ export function SubstitutionsPanel() {
 	}, []);
 
 	// Cover already arranged for the "From" date, so the tab has records before any search is run.
+	// Answers can arrive out of order when the date changes quickly; only the newest request may fill the list.
+	const latestArranged = useRef(0);
 	function loadArranged() {
+		const request = ++latestArranged.current;
 		if (!from) return;
-		listSubstitutionsOn(from).then(setArranged).catch(() => setArranged([]));
+		const show = (rows: SubstitutionResponse[]) => {
+			if (request === latestArranged.current) setArranged(rows);
+		};
+		listSubstitutionsOn(from).then(show).catch(() => show([]));
 	}
 	useEffect(loadArranged, [from]);
 	// A deep link already names the teacher and dates, so show the slots without another click.
@@ -73,12 +79,16 @@ export function SubstitutionsPanel() {
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, []);
 
+	const latestNeeds = useRef(0);
 	async function load() {
 		if (!teacherId) return;
+		const request = ++latestNeeds.current;
 		setError(null);
 		try {
-			setNeeds(await listSubstitutionNeeds(Number(teacherId), from, to));
+			const found = await listSubstitutionNeeds(Number(teacherId), from, to);
+			if (request === latestNeeds.current) setNeeds(found);
 		} catch (err) {
+			if (request !== latestNeeds.current) return;
 			setNeeds(null);
 			setError(err instanceof ApiError ? err.message : "Failed to find the slots");
 		}

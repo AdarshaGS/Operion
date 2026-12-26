@@ -4,20 +4,23 @@ import com.operion.authorization.PermissionInterceptor;
 import com.operion.identity.auth.JwtAuthenticationInterceptor;
 import com.operion.modules.ModuleAccessInterceptor;
 import com.operion.platform.auth.PlatformAuthenticationInterceptor;
+import com.operion.student.CampusScopeInterceptor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.web.servlet.config.annotation.CorsRegistry;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
-import org.springframework.web.servlet.config.annotation.ResourceHandlerRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
 @Configuration
 public class WebConfig implements WebMvcConfigurer {
 
 	private static final String PLATFORM_PATH_PATTERN = "/api/v1/platform/**";
+	/** Uploaded files: signed-in members only, and only their own organisation's (AssetDownloadController). */
+	private static final String UPLOADS_PATH_PATTERN = "/uploads/**";
 
 	private final JwtAuthenticationInterceptor jwtAuthenticationInterceptor;
 	private final PermissionInterceptor permissionInterceptor;
+	private final CampusScopeInterceptor campusScopeInterceptor;
 	private final ModuleAccessInterceptor moduleAccessInterceptor;
 	private final PlatformAuthenticationInterceptor platformAuthenticationInterceptor;
 
@@ -25,15 +28,12 @@ public class WebConfig implements WebMvcConfigurer {
 	@Value("${app.cors.allowed-origins:http://localhost:5173}")
 	private String[] allowedOrigins;
 
-	/** Same default as LocalDiskAssetStorageService - must point at the same directory it writes into. */
-	@Value("${app.storage.local.base-dir:./data/uploads}")
-	private String assetStorageBaseDir;
-
 	public WebConfig(JwtAuthenticationInterceptor jwtAuthenticationInterceptor, PermissionInterceptor permissionInterceptor,
-			ModuleAccessInterceptor moduleAccessInterceptor,
+			CampusScopeInterceptor campusScopeInterceptor, ModuleAccessInterceptor moduleAccessInterceptor,
 			PlatformAuthenticationInterceptor platformAuthenticationInterceptor) {
 		this.jwtAuthenticationInterceptor = jwtAuthenticationInterceptor;
 		this.permissionInterceptor = permissionInterceptor;
+		this.campusScopeInterceptor = campusScopeInterceptor;
 		this.moduleAccessInterceptor = moduleAccessInterceptor;
 		this.platformAuthenticationInterceptor = platformAuthenticationInterceptor;
 	}
@@ -46,20 +46,13 @@ public class WebConfig implements WebMvcConfigurer {
 		// secret, no OrganisationMembership/Role/Permission involved) - excluded here and
 		// gated by its own interceptor instead, so an org-scoped token can never reach a
 		// platform endpoint and a platform token can never reach an org-scoped one.
-		registry.addInterceptor(jwtAuthenticationInterceptor).addPathPatterns("/api/v1/**").excludePathPatterns(PLATFORM_PATH_PATTERN);
+		registry.addInterceptor(jwtAuthenticationInterceptor).addPathPatterns("/api/v1/**", UPLOADS_PATH_PATTERN).excludePathPatterns(PLATFORM_PATH_PATTERN);
 		registry.addInterceptor(moduleAccessInterceptor).addPathPatterns("/api/v1/**").excludePathPatterns(PLATFORM_PATH_PATTERN);
 		registry.addInterceptor(permissionInterceptor).addPathPatterns("/api/v1/**").excludePathPatterns(PLATFORM_PATH_PATTERN);
+		// Campus access limits on single-record routes (studentId/sectionId/classId) - after the permission check.
+		registry.addInterceptor(campusScopeInterceptor).addPathPatterns("/api/v1/**")
+				.excludePathPatterns(PLATFORM_PATH_PATTERN, "/api/v1/me/**", "/api/v1/public/**");
 		registry.addInterceptor(platformAuthenticationInterceptor).addPathPatterns(PLATFORM_PATH_PATTERN);
-	}
-
-	/** Deliberately public and outside "/api/v1/**" (so neither auth interceptor applies) -
-	 * an <img> tag on a receipt or letterhead can't send an Authorization header. Safe
-	 * because references are random UUIDs (see LocalDiskAssetStorageService), not
-	 * sequential ids - unauthenticated but not enumerable. */
-	@Override
-	public void addResourceHandlers(ResourceHandlerRegistry registry) {
-		String location = assetStorageBaseDir.endsWith("/") ? assetStorageBaseDir : assetStorageBaseDir + "/";
-		registry.addResourceHandler("/uploads/**").addResourceLocations("file:" + location);
 	}
 
 	@Override
@@ -68,5 +61,6 @@ public class WebConfig implements WebMvcConfigurer {
 				.allowedOrigins(allowedOrigins)
 				.allowedMethods("GET", "POST", "PATCH", "PUT", "DELETE")
 				.allowedHeaders("*");
+		registry.addMapping(UPLOADS_PATH_PATTERN).allowedOrigins(allowedOrigins).allowedMethods("GET").allowedHeaders("*");
 	}
 }

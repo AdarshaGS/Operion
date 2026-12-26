@@ -1,7 +1,7 @@
 // Guardian / teacher arrange helpers for the playbook specs.
 import { createPerson } from "./organisations";
 import { claimParentInvite, createGuardian, grantPortalAccess, linkGuardianToStudent } from "./parentPortal";
-import { assignTeacher } from "./roles";
+import { assignTeacher, createStaffProfile } from "./roles";
 import { makeUser, PB_PASSWORD, uid, type PbStudent, type PbUser, type World } from "./pb-helpers";
 
 export interface PbGuardian {
@@ -26,6 +26,7 @@ export async function makeGuardian(w: World, children: PbStudent[]): Promise<PbG
 /** A teacher (a staff role with `permissionCodes`) who is the HOMEROOM teacher of `sectionId`. */
 export async function makeTeacher(w: World, label: string, permissionCodes: string[], sectionId: number): Promise<PbUser> {
 	const u = await makeUser(w, label, permissionCodes);
+	await createStaffProfile(w.ownerToken, u.personId, w.campusId);
 	await assignTeacher(w.ownerToken, sectionId, { teacherPersonId: u.personId, assignmentType: "HOMEROOM", startDate: "2026-06-01" });
 	return u;
 }

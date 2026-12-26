@@ -14,7 +14,7 @@ export class RolesPage {
 		await this.page.getByLabel("Description").fill(input.description);
 		// Permission checkboxes are grouped into per-module accordions, collapsed by
 		// default - expand the target module before its checkbox is interactable.
-		await this.page.getByRole("button", { name: new RegExp(`^${input.module}`, "i") }).click();
+		await this.page.getByRole("main").getByRole("button", { name: new RegExp(`^${input.module}`, "i") }).click();
 		await this.page.getByRole("checkbox", { name: new RegExp(`^${input.permissionCode} —`) }).check();
 		await this.page.getByRole("button", { name: "Add", exact: true }).click();
 		// Saving navigates back to the roles list.

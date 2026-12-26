@@ -1,5 +1,6 @@
 package com.operion.student.api;
 
+import com.operion.authorization.CampusScope;
 import com.operion.common.EnumParam;
 import jakarta.validation.Valid;
 import java.util.List;
@@ -39,15 +40,17 @@ public class TransferRequestController {
 	private final StudentEnrollmentRepository studentEnrollmentRepository;
 	private final TransferRequestRepository transferRequestRepository;
 	private final CampusRepository campusRepository;
+	private final CampusScope campusScope;
 
 	public TransferRequestController(TransferRequestService transferRequestService, StudentRepository studentRepository,
 			StudentEnrollmentRepository studentEnrollmentRepository, TransferRequestRepository transferRequestRepository,
-			CampusRepository campusRepository) {
+			CampusRepository campusRepository, CampusScope campusScope) {
 		this.transferRequestService = transferRequestService;
 		this.studentRepository = studentRepository;
 		this.studentEnrollmentRepository = studentEnrollmentRepository;
 		this.transferRequestRepository = transferRequestRepository;
 		this.campusRepository = campusRepository;
+		this.campusScope = campusScope;
 	}
 
 	@PostMapping("/api/v1/students/{studentId}/transfer-requests")
@@ -78,7 +81,7 @@ public class TransferRequestController {
 		} else {
 			throw new IllegalArgumentException("studentId or status must be provided");
 		}
-		return requests.stream().map(TransferRequestResponse::from).toList();
+		return requests.stream().filter(this::involvesAllowedCampus).map(TransferRequestResponse::from).toList();
 	}
 
 	@PostMapping("/api/v1/transfer-requests/{id}/approve")
@@ -93,6 +96,11 @@ public class TransferRequestController {
 		return TransferRequestResponse.from(transferRequestService.reject(findTransferRequest(id), TenantContext.getActorId()));
 	}
 
+	/** Both the sending and the receiving campus deal with a transfer. */
+	private boolean involvesAllowedCampus(TransferRequest request) {
+		return campusScope.allows(request.getFromCampus().getId()) || campusScope.allows(request.getToCampus().getId());
+	}
+
 	private Student findStudent(Long id) {
 		return studentRepository.findById(id).orElseThrow(() -> new IllegalArgumentException("No student with id " + id));
 	}
@@ -102,6 +110,7 @@ public class TransferRequestController {
 	}
 
 	private TransferRequest findTransferRequest(Long id) {
-		return transferRequestRepository.findById(id).orElseThrow(() -> new IllegalArgumentException("No transfer request with id " + id));
+		return transferRequestRepository.findById(id).filter(this::involvesAllowedCampus)
+				.orElseThrow(() -> new IllegalArgumentException("No transfer request with id " + id));
 	}
 }

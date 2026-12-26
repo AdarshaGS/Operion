@@ -55,11 +55,13 @@ test("starter pack: needs choose the modules once, template follows, go-live che
 	expect(needs.canSelectModules).toBe(true);
 	expect(needs.questions.map((question) => question.key)).toContain("TRANSPORT");
 
+	const before = (await api.get<MeResponse>("/api/v1/auth/me", owner.token)).disabledModules;
+
 	// Preview writes nothing; Payroll with HR declined forces HR on and says why.
 	const preview = await api.post<Recommendation>(`${BASE}/recommend`, { answers: { PAYROLL: true, HR: false } }, owner.token);
 	const hr = preview.modules.find((module) => module.code === "HR");
 	expect(hr).toMatchObject({ enabled: true, locked: true });
-	expect((await api.get<MeResponse>("/api/v1/auth/me", owner.token)).disabledModules).toEqual([]);
+	expect((await api.get<MeResponse>("/api/v1/auth/me", owner.token)).disabledModules).toEqual(before);
 
 	// Apply: no buses, no library, no payroll.
 	await api.post(`${BASE}/apply`, { answers: { TRANSPORT: false, LIBRARY: false, PAYROLL: false } }, owner.token);

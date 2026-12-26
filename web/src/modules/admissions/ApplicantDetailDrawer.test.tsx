@@ -11,6 +11,7 @@ vi.mock("../../api/admissions", async (importOriginal) => ({
 	getApplicantAssessment: vi.fn(),
 	saveApplicantAssessment: vi.fn(),
 	recordApplicantAdmissionFee: vi.fn(),
+	updateApplicantGuardianContact: vi.fn(),
 	getApplicantVerification: vi.fn(),
 	verifyApplicant: vi.fn(),
 }));
@@ -23,6 +24,7 @@ import {
 	listApplicantDocumentFiles,
 	listApplicantFollowUps,
 	recordApplicantAdmissionFee,
+	updateApplicantGuardianContact,
 	type AdmissionApplicantResponse,
 } from "../../api/admissions";
 import { ApplicantDetailDrawer } from "./ApplicantDetailDrawer";
@@ -135,6 +137,33 @@ describe("ApplicantDetailDrawer", () => {
 		await waitFor(() => expect(getApplicantAssessment).toHaveBeenCalled());
 		expect(screen.getByRole("button", { name: /save assessment/i })).toBeEnabled();
 		expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+	});
+
+	it("adds a guardian contact to a walk-in applicant who has none", async () => {
+		const walkIn = { ...applicant, status: "APPLICATION", guardianName: null, guardianPhone: null };
+		vi.mocked(updateApplicantGuardianContact).mockResolvedValue({ ...walkIn, guardianName: "Ravi Nair", guardianPhone: "9999900000" });
+		const onChanged = vi.fn();
+		render(<ApplicantDetailDrawer applicant={walkIn} onClose={() => {}} onChanged={onChanged} />);
+		fireEvent.click(screen.getByRole("button", { name: "Add guardian contact" }));
+		expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+		fireEvent.change(screen.getByLabelText(/guardian name/i), { target: { value: " Ravi Nair " } });
+		fireEvent.change(screen.getByLabelText(/guardian phone/i), { target: { value: "9999900000" } });
+		fireEvent.click(screen.getByRole("button", { name: "Save" }));
+		await waitFor(() =>
+			expect(updateApplicantGuardianContact).toHaveBeenCalledWith(7, { guardianName: "Ravi Nair", guardianPhone: "9999900000", guardianEmail: null }),
+		);
+		expect(await screen.findByText("Ravi Nair")).toBeInTheDocument();
+		expect(screen.getByRole("button", { name: "Edit guardian contact" })).toBeInTheDocument();
+		expect(onChanged).toHaveBeenCalled();
+	});
+
+	it("does not offer the guardian edit without STUDENT_MANAGE or on a closed application", () => {
+		const { unmount } = render(<ApplicantDetailDrawer applicant={{ ...applicant, status: "REJECTED" }} onClose={() => {}} onChanged={() => {}} />);
+		expect(screen.queryByRole("button", { name: /guardian contact/i })).not.toBeInTheDocument();
+		unmount();
+		grant("STUDENT_VIEW");
+		renderDrawer();
+		expect(screen.queryByRole("button", { name: /guardian contact/i })).not.toBeInTheDocument();
 	});
 
 	it("shows the readable fee mode, never the raw enum", () => {

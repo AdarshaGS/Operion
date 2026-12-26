@@ -4,6 +4,8 @@ import java.util.List;
 
 import com.operion.academic.ClassSectionImportService;
 import com.operion.academic.SectionRepository;
+import com.operion.authorization.AuthorizationDeniedException;
+import com.operion.authorization.CampusScope;
 import com.operion.authorization.RequirePermission;
 import com.operion.common.imports.ImportRowResult;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -27,21 +29,30 @@ public class ClassSectionImportController {
 
 	private final ClassSectionImportService classSectionImportService;
 	private final SectionRepository sectionRepository;
+	private final CampusScope campusScope;
 
-	public ClassSectionImportController(ClassSectionImportService classSectionImportService, SectionRepository sectionRepository) {
+	public ClassSectionImportController(ClassSectionImportService classSectionImportService, SectionRepository sectionRepository,
+			CampusScope campusScope) {
 		this.classSectionImportService = classSectionImportService;
 		this.sectionRepository = sectionRepository;
+		this.campusScope = campusScope;
 	}
 
 	@PostMapping("/import")
 	@RequirePermission("CLASS_MANAGE")
 	public List<ImportRowResult> importFile(@RequestParam("file") MultipartFile file,
 			@RequestParam(name = "validateOnly", defaultValue = "false") boolean validateOnly) {
+		// Rows can name any campus, so a campus-limited caller may not run it at all.
+		if (!campusScope.isUnrestricted()) {
+			throw new AuthorizationDeniedException("This import covers every campus, but your access is limited to some campuses");
+		}
 		return classSectionImportService.importFile(file, validateOnly);
 	}
 
 	@GetMapping("/export")
 	public List<ClassSectionExportResponse> export() {
-		return sectionRepository.findAll().stream().map(ClassSectionExportResponse::from).toList();
+		return sectionRepository.findAll().stream()
+				.filter(section -> campusScope.allows(section.getSchoolClass().getCampus().getId()))
+				.map(ClassSectionExportResponse::from).toList();
 	}
 }

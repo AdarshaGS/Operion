@@ -31,8 +31,9 @@ export class PlatformOrganisationDetailPage {
 		await this.page.getByRole("button", { name: "Start" }).click();
 	}
 
-	subscriptionRow(planName: string) {
-		return this.page.getByRole("table").nth(0).getByRole("row").filter({ hasText: planName });
+	/** The active subscription is a "Current plan" banner; the table below it only lists past ones. */
+	currentPlan(planName: string) {
+		return this.page.getByRole("heading", { name: planName });
 	}
 
 	async generateInvoice(input: { periodStart: string; periodEnd: string; dueDate: string; amount: string }) {
@@ -45,7 +46,7 @@ export class PlatformOrganisationDetailPage {
 	}
 
 	invoiceRow(periodStart: string) {
-		return this.page.getByRole("table").nth(1).getByRole("row").filter({ hasText: periodStart });
+		return this.page.getByRole("row").filter({ hasText: periodStart });
 	}
 
 	/** Generating now creates a DRAFT and opens its page (/platform/invoices/:id); Mark paid only exists on issued invoices. */

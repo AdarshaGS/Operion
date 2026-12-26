@@ -56,6 +56,17 @@ export interface TeacherAssignmentResponse {
 /** Metadata only - TEACHER_ASSIGNMENT_MANAGE records who teaches what, but no backend
  * endpoint filters attendance/exam/marks data by it (see e2e/README.md's "Known gaps"
  * section). Seeded here so the teacher fixture at least has a real assignment on record. */
+/** Only active staff can be assigned to teach, so a bare person needs a staff profile first. */
+export async function createStaffProfile(token: string, personId: number, campusId: number): Promise<{ id: number }> {
+	const tag = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
+	const designation = await api.post<{ id: number }>("/api/v1/designations", { name: `Teacher ${tag}` }, token);
+	return api.post<{ id: number }>(
+		"/api/v1/hr/staff",
+		{ personId, campusId, employeeCode: `E-${tag}`, designationId: designation.id, dateOfJoining: "2026-06-01", employmentType: "PERMANENT" },
+		token,
+	);
+}
+
 export function assignTeacher(
 	token: string,
 	sectionId: number,

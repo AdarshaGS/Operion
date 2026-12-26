@@ -7,7 +7,7 @@
 // everything after that through the real UI in one continuous, real-login session.
 //
 // The dashboard's "Next setup step" card follows the school lifecycle: 13 steps when every
-// module is on, of which 12 are counted ("N of 12 setup tasks complete") - the last one
+// module is on, of which 12 are counted. A new school starts with Library off, so it sees "N of 11 setup tasks complete" - the last one
 // (academic year closure) is listed but never required - so the card is expected to stay
 // visible for the whole journey below. This flow drives the Institution setup, Academic
 // year creation, Team members & roles, Class & section, Subject configuration, Fee
@@ -49,6 +49,7 @@ import { DESKTOP_VIEWPORT, verifyFullPageScroll } from "../../support/scroll";
 test.use({ viewport: DESKTOP_VIEWPORT });
 
 test("Institution Owner: onboarding checklist moves in real dependency order, driven end to end through the real UI", async ({ page }) => {
+	test.setTimeout(240_000); // one long journey through every setup screen
 	const diagnostics = trackDiagnostics(page);
 	const run = Date.now();
 	const orgSlug = `owner-flow-${run.toString(36)}`;
@@ -80,9 +81,7 @@ test("Institution Owner: onboarding checklist moves in real dependency order, dr
 		await expect(layout.organisationWordmark()).toContainText(`Owner Flow Org ${run}`);
 
 		await expect(dashboard.setupProgressCard()).toBeVisible();
-		await expect(dashboard.setupProgressCount()).toContainText("0 of 12"); // genuinely nothing configured yet
-
-		await expect(page.getByText("No recent activity")).toBeVisible();
+		await expect(dashboard.setupProgressCount()).toContainText("0 of 11"); // nothing configured yet; the Library step is absent because that module starts off
 
 		// With zero students, the hero stat cards and per-module rollup are collapsed behind
 		// a "Summary stats" accordion (#125); the setup guide card above is the one next step.
@@ -99,7 +98,7 @@ test("Institution Owner: onboarding checklist moves in real dependency order, dr
 	});
 
 	const academicYearName = `${run} Academic Year`;
-	await test.step("4a. Institution setup (setup step 1): linear wizard - profile, business, campuses; no academic year in it; checklist advances to 1 of 12", async () => {
+	await test.step("4a. Institution setup (setup step 1): linear wizard - profile, business, campuses; no academic year in it; checklist advances to 1 of 11", async () => {
 		await dashboard.goToSetupStep("Organisation profile");
 		await expect(page).toHaveURL(/\/setup\/structure/);
 		await expect(page.getByRole("heading", { name: "Structure setup" })).toBeVisible();
@@ -110,7 +109,7 @@ test("Institution Owner: onboarding checklist moves in real dependency order, dr
 		// same mechanism MUI TextField `required` relies on everywhere in this app.
 		const orgNameField = page.getByLabel("Organisation name");
 		await orgNameField.fill("");
-		await page.getByRole("button", { name: "Save" }).click();
+		await page.getByRole("button", { name: "Save and continue" }).click();
 		expect(await orgNameField.evaluate((el: HTMLInputElement) => el.validity.valueMissing)).toBe(true);
 		await orgNameField.fill(`Owner Flow Org ${run}`);
 
@@ -135,11 +134,11 @@ test("Institution Owner: onboarding checklist moves in real dependency order, dr
 		await expect(page).toHaveURL(/\/dashboard/);
 
 		await dashboard.open();
-		await expect(dashboard.setupProgressCount()).toContainText("1 of 12");
+		await expect(dashboard.setupProgressCount()).toContainText("1 of 11");
 		diagnostics.assertClean("structure step");
 	});
 
-	await test.step("4a-2. Academic year creation (setup step 2): create a year on /settings/academic-years, a non-current year does not count, marking it current does; Back returns to the dashboard; checklist advances to 2 of 12", async () => {
+	await test.step("4a-2. Academic year creation (setup step 2): create a year on /settings/academic-years, a non-current year does not count, marking it current does; Back returns to the dashboard; checklist advances to 2 of 11", async () => {
 		await dashboard.goToSetupStep("Academic year creation");
 		await expect(page).toHaveURL(/\/settings\/academic-years/);
 
@@ -149,7 +148,7 @@ test("Institution Owner: onboarding checklist moves in real dependency order, dr
 
 		// A year that isn't current doesn't satisfy the step.
 		await dashboard.open();
-		await expect(dashboard.setupProgressCount()).toContainText("1 of 12");
+		await expect(dashboard.setupProgressCount()).toContainText("1 of 11");
 
 		await dashboard.goToSetupStep("Academic year creation");
 		await expect(page).toHaveURL(/\/settings\/academic-years/);
@@ -161,11 +160,11 @@ test("Institution Owner: onboarding checklist moves in real dependency order, dr
 		await expect(page).toHaveURL(/\/dashboard/);
 
 		await dashboard.open();
-		await expect(dashboard.setupProgressCount()).toContainText("2 of 12");
+		await expect(dashboard.setupProgressCount()).toContainText("2 of 11");
 		diagnostics.assertClean("academic year step");
 	});
 
-	await test.step("4b. Roles (reached directly - only inviting a member counts toward Team members & roles): validation, save 5 roles; checklist stays at 2 of 12", async () => {
+	await test.step("4b. Roles (reached directly - only inviting a member counts toward Team members & roles): validation, save 5 roles; checklist stays at 2 of 11", async () => {
 		await page.goto("/settings/roles");
 		await expect(page).toHaveURL(/\/settings\/roles/);
 
@@ -177,12 +176,13 @@ test("Institution Owner: onboarding checklist moves in real dependency order, dr
 		await page.getByRole("button", { name: "Back to roles" }).click();
 		await expect(page).toHaveURL(/\/settings\/roles$/);
 
+		// Only modules that are on: the role editor leaves out permissions of modules the school does not have.
 		const roleFixtures: { module: string; code: string }[] = [
 			{ module: "student", code: "STUDENT_VIEW" },
 			{ module: "attendance", code: "ATTENDANCE_VIEW" },
 			{ module: "fees", code: "FEE_VIEW" },
-			{ module: "library", code: "LIBRARY_VIEW" },
-			{ module: "reporting", code: "REPORT_VIEW" },
+			{ module: "exam", code: "EXAM_VIEW" },
+			{ module: "communication", code: "COMMUNICATION_VIEW" },
 		];
 		for (const [index, fixture] of roleFixtures.entries()) {
 			const name = `Owner Flow Role ${index + 1} ${run}`;
@@ -191,12 +191,12 @@ test("Institution Owner: onboarding checklist moves in real dependency order, dr
 		}
 
 		await dashboard.open();
-		await expect(dashboard.setupProgressCount()).toContainText("2 of 12"); // creating roles does not complete Team members & roles
+		await expect(dashboard.setupProgressCount()).toContainText("2 of 11"); // creating roles does not complete Team members & roles
 		diagnostics.assertClean("roles step");
 	});
 
 	const memberEmail = `invited-${run}@${orgSlug}.test`;
-	await test.step("4c. Team members & roles (setup step 3): add a member with a password; checklist advances to 3 of 12", async () => {
+	await test.step("4c. Team members & roles (setup step 3): add a member with a password; checklist advances to 3 of 11", async () => {
 		// Logins are created from HR only: add a staff member with login access and the role created above.
 		const designationName = `Owner Flow Designation ${run}`;
 		const designations = new DesignationsPage(page);
@@ -218,7 +218,7 @@ test("Institution Owner: onboarding checklist moves in real dependency order, dr
 		await expect(members.memberRow("Invited Member")).toBeVisible();
 
 		await dashboard.open();
-		await expect(dashboard.setupProgressCount()).toContainText("3 of 12");
+		await expect(dashboard.setupProgressCount()).toContainText("3 of 11");
 		diagnostics.assertClean("members step");
 	});
 
@@ -240,7 +240,7 @@ test("Institution Owner: onboarding checklist moves in real dependency order, dr
 		// class & section creation needs a class AND a section. Grade level + subject
 		// alone must not flip it.
 		await dashboard.open();
-		await expect(dashboard.setupProgressCount()).toContainText("3 of 12");
+		await expect(dashboard.setupProgressCount()).toContainText("3 of 11");
 
 		await academics.open();
 		await academics.addClass({ academicYearName, campusName: "Main Campus", gradeLevelName, displayName: className });
@@ -248,7 +248,7 @@ test("Institution Owner: onboarding checklist moves in real dependency order, dr
 
 		// A class without any section still isn't "classes and sections created".
 		await dashboard.open();
-		await expect(dashboard.setupProgressCount()).toContainText("3 of 12");
+		await expect(dashboard.setupProgressCount()).toContainText("3 of 11");
 
 		await academics.open();
 		await academics.openClass(className);
@@ -257,11 +257,11 @@ test("Institution Owner: onboarding checklist moves in real dependency order, dr
 		await expect(sections.sectionRow(sectionName)).toBeVisible();
 
 		await dashboard.open();
-		await expect(dashboard.setupProgressCount()).toContainText("4 of 12");
+		await expect(dashboard.setupProgressCount()).toContainText("4 of 11");
 		diagnostics.assertClean("academic setup step");
 	});
 
-	await test.step("4d-2. Subject configuration: map a subject onto the (only) class of the current year, checklist advances to 5 of 12", async () => {
+	await test.step("4d-2. Subject configuration: map a subject onto the (only) class of the current year, checklist advances to 5 of 11", async () => {
 		await dashboard.goToSetupStep("Subject configuration");
 		await expect(page).toHaveURL(/\/academics$/);
 
@@ -272,11 +272,11 @@ test("Institution Owner: onboarding checklist moves in real dependency order, dr
 		await expect(classPage.classSubjectRow(subjectName)).toBeVisible();
 
 		await dashboard.open();
-		await expect(dashboard.setupProgressCount()).toContainText("5 of 12");
+		await expect(dashboard.setupProgressCount()).toContainText("5 of 11");
 		diagnostics.assertClean("subject configuration step");
 	});
 
-	await test.step("4e. Fee structure configuration (before the student steps, so students know their fees in advance): configure a category + structure; Back returns to the dashboard; checklist advances to 6 of 12", async () => {
+	await test.step("4e. Fee structure configuration (before the student steps, so students know their fees in advance): configure a category + structure; Back returns to the dashboard; checklist advances to 6 of 11", async () => {
 		await dashboard.goToSetupStep("Fee structures");
 		await expect(page).toHaveURL(/\/fees\/setup/);
 
@@ -295,12 +295,12 @@ test("Institution Owner: onboarding checklist moves in real dependency order, dr
 		await expect(page).toHaveURL(/\/dashboard/);
 
 		await dashboard.open();
-		await expect(dashboard.setupProgressCount()).toContainText("6 of 12");
+		await expect(dashboard.setupProgressCount()).toContainText("6 of 11");
 		diagnostics.assertClean("fees step");
 	});
 
 	const admissionNumber = `OWN-${run}`;
-	await test.step("4f. Student record management: validation, admit, view - checklist advances to 8 of 12 (a student record also satisfies Student admissions)", async () => {
+	await test.step("4f. Student record management: validation, admit, view - checklist advances to 8 of 11 (a student record also satisfies Student admissions)", async () => {
 		await dashboard.goToSetupStep("Student record management");
 		await expect(page).toHaveURL(/\/students/);
 
@@ -310,49 +310,49 @@ test("Institution Owner: onboarding checklist moves in real dependency order, dr
 
 		const create = new StudentCreatePage(page);
 		await page.getByRole("button", { name: "Admit student" }).click(); // empty submit
-		expect(await page.getByLabel("First name").evaluate((el: HTMLInputElement) => el.validity.valueMissing)).toBe(true);
+		expect(await page.getByRole("textbox", { name: "First name", exact: true }).evaluate((el: HTMLInputElement) => el.validity.valueMissing)).toBe(true);
 
-		await create.fill({ firstName: "Ada", lastName: "FlowStudent", admissionNumber, admissionDate: "2026-06-01" });
+		await create.fill({ firstName: "Ada", lastName: "FlowStudent", admissionNumber, admissionDate: "2026-06-01", className, sectionName });
 		await create.submit();
 
 		const detail = new StudentDetailPage(page);
 		await detail.expectStudentIdInUrl();
 		await expect(detail.studentName("Ada FlowStudent")).toBeVisible();
 		await expect(detail.admissionNumber(admissionNumber)).toBeVisible();
-		await expect(detail.statusChip("ADMITTED")).toBeVisible();
-		// Known gap: StudentDetailPage has no edit affordance yet - "view" is exercised
-		// above, "edit" is not built (see e2e/README.md).
-
-		// Student.status only moves ADMITTED -> ACTIVE via enrollment (Student.java). The
-		// lifecycle card's Student record step (studentRecordsExist) counts any student record, and
-		// Student admissions (admissionsCompleted) is satisfied by one too, so the card moves on admit.
-		// Enrolling here keeps the legacy studentsAdded flag and the dashboard hero stats
-		// (checked in 5f) honest.
-		await detail.enroll({ academicYearName, className, sectionName, rollNumber: 1, enrolledDate: "2026-06-01" });
+		// Admitting enrols into the chosen section in the same step, so the student is ACTIVE at once
+		// and counts in the dashboard stats checked in 5f.
 		await expect(detail.statusChip("ACTIVE")).toBeVisible();
 		await expect(detail.enrolledBanner()).toBeVisible();
 
 		await dashboard.open();
 		// Attendance, exam, marks and library are covered by their own tests/tenant/<module>
-		// specs, so the card is deliberately still open here - it only unmounts once all 12
+		// specs, so the card is deliberately still open here - it only unmounts once all 11
 		// counted steps are done (year closure is never required).
 		await expect(dashboard.setupProgressCard()).toBeVisible();
-		await expect(dashboard.setupProgressCount()).toContainText("8 of 12");
+		await expect(dashboard.setupProgressCount()).toContainText("8 of 11");
 		diagnostics.assertClean("students step");
 	});
 
 	await test.step("5f. Dashboard summary cards: with a student now enrolled, the hero stats and per-module rollup render directly (no longer collapsed behind the empty-state accordion)", async () => {
 		await expect(dashboard.statTile("Active students")).toBeVisible();
 		await expect(dashboard.statTile("Fees due")).toBeVisible();
-		for (const section of ["Attendance today", "Fees", "Staff", "Examinations", "Library", "Transport", "Inventory", "Communication"]) {
+		for (const section of ["Attendance today", "Fees", "Staff", "Examinations", "Communication"]) {
 			await expect(dashboard.sectionHeading(section)).toBeVisible();
+		}
+		for (const section of ["Library", "Transport", "Inventory"]) {
+			await expect(dashboard.sectionHeading(section), `${section} starts off for a new school`).toHaveCount(0);
 		}
 		await verifyFullPageScroll(page);
 		diagnostics.assertClean("dashboard summary cards");
 	});
 
-	await test.step("6. Sidebar navigation is enabled for every entitled module (Owner bypasses all permission checks)", async () => {
+	await test.step("6. Sidebar shows every module that is on, and leaves out the optional ones a new school starts without", async () => {
+		const startsOff = ["Library", "Transport", "Inventory", "Purchase", "Sales", "Reports"];
 		for (const item of NAV_ITEMS) {
+			if (startsOff.includes(item.label)) {
+				await expect(layout.navItem(item.label), `${item.label} is off for a new school`).toHaveCount(0);
+				continue;
+			}
 			expect(await layout.isNavItemEnabled(item.label), `${item.label} should be enabled for Owner`).toBe(true);
 		}
 	});

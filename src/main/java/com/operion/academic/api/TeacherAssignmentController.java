@@ -10,6 +10,7 @@ import com.operion.academic.SubjectRepository;
 import com.operion.academic.TeacherAssignment;
 import com.operion.academic.TeacherAssignmentRepository;
 import com.operion.academic.TeacherAssignmentType;
+import com.operion.authorization.CampusScope;
 import com.operion.authorization.RequirePermission;
 import com.operion.common.EnumParam;
 import com.operion.common.InvalidRequestException;
@@ -31,15 +32,17 @@ public class TeacherAssignmentController {
 	private final SectionRepository sectionRepository;
 	private final SubjectRepository subjectRepository;
 	private final PersonRepository personRepository;
+	private final CampusScope campusScope;
 
 	public TeacherAssignmentController(AcademicService academicService,
 			TeacherAssignmentRepository teacherAssignmentRepository, SectionRepository sectionRepository,
-			SubjectRepository subjectRepository, PersonRepository personRepository) {
+			SubjectRepository subjectRepository, PersonRepository personRepository, CampusScope campusScope) {
 		this.academicService = academicService;
 		this.teacherAssignmentRepository = teacherAssignmentRepository;
 		this.sectionRepository = sectionRepository;
 		this.subjectRepository = subjectRepository;
 		this.personRepository = personRepository;
+		this.campusScope = campusScope;
 	}
 
 	@PostMapping("/api/v1/sections/{sectionId}/teacher-assignments")
@@ -70,6 +73,7 @@ public class TeacherAssignmentController {
 	@GetMapping("/api/v1/teachers/{personId}/assignments")
 	public List<TeacherAssignmentResponse> listForTeacher(@PathVariable Long personId) {
 		return teacherAssignmentRepository.findByTeacherPersonId(personId).stream()
+				.filter(assignment -> campusScope.allows(campusIdOf(assignment)))
 				.map(TeacherAssignmentResponse::from)
 				.toList();
 	}
@@ -79,6 +83,11 @@ public class TeacherAssignmentController {
 	public TeacherAssignmentResponse end(@PathVariable Long id, @Valid @RequestBody EndTeacherAssignmentRequest request) {
 		TeacherAssignment assignment = teacherAssignmentRepository.findById(id)
 				.orElseThrow(() -> new IllegalArgumentException("No teacher assignment with id " + id));
+		campusScope.requireCampus(campusIdOf(assignment), "No teacher assignment with id " + id);
 		return TeacherAssignmentResponse.from(academicService.endTeacherAssignment(assignment, request.endDate()));
+	}
+
+	private static Long campusIdOf(TeacherAssignment assignment) {
+		return assignment.getSection().getSchoolClass().getCampus().getId();
 	}
 }

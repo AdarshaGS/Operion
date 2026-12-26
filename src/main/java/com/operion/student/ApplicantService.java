@@ -63,6 +63,12 @@ public class ApplicantService {
 	/** {@code targetAcademicYearId} is optional; when given it must be a year of the caller's organisation (the
 	 * tenant filter hides other organisations' years, so a foreign id reads as "not found"). */
 	public Applicant inquire(Person person, LocalDate inquiryDate, String source, String notes, Long targetAcademicYearId) {
+		return inquire(person, inquiryDate, source, notes, targetAcademicYearId, null, null, null);
+	}
+
+	/** The guardian contact is optional here; verification later requires a name and phone. */
+	public Applicant inquire(Person person, LocalDate inquiryDate, String source, String notes, Long targetAcademicYearId,
+			String guardianName, String guardianPhone, String guardianEmail) {
 		requireNotFuture(inquiryDate, "Inquiry date");
 		if (targetAcademicYearId != null
 				&& academicYearRepository.findById(targetAcademicYearId).isEmpty()) {
@@ -75,7 +81,32 @@ public class ApplicantService {
 		if (targetAcademicYearId != null) {
 			applicant.assignTargetAcademicYear(targetAcademicYearId);
 		}
+		applicant.recordGuardianContact(blankToNull(guardianName), blankToNull(guardianPhone), blankToNull(guardianEmail));
 		return applicantRepository.save(applicant);
+	}
+
+	/** Adds or corrects the guardian contact of an open application; a verified record has to be verified again. */
+	@Transactional
+	public Applicant updateGuardianContact(Long applicantId, String guardianName, String guardianPhone, String guardianEmail) {
+		Applicant applicant = applicantRepository.findByIdForUpdate(applicantId)
+				.orElseThrow(() -> new IllegalArgumentException("No applicant with id " + applicantId));
+		if (!ApplicantStatus.OPEN.contains(applicant.getStatus())) {
+			throw new IllegalStateException("The guardian contact cannot be changed for an applicant who is " + applicant.getStatus());
+		}
+		String name = blankToNull(guardianName);
+		String phone = blankToNull(guardianPhone);
+		if (name == null || phone == null) {
+			throw new InvalidRequestException("Guardian name and phone are required");
+		}
+		applicant.recordGuardianContact(name, phone, blankToNull(guardianEmail));
+		Applicant saved = applicantRepository.save(applicant);
+		// The contact details themselves stay out of the audit trail.
+		auditLogService.record("Applicant", applicantId, "APPLICANT_GUARDIAN_CONTACT_UPDATED", null, null);
+		return saved;
+	}
+
+	private static String blankToNull(String value) {
+		return value == null || value.isBlank() ? null : value.trim();
 	}
 
 	/** Allows one day of slack so a school ahead of the server's timezone can still record "today". */

@@ -18,7 +18,8 @@ import Typography from "@mui/material/Typography";
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
 import PrintIcon from "@mui/icons-material/Print";
 import PictureAsPdfIcon from "@mui/icons-material/PictureAsPdf";
-import { resolveAssetUrl } from "../../api/assets";
+import { assetPath } from "../../api/assets";
+import { useAssetUrl } from "../../api/useAssetUrl";
 import { ApiError } from "../../api/client";
 import {
   downloadReportCardPdf,
@@ -55,6 +56,12 @@ export function ReportCardPrintPage() {
       )
       .finally(() => setLoading(false));
   }, [reportCardId]);
+
+  const logo = useAssetUrl(assetPath(data?.logoRef));
+  const signature = useAssetUrl(assetPath(data?.signatureRef));
+  const stamp = useAssetUrl(assetPath(data?.stampRef));
+  // Printing before the images arrive would leave them off the page.
+  const imagesLoading = logo.loading || signature.loading || stamp.loading;
 
   if (loading) {
     return (
@@ -101,6 +108,7 @@ export function ReportCardPrintPage() {
           <Button
             variant="contained"
             startIcon={<PrintIcon />}
+            disabled={imagesLoading}
             onClick={() => window.print()}
           >
             Print
@@ -133,10 +141,10 @@ export function ReportCardPrintPage() {
           spacing={0.5}
           sx={{ mb: 2, alignItems: "center", textAlign: "center" }}
         >
-          {data.logoRef && (
+          {logo.src && (
             <Box
               component="img"
-              src={resolveAssetUrl(data.logoRef)}
+              src={logo.src}
               alt="Logo"
               sx={{ maxHeight: 64, objectFit: "contain", mb: 1 }}
             />
@@ -247,10 +255,10 @@ export function ReportCardPrintPage() {
           }}
         >
           <Box sx={{ textAlign: "center" }}>
-            {data.signatureRef && (
+            {signature.src && (
               <Box
                 component="img"
-                src={resolveAssetUrl(data.signatureRef)}
+                src={signature.src}
                 alt="Signature"
                 sx={{ maxHeight: 48, objectFit: "contain" }}
               />
@@ -260,10 +268,10 @@ export function ReportCardPrintPage() {
             </Typography>
           </Box>
           <Box sx={{ textAlign: "center" }}>
-            {data.stampRef && (
+            {stamp.src && (
               <Box
                 component="img"
-                src={resolveAssetUrl(data.stampRef)}
+                src={stamp.src}
                 alt="Stamp"
                 sx={{ maxHeight: 48, objectFit: "contain" }}
               />

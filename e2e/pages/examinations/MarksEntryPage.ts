@@ -20,6 +20,13 @@ export class MarksEntryPage {
 		if (remarks) await row.getByRole("textbox").fill(remarks);
 	}
 
+	/** Every present student needs a mark before the sheet can be submitted, so fill whoever is still blank. */
+	async fillBlankMarks(marksObtained: number) {
+		for (const input of await this.page.getByRole("row").getByRole("spinbutton").all()) {
+			if ((await input.inputValue()) === "") await input.fill(String(marksObtained));
+		}
+	}
+
 	async submitMarks() {
 		await this.page.getByRole("button", { name: "Submit marks" }).click();
 	}

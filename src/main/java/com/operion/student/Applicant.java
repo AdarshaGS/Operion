@@ -114,6 +114,11 @@ public class Applicant extends TenantScopedEntity {
 
 	public void recordInquiryDetails(GradeLevel desiredGrade, String guardianName, String guardianPhone, String guardianEmail) {
 		this.desiredGrade = desiredGrade;
+		recordGuardianContact(guardianName, guardianPhone, guardianEmail);
+	}
+
+	/** Changes what was verified, so any verification is cleared. */
+	public void recordGuardianContact(String guardianName, String guardianPhone, String guardianEmail) {
 		this.guardianName = guardianName;
 		this.guardianPhone = guardianPhone;
 		this.guardianEmail = guardianEmail;

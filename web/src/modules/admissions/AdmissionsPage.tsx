@@ -64,7 +64,7 @@ import { DOC_TYPES, STATUS_FILTERS, allowedNextStages, stageNeedsReason, docLabe
 const SLUG_KEY = "operion.admissions.orgSlug";
 // The backend clamps the page size to 100, so a search can only ever look at the first 100 rows of the selected status.
 const SEARCH_FETCH_SIZE = 100;
-const NEW_APPLICANT = { firstName: "", lastName: "", dateOfBirth: "", gender: "", phone: "", email: "", source: "", notes: "" };
+const NEW_APPLICANT = { firstName: "", lastName: "", dateOfBirth: "", gender: "", phone: "", email: "", source: "", notes: "", guardianName: "", guardianPhone: "", guardianEmail: "" };
 const CONVERT_FORM = { admissionNumber: "", admissionDate: "", admissionSource: "", previousSchool: "", tcNumber: "", entranceScore: "" };
 
 function todayIso(): string {
@@ -205,6 +205,9 @@ export function AdmissionsPage() {
 				source: addForm.source || null,
 				notes: addForm.notes || null,
 				targetAcademicYearId: addYearId ? Number(addYearId) : null,
+				guardianName: addForm.guardianName.trim() || null,
+				guardianPhone: addForm.guardianPhone.trim() || null,
+				guardianEmail: addForm.guardianEmail.trim() || null,
 			});
 			setAddForm(NEW_APPLICANT);
 			setAddOpen(false);
@@ -685,6 +688,18 @@ export function AdmissionsPage() {
 						<Stack direction="row" spacing={2}>
 							<TextField label="Phone" value={addForm.phone} onChange={setAddField("phone")} fullWidth />
 							<TextField label="Email" type="email" value={addForm.email} onChange={setAddField("email")} fullWidth />
+						</Stack>
+						<TextField
+							label="Guardian name"
+							value={addForm.guardianName}
+							onChange={setAddField("guardianName")}
+							helperText="Guardian name and phone are needed before the record can be verified"
+							slotProps={{ htmlInput: { maxLength: 200 } }}
+							fullWidth
+						/>
+						<Stack direction="row" spacing={2}>
+							<TextField label="Guardian phone" type="tel" value={addForm.guardianPhone} onChange={setAddField("guardianPhone")} slotProps={{ htmlInput: { maxLength: 30 } }} fullWidth />
+							<TextField label="Guardian email" type="email" value={addForm.guardianEmail} onChange={setAddField("guardianEmail")} slotProps={{ htmlInput: { maxLength: 200 } }} fullWidth />
 						</Stack>
 						<TextField select label="Admission for year" value={addYearId} onChange={(e) => setAddYearId(e.target.value)} slotProps={SHOW_EMPTY_OPTION} fullWidth>
 							<MenuItem value="">Not set</MenuItem>

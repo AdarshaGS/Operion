@@ -2,6 +2,7 @@
 // mapped to classes, teacher assignment, working calendar / holidays / events, school timing.
 import { test, expect } from "@playwright/test";
 import { createPerson } from "../../../api/organisations";
+import { createStaffProfile } from "../../../api/roles";
 import { addStudent, createWorld, del, get, makeUser, must, patch, post, uid, type World } from "../../../api/pb-helpers";
 
 let w: World;
@@ -157,6 +158,7 @@ test.describe("Subjects mapped to classes, and teacher assignment", () => {
 
 	test("a teacher is assigned to a section (homeroom and subject), listed both ways, and the assignment can be ended", async () => {
 		const teacher = await createPerson(w.ownerToken, { firstName: "Tea", lastName: uid("") });
+		await createStaffProfile(w.ownerToken, teacher.id, w.campusId);
 		const home = await post(`/api/v1/sections/${w.sectionId}/teacher-assignments`, w.ownerToken, { teacherPersonId: teacher.id, assignmentType: "HOMEROOM", startDate: "2026-06-01" });
 		expect(home.status).toBe(200);
 		const subj = await post(`/api/v1/sections/${w.sectionId}/teacher-assignments`, w.ownerToken, { teacherPersonId: teacher.id, subjectId: w.subjectId, assignmentType: "SUBJECT", startDate: "2026-06-01" });
@@ -169,13 +171,18 @@ test.describe("Subjects mapped to classes, and teacher assignment", () => {
 		expect(ended.status).toBe(200);
 	});
 
-	test("assigning a new homeroom teacher replaces the previous one (one ACTIVE homeroom per section, history kept)", async () => {
+	test("a section has one class teacher: a second is refused until the first is ended, and history is kept", async () => {
 		const { klass } = await newClass();
 		const sec = await must(post(`/api/v1/school-classes/${klass.id}/sections`, w.ownerToken, { name: "H", capacity: 10, room: "R" }), "section");
 		const t1 = await createPerson(w.ownerToken, { firstName: "H1", lastName: uid("") });
 		const t2 = await createPerson(w.ownerToken, { firstName: "H2", lastName: uid("") });
-		expect((await post(`/api/v1/sections/${sec.id}/teacher-assignments`, w.ownerToken, { teacherPersonId: t1.id, assignmentType: "HOMEROOM", startDate: "2026-06-01" })).status).toBe(200);
-		const second = await post(`/api/v1/sections/${sec.id}/teacher-assignments`, w.ownerToken, { teacherPersonId: t2.id, assignmentType: "HOMEROOM", startDate: "2026-07-01" });
+		for (const t of [t1, t2]) await createStaffProfile(w.ownerToken, t.id, w.campusId);
+		const first = await post(`/api/v1/sections/${sec.id}/teacher-assignments`, w.ownerToken, { teacherPersonId: t1.id, assignmentType: "HOMEROOM", startDate: "2026-06-01" });
+		expect(first.status).toBe(200);
+		const assignSecond = () => post(`/api/v1/sections/${sec.id}/teacher-assignments`, w.ownerToken, { teacherPersonId: t2.id, assignmentType: "HOMEROOM", startDate: "2026-07-01" });
+		expect((await assignSecond()).status).toBe(409);
+		expect((await post(`/api/v1/teacher-assignments/${first.body.id}/end`, w.ownerToken, { endDate: "2026-06-30" })).status).toBe(200);
+		const second = await assignSecond();
 		expect(second.status).toBe(200);
 		const rows = (await get(`/api/v1/sections/${sec.id}/teacher-assignments`, w.ownerToken)).body.filter((a: any) => a.assignmentType === "HOMEROOM");
 		expect(rows.filter((a: any) => a.status === "ACTIVE").map((a: any) => a.teacherPersonId)).toEqual([t2.id]);

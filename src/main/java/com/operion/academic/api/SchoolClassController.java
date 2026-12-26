@@ -8,6 +8,7 @@ import com.operion.academic.GradeLevelRepository;
 import com.operion.academic.SchoolClass;
 import com.operion.academic.SchoolClassRepository;
 import com.operion.academic.SchoolClassStatus;
+import com.operion.authorization.CampusScope;
 import com.operion.authorization.RequirePermission;
 import com.operion.common.EnumParam;
 import com.operion.organisation.AcademicYear;
@@ -36,21 +37,25 @@ public class SchoolClassController {
 	private final CampusRepository campusRepository;
 	private final GradeLevelRepository gradeLevelRepository;
 	private final StudentEnrollmentRepository studentEnrollmentRepository;
+	private final CampusScope campusScope;
 
 	public SchoolClassController(AcademicService academicService, SchoolClassRepository schoolClassRepository,
 			AcademicYearRepository academicYearRepository, CampusRepository campusRepository,
-			GradeLevelRepository gradeLevelRepository, StudentEnrollmentRepository studentEnrollmentRepository) {
+			GradeLevelRepository gradeLevelRepository, StudentEnrollmentRepository studentEnrollmentRepository,
+			CampusScope campusScope) {
 		this.studentEnrollmentRepository = studentEnrollmentRepository;
 		this.academicService = academicService;
 		this.schoolClassRepository = schoolClassRepository;
 		this.academicYearRepository = academicYearRepository;
 		this.campusRepository = campusRepository;
 		this.gradeLevelRepository = gradeLevelRepository;
+		this.campusScope = campusScope;
 	}
 
 	@PostMapping
 	@RequirePermission("CLASS_MANAGE")
 	public SchoolClassResponse create(@Valid @RequestBody CreateSchoolClassRequest request) {
+		campusScope.requireCampus(request.campusId(), "No campus with id " + request.campusId());
 		AcademicYear academicYear = academicYearRepository.findById(request.academicYearId())
 				.orElseThrow(() -> new IllegalArgumentException("No academic year with id " + request.academicYearId()));
 		Campus campus = campusRepository.findById(request.campusId())
@@ -66,26 +71,26 @@ public class SchoolClassController {
 	public List<SchoolClassResponse> list(@RequestParam(required = false) Long academicYearId,
 			@RequestParam(required = false) Long campusId) {
 		List<SchoolClass> schoolClasses = schoolClassRepository.findScoped(academicYearId, campusId);
-		return schoolClasses.stream().map(SchoolClassResponse::from).toList();
+		return schoolClasses.stream().filter(sc -> campusScope.allows(sc.getCampus().getId())).map(SchoolClassResponse::from).toList();
 	}
 
-	@PostMapping("/{id}/status")
+	@PostMapping("/{classId}/status")
 	@RequirePermission("CLASS_MANAGE")
-	public SchoolClassResponse changeStatus(@PathVariable Long id, @RequestBody ChangeStatusRequest request) {
-		SchoolClass schoolClass = schoolClassRepository.findById(id)
-				.orElseThrow(() -> new IllegalArgumentException("No school class with id " + id));
+	public SchoolClassResponse changeStatus(@PathVariable Long classId, @RequestBody ChangeStatusRequest request) {
+		SchoolClass schoolClass = schoolClassRepository.findById(classId)
+				.orElseThrow(() -> new IllegalArgumentException("No school class with id " + classId));
 		SchoolClassStatus status = EnumParam.parse(SchoolClassStatus.class, request.status());
-		if (status == SchoolClassStatus.INACTIVE && studentEnrollmentRepository.existsBySectionSchoolClassIdAndCurrentTrue(id)) {
+		if (status == SchoolClassStatus.INACTIVE && studentEnrollmentRepository.existsBySectionSchoolClassIdAndCurrentTrue(classId)) {
 			throw new IllegalStateException("Class has students currently enrolled and cannot be deactivated");
 		}
 		return SchoolClassResponse.from(academicService.changeSchoolClassStatus(schoolClass, status));
 	}
 
-	@PatchMapping("/{id}")
+	@PatchMapping("/{classId}")
 	@RequirePermission("CLASS_MANAGE")
-	public SchoolClassResponse update(@PathVariable Long id, @Valid @RequestBody UpdateSchoolClassRequest request) {
-		SchoolClass schoolClass = schoolClassRepository.findById(id)
-				.orElseThrow(() -> new IllegalArgumentException("No school class with id " + id));
+	public SchoolClassResponse update(@PathVariable Long classId, @Valid @RequestBody UpdateSchoolClassRequest request) {
+		SchoolClass schoolClass = schoolClassRepository.findById(classId)
+				.orElseThrow(() -> new IllegalArgumentException("No school class with id " + classId));
 		return SchoolClassResponse.from(academicService.updateSchoolClassDisplayName(schoolClass, request.displayName()));
 	}
 }

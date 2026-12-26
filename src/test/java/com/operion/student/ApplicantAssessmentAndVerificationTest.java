@@ -19,6 +19,7 @@ import com.operion.common.InvalidRequestException;
 import com.operion.common.JpaConfig;
 import com.operion.common.MultiTenancyConfig;
 import com.operion.common.TenantContext;
+import com.operion.identity.Person;
 import com.operion.identity.PersonRepository;
 import com.operion.organisation.Organisation;
 import com.operion.organisation.OrganisationRepository;
@@ -239,6 +240,57 @@ class ApplicantAssessmentAndVerificationTest {
 		tx.execute(s -> documentService.upload(a.getId(), "PHOTO", "ref-9", "p.pdf", "application/pdf"));
 		assertThatThrownBy(() -> verifyRecord(a, null)).isInstanceOf(IllegalStateException.class);
 		assertThat(reload(a).isVerified()).isFalse();
+	}
+
+	private Applicant walkIn(String slug, String guardianName, String guardianPhone) {
+		Organisation organisation = organisationRepository.save(new Organisation("School", "School Trust", slug));
+		TenantContext.set(organisation.getId(), ACTOR);
+		Person person = new Person("Meera", "Nair");
+		person.setDateOfBirth(LocalDate.of(2018, 4, 2));
+		Person saved = personRepository.save(person);
+		return applicantService.inquire(saved, LocalDate.now(), "Walk-in", null, null, guardianName, guardianPhone, " ");
+	}
+
+	@Test
+	void aWalkInEnteredWithAGuardianCanBeVerified() {
+		Applicant a = walkIn("a4-walkin", " Ravi Nair ", "9999900000");
+		assertThat(reload(a).getGuardianName()).isEqualTo("Ravi Nair");
+		assertThat(reload(a).getGuardianEmail()).isNull();
+		move(a, ApplicantStatus.APPLICATION);
+		uploadAndVerifyRequiredDocs(a);
+		verifyRecord(a, null);
+		assertThat(reload(a).isVerified()).isTrue();
+	}
+
+	@Test
+	void aGuardianAddedLaterUnblocksVerificationAndAChangeClearsIt() {
+		Applicant a = walkIn("a4-walkin-later", null, null);
+		move(a, ApplicantStatus.APPLICATION);
+		uploadAndVerifyRequiredDocs(a);
+		assertThatThrownBy(() -> verifyRecord(a, null)).isInstanceOf(IllegalStateException.class).hasMessageContaining("Guardian");
+		assertThatThrownBy(() -> applicantService.updateGuardianContact(a.getId(), "Ravi Nair", " ", null))
+				.isInstanceOf(InvalidRequestException.class);
+
+		applicantService.updateGuardianContact(a.getId(), "Ravi Nair", "9999900000", null);
+		verifyRecord(a, null);
+		assertThat(reload(a).isVerified()).isTrue();
+
+		applicantService.updateGuardianContact(a.getId(), "Ravi Nair", "8888800000", null);
+		assertThat(reload(a).isVerified()).isFalse();
+		assertThat(auditLogRepository.findAll()).anyMatch(l -> "APPLICANT_GUARDIAN_CONTACT_UPDATED".equals(l.getAction()));
+	}
+
+	@Test
+	void guardianContactIsFixedOnceTheApplicationIsClosedAndHiddenFromOtherOrganisations() {
+		Applicant a = walkIn("a4-walkin-closed", "Ravi Nair", "9999900000");
+		tx.execute(s -> applicantService.reject(a, "no seat"));
+		assertThatThrownBy(() -> applicantService.updateGuardianContact(a.getId(), "X", "1", null))
+				.isInstanceOf(IllegalStateException.class).hasMessageContaining("REJECTED");
+
+		Applicant other = walkIn("a4-walkin-other", null, null);
+		assertThat(other.getId()).isNotNull();
+		assertThatThrownBy(() -> applicantService.updateGuardianContact(a.getId(), "X", "1", null))
+				.isInstanceOf(IllegalArgumentException.class);
 	}
 
 	@Test

@@ -25,6 +25,7 @@ import { PLATFORM_ADMIN_CREDENTIALS } from "../fixtures/roles";
 export const PB_PASSWORD = "E2ePassw0rd!123";
 export const RUN = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
 let counter = 0;
+let lastRoll = 1000; // roll numbers are unique per section; specs pass small ones explicitly
 
 /** Unique, lower-case, slug-safe token. */
 export function uid(prefix = "pb"): string {
@@ -204,7 +205,7 @@ export async function addStudent(w: World, opts: { sectionId?: number; roll?: nu
 	const enrollment = await enrollStudent(w.ownerToken, student.id, {
 		academicYearId: w.yearId,
 		sectionId: opts.sectionId ?? w.sectionId,
-		rollNumber: opts.roll ?? Math.floor(Math.random() * 900) + 1,
+		rollNumber: opts.roll ?? ++lastRoll,
 		enrolledDate: "2026-06-01",
 	});
 	return { personId: person.id, studentId: student.id, enrollmentId: enrollment.id, admissionNumber, firstName };
@@ -231,6 +232,16 @@ export async function makeUser(w: World, label: string, permissionCodes: string[
 
 export function csv(headers: string[], rows: (string | number)[][]): string {
 	return [headers.join(","), ...rows.map((r) => r.join(","))].join("\n") + "\n";
+}
+
+/** The `n`th Monday-Friday date after 2026-09-01 - attendance cannot be marked on a weekly off. */
+export function schoolDay(n: number): string {
+	const d = new Date(Date.UTC(2026, 8, 1));
+	for (let left = n; left > 0; ) {
+		d.setUTCDate(d.getUTCDate() + 1);
+		if (d.getUTCDay() % 6 !== 0) left--;
+	}
+	return d.toISOString().slice(0, 10);
 }
 
 /** A date string `n` days after an ISO date. */

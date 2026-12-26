@@ -22,6 +22,7 @@ import {
 	listApplicantFollowUps,
 	logApplicantFollowUp,
 	recordApplicantAdmissionFee,
+	updateApplicantGuardianContact,
 	type AdmissionApplicantResponse,
 	type FollowUpChannel,
 	type FollowUpResponse,
@@ -35,7 +36,7 @@ import { ApplicantAssessmentTab } from "./ApplicantAssessmentTab";
 import { ApplicantDocumentsTab } from "./ApplicantDocumentsTab";
 import { ApplicantVerifyTab } from "./ApplicantVerifyTab";
 import { FEE_MODES, feeModeLabel } from "./feeModes";
-import { FOLLOW_UP_CHANNELS, channelLabel, statusColor, statusLabel } from "./admissionStatus";
+import { FOLLOW_UP_CHANNELS, allowedNextStages, channelLabel, statusColor, statusLabel } from "./admissionStatus";
 
 const TABS = ["Overview", "History", "Follow-ups", "Documents", "Assessment", "Admission fee", "Verify"] as const;
 
@@ -98,7 +99,16 @@ export function ApplicantDetailDrawer({
 					</Tabs>
 					<Divider />
 					<Box sx={{ p: 2, overflowY: "auto", flex: 1 }}>
-						{tab === 0 && <OverviewTab applicant={current} />}
+						{tab === 0 && (
+							<OverviewTab
+								key={current.id}
+								applicant={current}
+								onSaved={(updated) => {
+									setCurrent((prev) => (prev ? { ...prev, ...updated } : prev));
+									onChanged();
+								}}
+							/>
+						)}
 						{tab === 1 && <HistoryTab applicantId={current.id} status={current.status} />}
 						{tab === 2 && <FollowUpsTab applicantId={current.id} onChanged={onChanged} />}
 						{tab === 3 && <ApplicantDocumentsTab applicantId={current.id} onChanged={onChanged} />}
@@ -120,7 +130,11 @@ export function ApplicantDetailDrawer({
 	);
 }
 
-function OverviewTab({ applicant: a }: { applicant: AdmissionApplicantResponse }) {
+function OverviewTab({ applicant: a, onSaved }: { applicant: AdmissionApplicantResponse; onSaved: (updated: AdmissionApplicantResponse) => void }) {
+	const canManage = useCan("STUDENT_MANAGE");
+	const [editingGuardian, setEditingGuardian] = useState(false);
+	// A closed application (approved, rejected, withdrawn) has no next stage and its details are fixed.
+	const open = allowedNextStages(a.status).length > 0;
 	return (
 		<Stack spacing={2}>
 			<Field label="Stage" value={statusLabel(a.status)} />
@@ -128,14 +142,85 @@ function OverviewTab({ applicant: a }: { applicant: AdmissionApplicantResponse }
 			{a.status === "WAITLISTED" && <Field label="Waitlist position" value={a.waitlistPosition?.toString()} />}
 			<Field label="Date of birth" value={a.dateOfBirth} />
 			<Field label="Class applied for" value={a.desiredGrade?.name} />
-			<Field label="Guardian" value={a.guardianName} />
-			<Field label="Guardian phone" value={a.guardianPhone} />
-			<Field label="Guardian email" value={a.guardianEmail} />
+			{editingGuardian ? (
+				<GuardianContactForm
+					applicant={a}
+					onCancel={() => setEditingGuardian(false)}
+					onSaved={(updated) => {
+						setEditingGuardian(false);
+						onSaved(updated);
+					}}
+				/>
+			) : (
+				<>
+					<Field label="Guardian" value={a.guardianName} />
+					<Field label="Guardian phone" value={a.guardianPhone} />
+					<Field label="Guardian email" value={a.guardianEmail} />
+					{canManage && open && (
+						<Button size="small" variant="outlined" onClick={() => setEditingGuardian(true)} sx={{ alignSelf: "flex-start" }}>
+							{a.guardianName || a.guardianPhone ? "Edit guardian contact" : "Add guardian contact"}
+						</Button>
+					)}
+				</>
+			)}
 			<Field label="Enquiry date" value={a.inquiryDate} />
 			<Field label="Source" value={a.source} />
 			<Field label="Next follow-up" value={a.nextFollowUpDate} />
 			<Field label="Notes" value={a.notes} />
 			<Field label="Record verified" value={a.verifiedAt ? "Yes" : "No"} />
+		</Stack>
+	);
+}
+
+function GuardianContactForm({
+	applicant,
+	onCancel,
+	onSaved,
+}: {
+	applicant: AdmissionApplicantResponse;
+	onCancel: () => void;
+	onSaved: (updated: AdmissionApplicantResponse) => void;
+}) {
+	const stamp = useSuccessStamp();
+	const [name, setName] = useState(applicant.guardianName ?? "");
+	const [phone, setPhone] = useState(applicant.guardianPhone ?? "");
+	const [email, setEmail] = useState(applicant.guardianEmail ?? "");
+	const [error, setError] = useState<string | null>(null);
+	const [saving, setSaving] = useState(false);
+
+	async function handleSave(event: FormEvent) {
+		event.preventDefault();
+		setSaving(true);
+		setError(null);
+		try {
+			const updated = await updateApplicantGuardianContact(applicant.id, {
+				guardianName: name.trim(),
+				guardianPhone: phone.trim(),
+				guardianEmail: email.trim() || null,
+			});
+			stamp.show("Guardian contact saved");
+			onSaved(updated);
+		} catch (err) {
+			setError(errMsg(err, "Failed to save the guardian contact"));
+			setSaving(false);
+		}
+	}
+
+	return (
+		<Stack component="form" spacing={2} onSubmit={handleSave}>
+			{applicant.verifiedAt && <Alert severity="warning">Saving a change means this record has to be verified again.</Alert>}
+			{error && <Alert severity="error">{error}</Alert>}
+			<TextField label="Guardian name" value={name} onChange={(e) => setName(e.target.value)} slotProps={{ htmlInput: { maxLength: 200 } }} required autoFocus fullWidth />
+			<TextField label="Guardian phone" type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} slotProps={{ htmlInput: { maxLength: 30 } }} required fullWidth />
+			<TextField label="Guardian email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} slotProps={{ htmlInput: { maxLength: 200 } }} fullWidth />
+			<Stack direction="row" spacing={1}>
+				<Button type="submit" variant="contained" disabled={saving || !name.trim() || !phone.trim()}>
+					Save
+				</Button>
+				<Button onClick={onCancel} disabled={saving}>
+					Cancel
+				</Button>
+			</Stack>
 		</Stack>
 	);
 }

@@ -3,7 +3,7 @@
 // needs unlocking by authorised staff; corrections keep history.
 import { test, expect } from "@playwright/test";
 import { createSection } from "../../../api/organisations";
-import { addStudent, createWorld, get, makeUser, must, patch, post, uid, type World } from "../../../api/pb-helpers";
+import { addStudent, createWorld, get, makeUser, must, patch, post, schoolDay, uid, type World } from "../../../api/pb-helpers";
 
 let w: World;
 let dayCounter = 0;
@@ -13,13 +13,13 @@ test.beforeAll(async () => {
 	w = await createWorld();
 });
 
-/** A section of its own with `n` students, plus a unique weekday-ish date inside the year. */
+/** A section of its own with `n` students, plus a unique school day inside the year. */
 async function setup(n = 5) {
 	const section = await createSection(w.ownerToken, w.classId, `S${++sectionCounter}`, 40, "R");
 	const students = [];
 	for (let i = 0; i < n; i++) students.push(await addStudent(w, { sectionId: section.id, roll: i + 1 }));
 	dayCounter += 1;
-	const date = new Date(Date.UTC(2026, 8, 1 + dayCounter)).toISOString().slice(0, 10);
+	const date = schoolDay(dayCounter);
 	return { sectionId: section.id, students, date };
 }
 

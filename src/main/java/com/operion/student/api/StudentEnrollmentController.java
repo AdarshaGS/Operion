@@ -10,6 +10,7 @@ import com.operion.organisation.AcademicYear;
 import com.operion.organisation.AcademicYearRepository;
 import com.operion.student.AdmissionEnrollmentPort;
 import com.operion.student.Student;
+import com.operion.student.StudentCampusAccess;
 import com.operion.student.StudentEnrollment;
 import com.operion.student.StudentEnrollmentRepository;
 import com.operion.student.StudentRepository;
@@ -32,17 +33,19 @@ public class StudentEnrollmentController {
 	private final StudentEnrollmentRepository studentEnrollmentRepository;
 	private final AcademicYearRepository academicYearRepository;
 	private final SectionRepository sectionRepository;
+	private final StudentCampusAccess campusAccess;
 
 	public StudentEnrollmentController(StudentService studentService, AdmissionEnrollmentPort admissionEnrollmentPort,
 			StudentRepository studentRepository,
 			StudentEnrollmentRepository studentEnrollmentRepository, AcademicYearRepository academicYearRepository,
-			SectionRepository sectionRepository) {
+			SectionRepository sectionRepository, StudentCampusAccess campusAccess) {
 		this.studentService = studentService;
 		this.admissionEnrollmentPort = admissionEnrollmentPort;
 		this.studentRepository = studentRepository;
 		this.studentEnrollmentRepository = studentEnrollmentRepository;
 		this.academicYearRepository = academicYearRepository;
 		this.sectionRepository = sectionRepository;
+		this.campusAccess = campusAccess;
 	}
 
 	@PostMapping
@@ -98,6 +101,7 @@ public class StudentEnrollmentController {
 	}
 
 	private Section findSection(Long sectionId) {
+		campusAccess.requireSection(sectionId);
 		return sectionRepository.findById(sectionId)
 				.orElseThrow(() -> new IllegalArgumentException("No section with id " + sectionId));
 	}

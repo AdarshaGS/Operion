@@ -1,9 +1,6 @@
-// Data-driven: for every (nav item, role) pair, asserts the sidebar shows exactly what
-// Can.tsx/AppLayout's hasAnyPermission would compute from that role's granted codes -
-// literal set membership, not "does this role have equivalent backend access". This is
-// deliberate: allFunctionsAdmin holds only the ALL_FUNCTIONS bypass code, so the UI
-// shows most items disabled even though PermissionInterceptor lets the real API calls
-// through - see tests/rbac/api-enforcement.spec.ts for that half of the picture.
+// Data-driven: for every (nav item, role) pair, asserts the sidebar offers exactly what the
+// role's permission codes allow. A module the caller may not use is left out entirely; only
+// the pinned Dashboard link stays, disabled. Owner and ALL_FUNCTIONS see everything.
 
 import { expect, test } from "@playwright/test";
 import { AppLayoutPage, NAV_ITEMS } from "../../pages/AppLayoutPage";
@@ -16,7 +13,7 @@ function grantedCodesFor(projectName: string): { bypassesAll: boolean; codes: st
 		return { bypassesAll: OWNER_BYPASSES_EVERYTHING, codes: [] };
 	}
 	if (projectName === "allFunctionsAdmin") {
-		return { bypassesAll: false, codes: ["ALL_FUNCTIONS"] };
+		return { bypassesAll: true, codes: ["ALL_FUNCTIONS"] };
 	}
 	const fixture = ROLE_FIXTURES.find((f) => f.name === projectName);
 	return { bypassesAll: false, codes: fixture?.permissionCodes ?? [] };
@@ -30,7 +27,12 @@ for (const item of NAV_ITEMS) {
 		const layout = new AppLayoutPage(page);
 		await layout.open();
 
+		await page.waitForLoadState("networkidle"); // the sidebar shows everything until permissions load
+		if (!expectedEnabled && item.label !== "Dashboard") {
+			await expect(layout.navItem(item.label)).toHaveCount(0);
+			return;
+		}
 		await expect(layout.navItem(item.label)).toBeVisible();
-		expect(await layout.isNavItemEnabled(item.label)).toBe(expectedEnabled);
+		await expect.poll(() => layout.isNavItemEnabled(item.label)).toBe(expectedEnabled);
 	});
 }

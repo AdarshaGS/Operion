@@ -1,7 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import Alert from "@mui/material/Alert";
-import Avatar from "@mui/material/Avatar";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Chip from "@mui/material/Chip";
@@ -36,7 +35,7 @@ import { getPerson, updatePerson, updatePersonPhoto, type PersonResponse } from 
 import { listSchoolClasses, type SchoolClassResponse } from "../../api/schoolClasses";
 import { listSections, type SectionResponse } from "../../api/sections";
 import { getStudent, updateStudent, type StudentResponse } from "../../api/students";
-import { resolveAssetUrl, uploadAsset } from "../../api/assets";
+import { uploadAsset } from "../../api/assets";
 import { CustomFieldsDisplay, CustomFieldsFormSection } from "../../components/CustomFieldsFormSection";
 import { BorrowerLoanHistoryPanel } from "../library/BorrowerLoanHistoryPanel";
 import { useSelectedAcademicYearId } from "../../layout/selectedAcademicYear";
@@ -47,6 +46,7 @@ import { AdmissionFeePreview } from "./AdmissionFeePreview";
 import { StudentAttendanceSummaryPanel } from "./StudentAttendanceSummaryPanel";
 import { StudentGuardiansPanel } from "./StudentGuardiansPanel";
 import { StudentSuspensionPanel } from "./StudentSuspensionPanel";
+import { AssetAvatar } from "../../components/AssetImage";
 import { suspensionLabel, type StudentSuspensionResponse } from "../../api/studentSuspensions";
 import { StudentRecordsDrawer } from "./StudentRecordsDrawer";
 import { isRecordsTab, useAvailableRecordsTabs, type RecordsTab } from "./studentRecordsTabs";
@@ -574,7 +574,7 @@ export function StudentDetailPage() {
 					<Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
 						<Typography variant="subtitle1">Person details</Typography>
 						<Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
-							<Avatar src={person?.photoUrl ? resolveAssetUrl(person.photoUrl) : undefined} sx={{ width: 40, height: 40 }} />
+							<AssetAvatar url={person?.photoUrl} sx={{ width: 40, height: 40 }} />
 							<Can anyOf={["STUDENT_MANAGE"]}>
 								<Button component="label" size="small" disabled={uploadingPhoto}>
 									{uploadingPhoto ? "Uploading..." : "Upload photo"}

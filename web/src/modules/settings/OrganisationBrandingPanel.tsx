@@ -9,9 +9,10 @@ import Stack from "@mui/material/Stack";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import { PanelTitle } from "./PanelTitle";
-import { resolveAssetUrl, uploadAsset } from "../../api/assets";
+import { uploadAsset } from "../../api/assets";
 import { ApiError } from "../../api/client";
 import { getOrganisationBranding, updateOrganisationBranding } from "../../api/organisationBranding";
+import { AssetImage } from "../../components/AssetImage";
 import { Can } from "../../auth/Can";
 import { useAuth } from "../../auth/AuthContext";
 import { colors } from "../../theme";
@@ -52,7 +53,7 @@ function UploadSlot({ label, url, uploading, disabled, onSelect }: UploadSlotPro
 				{uploading ? (
 					<CircularProgress size={24} />
 				) : url ? (
-					<Box component="img" src={resolveAssetUrl(url)} alt={label} sx={{ maxHeight: 80, maxWidth: "100%", objectFit: "contain" }} />
+					<AssetImage url={url} alt={label} sx={{ maxHeight: 80, maxWidth: "100%", objectFit: "contain" }} />
 				) : (
 					<>
 						<CloudUploadIcon color="disabled" />

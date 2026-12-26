@@ -37,4 +37,8 @@ public interface SchoolClassRepository extends JpaRepository<SchoolClass, Long> 
 			+ "AND NOT EXISTS (SELECT 1 FROM ClassSubject cs WHERE cs.schoolClass = sc "
 			+ "AND cs.status = com.operion.academic.ClassSubjectStatus.ACTIVE)")
 	long countActiveInAcademicYearWithoutActiveSubject(@Param("academicYearId") Long academicYearId);
+
+	/** Campus of the class, for campus-scope checks; empty when the class does not exist. */
+	@Query("SELECT sc.campus.id FROM SchoolClass sc WHERE sc.id = :classId")
+	Optional<Long> findCampusIdById(@Param("classId") Long classId);
 }

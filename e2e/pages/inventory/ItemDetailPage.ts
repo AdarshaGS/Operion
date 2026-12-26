@@ -1,9 +1,11 @@
-import type { Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 
 export class ItemDetailPage {
 	constructor(private readonly page: Page) {}
 
 	async selectCampus(campusName: string) {
+		// The inventory list has its own Campus picker; wait until only this page's is left.
+		await expect(this.page.getByRole("combobox", { name: "Campus" })).toHaveCount(1);
 		await this.page.getByRole("combobox", { name: "Campus" }).click();
 		await this.page.getByRole("option", { name: campusName }).click();
 	}

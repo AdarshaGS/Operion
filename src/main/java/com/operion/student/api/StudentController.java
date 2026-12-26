@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 
+import com.operion.authorization.CampusScope;
 import com.operion.authorization.RequirePermission;
 import com.operion.common.InvalidRequestException;
 import com.operion.common.api.PageResponse;
@@ -15,6 +16,7 @@ import com.operion.parent.StudentGuardian;
 import com.operion.parent.StudentGuardianRepository;
 import com.operion.parent.StudentGuardianStatus;
 import com.operion.student.Student;
+import com.operion.student.StudentCampusAccess;
 import com.operion.student.StudentEnrollment;
 import com.operion.student.StudentEnrollmentRepository;
 import com.operion.student.StudentImportService;
@@ -51,10 +53,13 @@ public class StudentController {
 	private final StudentGuardianRepository studentGuardianRepository;
 	private final CustomFieldService customFieldService;
 
+	private final CampusScope campusScope;
+	private final StudentCampusAccess campusAccess;
+
 	public StudentController(StudentService studentService, StudentRepository studentRepository,
 			PersonRepository personRepository, StudentImportService studentImportService,
 			StudentEnrollmentRepository studentEnrollmentRepository, StudentGuardianRepository studentGuardianRepository,
-			CustomFieldService customFieldService) {
+			CustomFieldService customFieldService, CampusScope campusScope, StudentCampusAccess campusAccess) {
 		this.studentService = studentService;
 		this.studentRepository = studentRepository;
 		this.personRepository = personRepository;
@@ -62,6 +67,8 @@ public class StudentController {
 		this.studentEnrollmentRepository = studentEnrollmentRepository;
 		this.studentGuardianRepository = studentGuardianRepository;
 		this.customFieldService = customFieldService;
+		this.campusScope = campusScope;
+		this.campusAccess = campusAccess;
 	}
 
 	@PostMapping
@@ -80,7 +87,7 @@ public class StudentController {
 
 	@GetMapping
 	public List<StudentResponse> list() {
-		return studentRepository.findAll().stream().map(StudentResponse::from).toList();
+		return campusAccess.visibleStudents().stream().map(StudentResponse::from).toList();
 	}
 
 	/** Separate from list() above - that endpoint's unpaginated "give me everything" shape
@@ -102,7 +109,8 @@ public class StudentController {
 		String likeSearch = search != null && !search.isBlank() ? "%" + search.toLowerCase() + "%" : null;
 
 		Page<Student> page = studentRepository.search(
-				likeSearch, status, schoolClassId, sectionId, campusId, admissionDateFrom, admissionDateTo, withQuerySort(pageable));
+				likeSearch, status, schoolClassId, sectionId, campusId, admissionDateFrom, admissionDateTo,
+				campusScope.isUnrestricted(), campusScope.campusIdsForQuery(), withQuerySort(pageable));
 
 		List<Long> studentIds = page.getContent().stream().map(Student::getId).toList();
 		Map<Long, StudentEnrollment> currentEnrollmentByStudentId = studentEnrollmentRepository
@@ -165,6 +173,6 @@ public class StudentController {
 	 * gated export path", reusing RequirePermission rather than adding a new permission). */
 	@GetMapping("/export")
 	public List<StudentExportResponse> export() {
-		return studentRepository.findAll().stream().map(StudentExportResponse::from).toList();
+		return campusAccess.visibleStudents().stream().map(StudentExportResponse::from).toList();
 	}
 }

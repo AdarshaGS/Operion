@@ -1,9 +1,9 @@
 import type { MouseEvent } from "react";
 import Box from "@mui/material/Box";
-import Link from "@mui/material/Link";
 import Typography from "@mui/material/Typography";
-import { resolveAssetUrl } from "../../api/assets";
+import { useAssetUrl } from "../../api/useAssetUrl";
 import type { SheetAnnotation } from "../../api/learning";
+import { AssetLink } from "../../components/AssetLink";
 
 interface Props {
 	url: string;
@@ -23,11 +23,21 @@ const GLYPH: Record<SheetAnnotation["kind"], { text: string; color: string }> = 
 /** A scanned page with annotation markers overlaid at fractional positions, so they line up at any render size.
  * PDF pages can't be overlaid (no raster to position against) and fall back to a link. */
 export function AnnotatedPage({ url, annotations, onPlace, onMarkerClick }: Props) {
-	const resolved = resolveAssetUrl(url);
-	if (resolved.toLowerCase().split("?")[0].endsWith(".pdf")) {
+	// The extension check uses the original url - a blob: object URL has no extension.
+	const isPdf = url.toLowerCase().split("?")[0].endsWith(".pdf");
+	const { src, loading, error } = useAssetUrl(isPdf ? null : url);
+	if (isPdf) {
 		return (
 			<Typography variant="body2">
-				PDF page - <Link href={resolved} target="_blank" rel="noreferrer">open</Link> (on-screen marks apply to image scans)
+				PDF page - <AssetLink url={url}>open</AssetLink> (on-screen marks apply to image scans)
+			</Typography>
+		);
+	}
+	if (!src) {
+		// Markers are positioned against the rendered image, so nothing is drawn until it has loaded.
+		return (
+			<Typography variant="body2" color="text.secondary">
+				{loading ? "Loading page…" : error ? "Could not load this page." : null}
 			</Typography>
 		);
 	}
@@ -42,7 +52,7 @@ export function AnnotatedPage({ url, annotations, onPlace, onMarkerClick }: Prop
 
 	return (
 		<Box sx={{ position: "relative", display: "inline-block", maxWidth: "100%", cursor: onPlace ? "crosshair" : "default", lineHeight: 0 }} onClick={handleClick}>
-			<Box component="img" src={resolved} alt="Answer sheet page" sx={{ maxWidth: "100%", display: "block" }} />
+			<Box component="img" src={src} alt="Answer sheet page" sx={{ maxWidth: "100%", display: "block" }} />
 			{annotations.map((a, i) => {
 				const glyph = GLYPH[a.kind];
 				return (

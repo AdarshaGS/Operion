@@ -129,6 +129,14 @@ public class ApplicantPipelineController {
 		return AssessmentResponse.from(assessmentService.get(id));
 	}
 
+	/** Adds or corrects the guardian contact, which verification requires. */
+	@PutMapping("/{id}/guardian-contact")
+	@RequirePermission("STUDENT_MANAGE")
+	public ApplicantResponse updateGuardianContact(@PathVariable Long id, @Valid @RequestBody UpdateGuardianContactRequest request) {
+		return ApplicantResponse.from(applicantService.updateGuardianContact(id, request.guardianName(),
+				request.guardianPhone(), request.guardianEmail()));
+	}
+
 	/** Informational only - never blocks conversion. */
 	@PutMapping("/{id}/admission-fee")
 	@RequirePermission("STUDENT_MANAGE")

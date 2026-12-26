@@ -18,6 +18,7 @@ import com.operion.student.ApplicantRepository;
 import com.operion.student.ApplicantService;
 import com.operion.student.ApplicantStatus;
 import com.operion.student.Student;
+import com.operion.student.StudentCampusAccess;
 import com.operion.student.StudentRepository;
 import jakarta.validation.Valid;
 import org.springframework.data.domain.Page;
@@ -45,12 +46,15 @@ public class ApplicantController {
 	private final StudentRepository studentRepository;
 	private final AcademicYearRepository academicYearRepository;
 	private final SectionRepository sectionRepository;
+	private final StudentCampusAccess campusAccess;
 
 	public ApplicantController(ApplicantService applicantService, ApplicantRepository applicantRepository,
 			PersonRepository personRepository, StudentRepository studentRepository,
-			AcademicYearRepository academicYearRepository, SectionRepository sectionRepository) {
+			AcademicYearRepository academicYearRepository, SectionRepository sectionRepository,
+			StudentCampusAccess campusAccess) {
 		this.academicYearRepository = academicYearRepository;
 		this.sectionRepository = sectionRepository;
+		this.campusAccess = campusAccess;
 		this.studentRepository = studentRepository;
 		this.applicantService = applicantService;
 		this.applicantRepository = applicantRepository;
@@ -66,7 +70,7 @@ public class ApplicantController {
 			throw new IllegalStateException("This person is already a student");
 		}
 		Applicant applicant = applicantService.inquire(person, request.inquiryDate(), request.source(), request.notes(),
-				request.targetAcademicYearId());
+				request.targetAcademicYearId(), request.guardianName(), request.guardianPhone(), request.guardianEmail());
 		return ApplicantResponse.from(applicant);
 	}
 
@@ -148,6 +152,7 @@ public class ApplicantController {
 					request.medicalAlerts(), request.emergencyContactName(), request.emergencyContactPhone());
 			return new ConvertApplicantResponse(StudentResponse.from(student), null, List.of());
 		}
+		campusAccess.requireSection(request.sectionId());
 		Section section = sectionRepository.findById(request.sectionId())
 				.orElseThrow(() -> new IllegalArgumentException("No section with id " + request.sectionId()));
 		AcademicYear academicYear = request.academicYearId() != null

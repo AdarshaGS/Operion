@@ -7,11 +7,11 @@ import { test, expect } from "@playwright/test";
 import { createSection } from "../../../api/organisations";
 import { feeSetup, assignAndInvoice, payBody } from "../../../api/pb-fees";
 import { makeGuardian, makeTeacher } from "../../../api/pb-portal";
-import { addStudent, createWorld, get, must, post, uid, YEAR_END, type World } from "../../../api/pb-helpers";
+import { addStudent, createWorld, get, must, post, schoolDay, uid, YEAR_END, type World } from "../../../api/pb-helpers";
 
 const TEACHER_PERMS = ["ATTENDANCE_VIEW", "ATTENDANCE_MARK", "STUDENT_VIEW"];
 
-test.describe("FAQ: teacher access limited to own classes", () => {
+test.describe("FAQ: teacher access (attendance limited to own classes, students school-wide)", () => {
 	test.describe.configure({ mode: "default" });
 	let w: World;
 	let secA: number;
@@ -32,7 +32,7 @@ test.describe("FAQ: teacher access limited to own classes", () => {
 
 	const register = (token: string, sectionId: number, enrollmentId: number, day: number) =>
 		post(`/api/v1/attendance/sections/${sectionId}/register`, token, {
-			attendanceDate: new Date(Date.UTC(2026, 8, 1 + day)).toISOString().slice(0, 10),
+			attendanceDate: schoolDay(day),
 			marks: [{ studentEnrollmentId: enrollmentId, status: "PRESENT", excused: false }],
 		});
 
@@ -67,18 +67,20 @@ test.describe("FAQ: teacher access limited to own classes", () => {
 		expect([403, 404], `teacher read another section's register: HTTP ${res.status}`).toContain(res.status);
 	});
 
-	test("students: a teacher cannot open a student from a section they do not teach", async () => {
+	// Decided by the product owner (26 Dec 2026): a teacher who may view students sees the whole school's, not only
+	// the sections they teach. Attendance stays limited to their own sections, as tested above.
+	test("students: a teacher can open a student from a section they do not teach", async () => {
 		const own = await get(`/api/v1/students/${stuA.studentId}`, teacher.token);
 		expect(own.status).toBe(200);
 		const other = await get(`/api/v1/students/${stuB.studentId}`, teacher.token);
-		expect([403, 404], `teacher read another section's student: HTTP ${other.status}`).toContain(other.status);
+		expect(other.status).toBe(200);
 	});
 
-	test("students: the student list does not include students outside the teacher's sections", async () => {
+	test("students: the student list includes students outside the teacher's sections", async () => {
 		const list = await get("/api/v1/students", teacher.token);
 		expect(list.status).toBe(200);
 		const ids = list.body.map((s: any) => s.id);
-		expect(ids, "list leaks the other section's student").not.toContain(stuB.studentId);
+		expect(ids).toContain(stuB.studentId);
 	});
 
 	test("attendance corrections and locking need their own permissions even for the class teacher", async () => {

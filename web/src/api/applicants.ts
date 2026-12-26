@@ -8,6 +8,10 @@ export interface CreateApplicantRequest {
 	notes?: string | null;
 	/** Optional year the applicant is applying for; must belong to the organisation. */
 	targetAcademicYearId?: number | null;
+	/** Optional at enquiry, but a name and phone are needed before the applicant can be verified. */
+	guardianName?: string | null;
+	guardianPhone?: string | null;
+	guardianEmail?: string | null;
 }
 
 export interface ApplicantResponse {

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as AuthContext from "../../auth/AuthContext";
 import { ApiError } from "../../api/client";
@@ -70,6 +70,35 @@ describe("UncoveredPeriodsPanel", () => {
 		vi.mocked(listUncoveredSlots).mockRejectedValueOnce(new ApiError(500, "boom"));
 		render(<UncoveredPeriodsPanel />);
 		expect(await screen.findByText("boom")).toBeInTheDocument();
+	});
+
+	it("ignores a late answer for dates that are no longer selected", async () => {
+		grant("TIMETABLE_VIEW");
+		let answerFirst: (rows: (typeof SLOT)[]) => void = () => {};
+		vi.mocked(listUncoveredSlots)
+			.mockReset()
+			.mockImplementationOnce(() => new Promise((resolve) => (answerFirst = resolve as typeof answerFirst)))
+			.mockResolvedValue([{ ...SLOT, subjectName: "History" }]);
+		render(<UncoveredPeriodsPanel />);
+		fireEvent.change(screen.getByLabelText("To"), { target: { value: "2099-01-01" } }); // too long: no request
+		fireEvent.change(screen.getByLabelText("From"), { target: { value: "2099-01-01" } });
+		expect(await screen.findByText("History")).toBeInTheDocument();
+
+		await act(async () => answerFirst([SLOT]));
+		expect(screen.getByText("History")).toBeInTheDocument();
+		expect(screen.queryByText("Mathematics")).not.toBeInTheDocument();
+	});
+
+	it("does not open suggestions that were asked for on earlier dates", async () => {
+		grant("TIMETABLE_VIEW", "TIMETABLE_MANAGE");
+		let answer: (rows: typeof SUGGESTIONS) => void = () => {};
+		vi.mocked(listCoverSuggestions).mockReset().mockImplementationOnce(() => new Promise((resolve) => (answer = resolve as typeof answer)));
+		render(<UncoveredPeriodsPanel />);
+		await screen.findByText("Mathematics");
+		fireEvent.click(screen.getByRole("button", { name: "Auto-suggest cover" }));
+		fireEvent.change(screen.getByLabelText("From"), { target: { value: "2020-01-01" } });
+		await act(async () => answer(SUGGESTIONS));
+		expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 	});
 
 	it("disables Auto-suggest cover for a range over 14 days", async () => {

@@ -32,7 +32,7 @@ export class StaffCreatePage {
 		await this.page.getByRole("combobox", { name: /^Role/ }).click();
 		await this.page.getByRole("option", { name: input.roleName }).click();
 		await this.page.getByLabel("Set a temporary password").check();
-		await this.page.getByLabel("Temporary password").fill(input.password);
+		await this.page.getByRole("textbox", { name: "Temporary password" }).fill(input.password);
 	}
 
 	async submit() {

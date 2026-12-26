@@ -4,7 +4,7 @@ export class FeesPage {
 	constructor(private readonly page: Page) {}
 
 	async open() {
-		await this.page.goto("/fees");
+		await this.page.goto("/fees/setup");
 	}
 
 	async addCategory(input: { code: string; name: string; description?: string }) {
@@ -45,13 +45,13 @@ export class FeesPage {
 		await this.page.getByRole("button", { name: "Create" }).click();
 	}
 
+	/** A one-time fee: the full amount falls due on one date, so there is no per-instalment amount to fill. */
 	async addStructure(input: { categoryName: string; amount: number; installmentDueDate: string }) {
 		await this.page.getByRole("button", { name: "Add fee category line" }).click();
 		await this.page.getByRole("combobox", { name: "Fee category" }).click();
 		await this.page.getByRole("option", { name: input.categoryName }).click();
 		await this.page.getByLabel("Total amount").fill(String(input.amount));
 		await this.page.getByLabel("Due date").fill(input.installmentDueDate);
-		await this.page.getByLabel("Amount", { exact: true }).fill(String(input.amount));
 		await this.page.getByRole("button", { name: "Add", exact: true }).click();
 	}
 

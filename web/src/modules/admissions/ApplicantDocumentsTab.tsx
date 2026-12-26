@@ -18,11 +18,12 @@ import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import AddIcon from "@mui/icons-material/Add";
 import { listApplicantDocumentFiles, uploadApplicantDocument, verifyApplicantDocument, type ApplicantDocumentFile } from "../../api/admissions";
-import { uploadAsset, resolveAssetUrl } from "../../api/assets";
+import { uploadAsset } from "../../api/assets";
 import { ApiError } from "../../api/client";
 import { Can } from "../../auth/Can";
 import { useCan } from "../../auth/useCan";
 import { useSuccessStamp } from "../../components/SuccessStampProvider";
+import { AssetLink } from "../../components/AssetLink";
 import { DOC_TYPES, docLabel, verificationLabel } from "./admissionStatus";
 
 const COLORS: Record<string, "success" | "error" | "default"> = { VERIFIED: "success", REJECTED: "error", PENDING: "default" };
@@ -139,9 +140,7 @@ export function ApplicantDocumentsTab({ applicantId, onChanged }: { applicantId:
 									</TableCell>
 									<TableCell>
 										{doc.fileUrl ? (
-											<a href={resolveAssetUrl(doc.fileUrl)} target="_blank" rel="noreferrer">
-												{doc.fileName}
-											</a>
+											<AssetLink url={doc.fileUrl}>{doc.fileName}</AssetLink>
 										) : (
 											doc.fileName
 										)}

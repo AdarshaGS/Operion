@@ -94,8 +94,8 @@ test("Platform Admin: manages plans, provisions a tenant, changes its status, an
 
 	await test.step("Grant an entitlement (subscribe to a plan) and verify it's saved", async () => {
 		await detail.startSubscription({ planLabel: planName, startDate: "2026-06-01" });
-		await expect(detail.subscriptionRow(planName)).toBeVisible();
-		await expect(detail.subscriptionRow(planName)).toContainText("2,000");
+		await expect(detail.currentPlan(planName)).toBeVisible();
+		await expect(detail.currentPlan(planName)).toContainText("2,000");
 		diagnostics.assertClean("subscription grant");
 	});
 
@@ -105,7 +105,7 @@ test("Platform Admin: manages plans, provisions a tenant, changes its status, an
 		// and Mark paid only exists on issued invoices, so the flow stops at the draft.
 		await expect(page).toHaveURL(/\/platform\/invoices\/\d+$/);
 		await expect(page.getByText("Draft invoice")).toBeVisible();
-		await expect(page.getByRole("button", { name: "Issue" })).toBeVisible();
+		await expect(page.getByRole("button", { name: "Issue", exact: true })).toBeVisible();
 
 		await page.goBack();
 		await expect(detail.invoiceRow("2026-06-01")).toBeVisible();

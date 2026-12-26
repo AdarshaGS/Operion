@@ -11,6 +11,7 @@ import com.operion.parent.ParentService;
 import com.operion.parent.StudentGuardian;
 import com.operion.parent.StudentGuardianRepository;
 import com.operion.student.Student;
+import com.operion.student.StudentCampusAccess;
 import com.operion.student.StudentRepository;
 import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -28,13 +29,15 @@ public class StudentGuardianController {
 	private final StudentGuardianRepository studentGuardianRepository;
 	private final StudentRepository studentRepository;
 	private final GuardianRepository guardianRepository;
+	private final StudentCampusAccess campusAccess;
 
 	public StudentGuardianController(ParentService parentService, StudentGuardianRepository studentGuardianRepository,
-			StudentRepository studentRepository, GuardianRepository guardianRepository) {
+			StudentRepository studentRepository, GuardianRepository guardianRepository, StudentCampusAccess campusAccess) {
 		this.parentService = parentService;
 		this.studentGuardianRepository = studentGuardianRepository;
 		this.studentRepository = studentRepository;
 		this.guardianRepository = guardianRepository;
+		this.campusAccess = campusAccess;
 	}
 
 	@PostMapping("/api/v1/students/{studentId}/guardians")
@@ -76,6 +79,8 @@ public class StudentGuardianController {
 
 	@GetMapping("/api/v1/guardians/{guardianId}/students")
 	public List<StudentGuardianResponse> listForGuardian(@PathVariable Long guardianId) {
-		return studentGuardianRepository.findByGuardianId(guardianId).stream().map(StudentGuardianResponse::from).toList();
+		return studentGuardianRepository.findByGuardianId(guardianId).stream()
+				.filter(link -> campusAccess.canSee(link.getStudent().getId()))
+				.map(StudentGuardianResponse::from).toList();
 	}
 }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Alert from "@mui/material/Alert";
 import Button from "@mui/material/Button";
 import CircularProgress from "@mui/material/CircularProgress";
@@ -80,33 +80,55 @@ export function UncoveredPeriodsPanel() {
 	const tooLongToList = !rangeInvalid && span + 1 > MAX_LIST_DAYS;
 	const tooLongToSuggest = !rangeInvalid && span + 1 > MAX_SUGGEST_DAYS;
 
+	// Answers can arrive out of order when the dates change quickly; only the newest request may fill the list.
+	const latestLoad = useRef(0);
 	const load = useCallback(() => {
+		const request = ++latestLoad.current;
+		const isCurrent = () => request === latestLoad.current;
 		if (rangeInvalid || tooLongToList) {
 			setSlots(null);
+			setError(null);
+			setLoading(false);
 			return;
 		}
 		setLoading(true);
 		setError(null);
 		listUncoveredSlots({ from, to, campusId, uncoveredOnly })
-			.then(setSlots)
+			.then((rows) => {
+				if (isCurrent()) setSlots(rows);
+			})
 			.catch((err) => {
+				if (!isCurrent()) return;
 				setSlots(null);
 				setError(err instanceof ApiError ? err.message : "Failed to load the uncovered periods");
 			})
-			.finally(() => setLoading(false));
+			.finally(() => {
+				if (isCurrent()) setLoading(false);
+			});
 	}, [from, to, campusId, uncoveredOnly, rangeInvalid, tooLongToList]);
 
 	useEffect(load, [load]);
 
+	// Suggestions asked for on earlier dates must not open once the dates or campus have moved on.
+	const latestSuggest = useRef(0);
+	useEffect(() => {
+		latestSuggest.current++;
+		setSuggesting(false);
+		setSuggestError(null);
+	}, [from, to, campusId]);
+
 	async function handleSuggest() {
+		const request = ++latestSuggest.current;
+		const isCurrent = () => request === latestSuggest.current;
 		setSuggesting(true);
 		setSuggestError(null);
 		try {
-			setSuggestions(await listCoverSuggestions({ from, to, campusId }));
+			const found = await listCoverSuggestions({ from, to, campusId });
+			if (isCurrent()) setSuggestions(found);
 		} catch (err) {
-			setSuggestError(err instanceof ApiError ? err.message : "Failed to get cover suggestions");
+			if (isCurrent()) setSuggestError(err instanceof ApiError ? err.message : "Failed to get cover suggestions");
 		} finally {
-			setSuggesting(false);
+			if (isCurrent()) setSuggesting(false);
 		}
 	}
 

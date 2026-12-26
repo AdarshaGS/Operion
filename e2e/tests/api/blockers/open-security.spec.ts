@@ -54,7 +54,7 @@ test.describe("SEC-M4 anonymous organisation creation is not possible", () => {
 });
 
 test.describe("SEC-M5 uploaded files require authentication", () => {
-	test("[OPEN SEC-M5] GET /uploads/<file> without a token is 401 or 403", async () => {
+	test("SEC-M5 GET /uploads/<file> needs a token of the organisation that uploaded it", async () => {
 		const org = await newOrg("m5");
 		const form = new FormData();
 		form.append("file", new Blob([new Uint8Array(TINY_PNG)], { type: "image/png" }), "blk-m5.png");
@@ -66,6 +66,9 @@ test.describe("SEC-M5 uploaded files require authentication", () => {
 		const authed = await raw("GET", url, { token: org.ownerToken });
 		const anonymous = await raw("GET", url);
 		expect([401, 403], `anonymous GET ${url} returned ${anonymous.status} (authenticated returned ${authed.status})`).toContain(anonymous.status);
+		expect(authed.status).toBe(200);
+		const other = await newOrg("m5b");
+		expect((await raw("GET", url, { token: other.ownerToken })).status, "another organisation opened the file").toBe(404);
 	});
 });
 

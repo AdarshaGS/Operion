@@ -29,6 +29,7 @@ import {
 	type RenderedIdCardElement,
 } from "../../api/idCardTemplates";
 import { listStudents, type StudentResponse } from "../../api/students";
+import { AssetImage } from "../../components/AssetImage";
 import { Can } from "../../auth/Can";
 import { useAuth } from "../../auth/AuthContext";
 import { colors } from "../../theme";
@@ -504,7 +505,7 @@ function CardElementView({
 			return (
 				<Box onPointerDown={onPointerDown} sx={{ ...base, bgcolor: colors.paperSunken }}>
 					{resolved?.photoUrl ? (
-						<Box component="img" src={resolved.photoUrl} alt="Student" sx={{ width: "100%", height: "100%", objectFit: "cover" }} />
+						<AssetImage url={resolved.photoUrl} alt="Student" sx={{ width: "100%", height: "100%", objectFit: "cover" }} />
 					) : (
 						<AddPhotoAlternateIcon sx={{ color: colors.inkFaint }} fontSize="small" />
 					)}

@@ -30,4 +30,8 @@ public interface SectionRepository extends JpaRepository<Section, Long> {
 
 	/** Seat information for the admissions waitlist: every section of a grade in an academic year. */
 	List<Section> findBySchoolClassGradeLevelIdAndSchoolClassAcademicYearId(Long gradeLevelId, Long academicYearId);
+
+	/** Campus of the section's class, for campus-scope checks; empty when the section does not exist. */
+	@Query("SELECT s.schoolClass.campus.id FROM Section s WHERE s.id = :sectionId")
+	Optional<Long> findCampusIdById(@Param("sectionId") Long sectionId);
 }

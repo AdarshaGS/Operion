@@ -18,6 +18,8 @@ test("defining a custom field surfaces it on the student form and detail page (#
 
 	await page.getByRole("textbox", { name: "First name", exact: true }).fill("Grace");
 	await page.getByRole("textbox", { name: "Last name", exact: true }).fill("Hopper");
+	await page.getByRole("combobox", { name: /^Gender/ }).click();
+	await page.getByRole("option", { name: "Female", exact: true }).click();
 	await page.getByLabel("Admission number").fill(admissionNumber);
 	await page.getByLabel("Admission date").fill("2026-06-01");
 	await page.getByLabel("Transport route").fill("Route 7");

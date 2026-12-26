@@ -12,13 +12,9 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.multipart.MultipartFile;
 
 /**
- * MVP storage backend (GitHub #25): local disk under a served static path, not S3 -
- * nothing needs multi-instance/CDN-backed storage yet, and the {@link AssetStorageService}
- * seam means swapping later touches only this class. Served publicly (see WebConfig's
- * "/uploads/**" resource handler, outside "/api/v1/**" and so outside the JWT
- * interceptor) since callers - an <img> tag on a printed receipt, a public letterhead -
- * can't attach an Authorization header. References are random UUIDs specifically so an
- * unauthenticated path isn't also an enumerable one.
+ * MVP storage backend (GitHub #25): local disk, not S3 - nothing needs multi-instance/CDN-backed storage yet, and the
+ * {@link AssetStorageService} seam means swapping later touches only this class. Knows nothing about who owns a file:
+ * callers go through {@link TenantAssetStorageService}, which does.
  */
 @Component
 public class LocalDiskAssetStorageService implements AssetStorageService {
