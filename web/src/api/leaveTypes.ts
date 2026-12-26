@@ -4,11 +4,14 @@ export interface CreateLeaveTypeRequest {
 	code: string;
 	name: string;
 	defaultAnnualDays?: number | null;
+	/** Unpaid leave: approved days are deducted from salary by payroll. */
+	isUnpaid?: boolean;
 }
 
 export interface UpdateLeaveTypeRequest {
 	name: string;
 	defaultAnnualDays?: number | null;
+	isUnpaid?: boolean;
 }
 
 export interface LeaveTypeResponse {
@@ -17,6 +20,7 @@ export interface LeaveTypeResponse {
 	name: string;
 	defaultAnnualDays: number | null;
 	status: string;
+	isUnpaid: boolean;
 }
 
 export function createLeaveType(request: CreateLeaveTypeRequest): Promise<LeaveTypeResponse> {

@@ -5,10 +5,14 @@ import java.util.List;
 import com.operion.common.TenantContext;
 import com.operion.modules.AppModule;
 import com.operion.modules.RequireModule;
+import com.operion.document.pdf.PdfResponses;
 import com.operion.payroll.PayrollService;
 import com.operion.payroll.Payslip;
 import com.operion.payroll.api.PayslipResponse;
+import com.operion.payroll.api.TdsWorkingResponse;
+import com.operion.payroll.PayslipPdfService;
 import com.operion.portal.PayslipPortalService;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -38,5 +42,19 @@ public class PayslipPortalController {
 	public PayslipResponse get(@PathVariable Long id) {
 		Payslip payslip = payslipPortalService.payslipFor(TenantContext.getActorId(), id);
 		return PayslipResponse.from(payslip, payrollService.linesOf(payslip));
+	}
+
+	/** The staff member's own FINALIZED payslip only (same check as {@link #get}). */
+	@GetMapping("/{id}/tds-working")
+	public TdsWorkingResponse tdsWorking(@PathVariable Long id) {
+		Payslip payslip = payslipPortalService.payslipFor(TenantContext.getActorId(), id);
+		return payrollService.tdsWorking(payslip).map(TdsWorkingResponse::from)
+				.orElseThrow(() -> new IllegalArgumentException("No TDS working for this payslip"));
+	}
+
+	@GetMapping("/{id}/pdf")
+	public ResponseEntity<byte[]> pdf(@PathVariable Long id) {
+		PayslipPdfService.PdfDocument doc = payslipPortalService.pdfFor(TenantContext.getActorId(), id);
+		return PdfResponses.attachment(doc.bytes(), doc.fileName());
 	}
 }

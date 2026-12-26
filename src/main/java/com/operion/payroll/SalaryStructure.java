@@ -37,6 +37,14 @@ public class SalaryStructure extends TenantScopedEntity {
 	@Column(name = "basic_amount", nullable = false, precision = 14, scale = 2)
 	private BigDecimal basicAmount;
 
+	/** First of the month arrears are owed from (the revision's effective month); null when the revision carries no arrears. */
+	@Column(name = "arrears_from_month")
+	private LocalDate arrearsFromMonth;
+
+	/** The payroll run that paid the arrears; null while unpaid. Moves to the correction run when that run is superseded. */
+	@Column(name = "arrears_settled_run_id")
+	private Long arrearsSettledRunId;
+
 	public SalaryStructure(StaffProfile staffProfile, LocalDate effectiveFrom, BigDecimal basicAmount) {
 		if (effectiveFrom == null) {
 			throw new InvalidRequestException("Effective-from date is required");
@@ -50,5 +58,14 @@ public class SalaryStructure extends TenantScopedEntity {
 		this.staffProfile = staffProfile;
 		this.effectiveFrom = effectiveFrom;
 		this.basicAmount = basicAmount;
+	}
+
+	public void requestArrears(LocalDate firstOfMonth) {
+		this.arrearsFromMonth = firstOfMonth;
+		this.arrearsSettledRunId = null;
+	}
+
+	public void settleArrears(Long runId) {
+		this.arrearsSettledRunId = runId;
 	}
 }

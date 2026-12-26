@@ -29,12 +29,22 @@ import com.operion.identity.UserRepository;
 import com.operion.organisation.Designation;
 import com.operion.organisation.DesignationRepository;
 import com.operion.organisation.Organisation;
+import com.operion.configuration.GlobalConfigurationRepository;
+import com.operion.configuration.GlobalConfigurationService;
 import com.operion.organisation.OrganisationRepository;
 import com.operion.payroll.PayrollRun;
 import com.operion.payroll.PayrollRunRepository;
 import com.operion.payroll.PayrollService;
 import com.operion.payroll.Payslip;
+import com.operion.document.DocumentBranding;
+import com.operion.document.DocumentBrandingService;
+import com.operion.document.pdf.DocumentHtmlRenderer;
+import com.operion.document.pdf.OpenHtmlToPdfRenderer;
 import com.operion.payroll.PayslipLineRepository;
+import com.operion.payroll.PayslipPdfService;
+import java.util.Optional;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 import com.operion.payroll.PayslipRepository;
 import com.operion.payroll.SalaryComponentRepository;
 import com.operion.payroll.SalaryService;
@@ -74,6 +84,14 @@ class PayslipPortalServiceTest {
 	@Autowired private OrganisationMembershipRepository membershipRepository;
 	@Autowired private RoleRepository roleRepository;
 	@Autowired private UserRepository userRepository;
+	@Autowired private GlobalConfigurationRepository globalConfigurationRepository;
+	@Autowired private com.operion.payroll.StaffLoanRepository staffLoanRepository;
+	@Autowired private com.operion.payroll.StaffLoanRecoveryRepository staffLoanRecoveryRepository;
+	@Autowired private com.operion.payroll.PayrollStatutorySettingsRepository statutorySettingsRepository;
+	@Autowired private com.operion.payroll.PtSlabRepository ptSlabRepository;
+	@Autowired private com.operion.payroll.TdsSettingsRepository tdsSettingsRepository;
+	@Autowired private com.operion.payroll.TdsSlabRepository tdsSlabRepository;
+	@Autowired private com.operion.payroll.StaffStatutoryDetailRepository staffStatutoryDetailRepository;
 	@Autowired private PlatformTransactionManager transactionManager;
 
 	@AfterEach
@@ -104,11 +122,22 @@ class PayslipPortalServiceTest {
 		TenantContext.set(organisation.getId(), null);
 		AuditLogService audit = new AuditLogService(auditLogRepository, new ObjectMapper());
 		SalaryService salaryService = new SalaryService(componentRepository, structureRepository,
-				structureLineRepository, audit);
+				structureLineRepository, audit, payslipRepository, workingDays());
 		PayrollService payrollService = transactional(new PayrollService(runRepository, payslipRepository,
-				payslipLineRepository, staffProfileRepository, teacherAssignmentRepository, salaryService, audit));
+				payslipLineRepository, staffProfileRepository, teacherAssignmentRepository, salaryService, audit,
+				new GlobalConfigurationService(globalConfigurationRepository, audit), workingDays(), noUnpaidDays(),
+				new com.operion.payroll.StaffLoanService(staffLoanRepository, staffLoanRecoveryRepository, audit, workingDays()),
+				new com.operion.payroll.StatutorySettingsService(statutorySettingsRepository, ptSlabRepository, audit),
+				new com.operion.payroll.StaffStatutoryDetailService(staffStatutoryDetailRepository, audit),
+				new com.operion.payroll.TdsService(tdsSettingsRepository, tdsSlabRepository, payslipRepository, payslipLineRepository,
+						new com.operion.payroll.StaffStatutoryDetailService(staffStatutoryDetailRepository, audit), audit)));
+		DocumentBrandingService branding = mock(DocumentBrandingService.class);
+		when(branding.current()).thenReturn(new DocumentBranding("Test School", null, null, null, null, null, null, "INR"));
+		when(branding.imageDataUri(null)).thenReturn(Optional.empty());
+		PayslipPdfService pdfService = new PayslipPdfService(payrollService, branding, new DocumentHtmlRenderer(),
+				new OpenHtmlToPdfRenderer());
 		PayslipPortalService portalService = new PayslipPortalService(membershipRepository, staffProfileRepository,
-				payslipRepository, payrollService);
+				payslipRepository, payrollService, pdfService);
 
 		Designation designation = designationRepository.save(new Designation("Teacher"));
 		StaffProfile meera = staff("Meera", "EMP-1", designation);
@@ -122,23 +151,57 @@ class PayslipPortalServiceTest {
 
 		PayrollRun draft = payrollService.generate(YearMonth.of(2026, 3));
 		assertThat(portalService.payslipsFor(user.getId())).isEmpty();
+		Payslip draftSlip = payrollService.payslipsOf(draft).stream()
+				.filter(slip -> slip.getEmployeeCode().equals("EMP-1")).findFirst().orElseThrow();
+		assertThatThrownBy(() -> portalService.pdfFor(user.getId(), draftSlip.getId()))
+				.isInstanceOf(AuthorizationDeniedException.class);
 
-		payrollService.finalizeRun(draft);
+		submitAndApprove(organisation.getId(), payrollService, draft);
 		List<Payslip> own = portalService.payslipsFor(user.getId());
 		assertThat(own).hasSize(1);
 		assertThat(own.get(0).getNetPay()).isEqualByComparingTo("20000.00");
 		assertThat(portalService.payslipFor(user.getId(), own.get(0).getId()).getEmployeeCode()).isEqualTo("EMP-1");
 
+		PayslipPdfService.PdfDocument pdf = portalService.pdfFor(user.getId(), own.get(0).getId());
+		assertThat(new String(pdf.bytes(), 0, 4)).isEqualTo("%PDF");
+		assertThat(pdf.fileName()).isEqualTo("payslip-EMP-1-2026-03");
+
 		Payslip othersSlip = payrollService.payslipsOf(draft).stream()
 				.filter(slip -> slip.getEmployeeCode().equals("EMP-2")).findFirst().orElseThrow();
 		assertThatThrownBy(() -> portalService.payslipFor(user.getId(), othersSlip.getId()))
 				.isInstanceOf(AuthorizationDeniedException.class);
+		assertThatThrownBy(() -> portalService.pdfFor(user.getId(), othersSlip.getId()))
+				.isInstanceOf(AuthorizationDeniedException.class);
 
 		// Once a correction supersedes the run, the old payslip is no longer visible.
 		PayrollRun correction = payrollService.startCorrection(draft);
-		payrollService.finalizeRun(correction);
+		submitAndApprove(organisation.getId(), payrollService, correction);
 		assertThatThrownBy(() -> portalService.payslipFor(user.getId(), own.get(0).getId()))
 				.isInstanceOf(AuthorizationDeniedException.class);
+		assertThatThrownBy(() -> portalService.pdfFor(user.getId(), own.get(0).getId()))
+				.isInstanceOf(AuthorizationDeniedException.class);
 		assertThat(portalService.payslipsFor(user.getId())).hasSize(1);
+	}
+
+	/** The review step: one user submits, a different one approves. */
+	private static void submitAndApprove(Long organisationId, PayrollService payrollService, PayrollRun run) {
+		TenantContext.set(organisationId, 1L);
+		payrollService.submit(run);
+		TenantContext.set(organisationId, 2L);
+		payrollService.approve(run, null);
+		TenantContext.set(organisationId, null);
+	}
+
+	private static com.operion.payroll.UnpaidDaysCalculator noUnpaidDays() {
+		com.operion.payroll.UnpaidDaysCalculator calculator = mock(com.operion.payroll.UnpaidDaysCalculator.class);
+		when(calculator.unpaidDays(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
+				org.mockito.ArgumentMatchers.any())).thenReturn(new java.math.BigDecimal("0.0"));
+		return calculator;
+	}
+
+	private static com.operion.calendar.WorkingDayService workingDays() {
+		com.operion.calendar.WorkingDayService workingDays = org.mockito.Mockito.mock(com.operion.calendar.WorkingDayService.class);
+		org.mockito.Mockito.when(workingDays.today()).thenReturn(java.time.LocalDate.now());
+		return workingDays;
 	}
 }

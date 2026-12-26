@@ -16,6 +16,7 @@ import ImportExportIcon from "@mui/icons-material/ImportExport";
 import LocationCityIcon from "@mui/icons-material/LocationCity";
 import NotificationsIcon from "@mui/icons-material/Notifications";
 import RuleIcon from "@mui/icons-material/Rule";
+import SettingsApplicationsIcon from "@mui/icons-material/SettingsApplications";
 import SupportAgentIcon from "@mui/icons-material/SupportAgent";
 import SecurityIcon from "@mui/icons-material/Security";
 import TuneIcon from "@mui/icons-material/Tune";
@@ -33,6 +34,7 @@ import { CampusesPanel } from "./CampusesPanel";
 import { CustomFieldsPanel } from "./CustomFieldsPanel";
 import { DepartmentsPanel } from "./DepartmentsPanel";
 import { DesignationsPanel } from "./DesignationsPanel";
+import { GlobalConfigurationsPanel } from "./GlobalConfigurationsPanel";
 import { SchoolTemplatePanel } from "./SchoolTemplatePanel";
 import { ExternalServicesPanel } from "./ExternalServicesPanel";
 import { IdCardStudioPanel } from "./IdCardStudioPanel";
@@ -172,6 +174,15 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
 		key: "configuration",
 		label: "Configuration",
 		sections: [
+			{
+				key: "global-configurations",
+				label: "Global configurations",
+				description: "Organisation-wide on/off settings, such as whether payroll needs a second approver",
+				icon: <SettingsApplicationsIcon />,
+				panel: <GlobalConfigurationsPanel />,
+				selfTitled: true,
+				requiredPermissions: ["ORGANISATION_MANAGE"],
+			},
 			{
 				key: "academic-years",
 				label: "Academic years",

@@ -65,7 +65,45 @@ public class SalaryController {
 		List<CreateSalaryStructureRequest.Line> requested = request.lines() == null ? List.of() : request.lines();
 		List<SalaryService.LineInput> lines = requested.stream()
 				.map(line -> new SalaryService.LineInput(findComponent(line.componentId()), line.value())).toList();
-		return toResponse(salaryService.createStructure(staff, request.effectiveFrom(), request.basicAmount(), lines));
+		return toResponse(salaryService.createStructure(staff, request.effectiveFrom(), request.basicAmount(), lines,
+				Boolean.TRUE.equals(request.payArrears())));
+	}
+
+	/** Active staff for the bulk setup picker, each flagged with whether any salary structure exists yet. */
+	@GetMapping("/api/v1/payroll/salary-structures/staff")
+	@RequirePermission("PAYROLL_MANAGE")
+	public List<StructureStaffResponse> staffForStructures() {
+		java.util.Set<Long> withStructure = salaryService.staffIdsWithAnyStructure();
+		return staffProfileRepository
+				.findByStatusIn(List.of(com.operion.hr.StaffProfileStatus.ACTIVE, com.operion.hr.StaffProfileStatus.ON_LEAVE))
+				.stream()
+				.map(staff -> new StructureStaffResponse(staff.getId(), staff.getEmployeeCode(),
+						(staff.getPerson().getFirstName() + " "
+								+ (staff.getPerson().getLastName() == null ? "" : staff.getPerson().getLastName())).trim(),
+						withStructure.contains(staff.getId())))
+				.sorted(java.util.Comparator.comparing(StructureStaffResponse::name, String.CASE_INSENSITIVE_ORDER)).toList();
+	}
+
+	/** One structure for up to 500 staff, all-or-nothing. Never pays arrears. */
+	@PostMapping("/api/v1/payroll/salary-structures/bulk")
+	@RequirePermission("PAYROLL_MANAGE")
+	public BulkSalaryStructureResponse createStructures(@Valid @RequestBody BulkSalaryStructureRequest request) {
+		List<Long> ids = request.staffProfileIds().stream().distinct().toList();
+		java.util.Map<Long, StaffProfile> found = new java.util.HashMap<>();
+		staffProfileRepository.findAllById(ids).forEach(staff -> found.put(staff.getId(), staff));
+		List<StaffProfile> staff = new java.util.ArrayList<>();
+		for (Long id : ids) {
+			StaffProfile member = found.get(id);
+			if (member == null) {
+				throw new IllegalArgumentException("No staff member with id " + id);
+			}
+			staff.add(member);
+		}
+		List<CreateSalaryStructureRequest.Line> requested = request.lines() == null ? List.of() : request.lines();
+		List<SalaryService.LineInput> lines = requested.stream()
+				.map(line -> new SalaryService.LineInput(findComponent(line.componentId()), line.value())).toList();
+		return BulkSalaryStructureResponse.from(salaryService.createStructures(staff, request.effectiveFrom(),
+				request.basicAmount(), lines, !Boolean.FALSE.equals(request.skipStaffWithStructure())));
 	}
 
 	private SalaryStructureResponse toResponse(SalaryStructure structure) {

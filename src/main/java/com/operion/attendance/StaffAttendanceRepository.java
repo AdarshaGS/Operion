@@ -19,4 +19,6 @@ public interface StaffAttendanceRepository extends JpaRepository<StaffAttendance
 
 	long countByAttendanceDate(LocalDate date);
 	List<StaffAttendance> findByAttendanceDate(LocalDate attendanceDate);
+	/** One person's attendance rows in a date range (payroll loss-of-pay lookup). */
+	List<StaffAttendance> findByPersonIdAndAttendanceDateBetween(Long personId, LocalDate from, LocalDate to);
 }

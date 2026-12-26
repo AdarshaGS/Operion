@@ -31,10 +31,19 @@ public class LeaveType extends TenantScopedEntity {
 	@Column(nullable = false, length = 20)
 	private LeaveTypeStatus status;
 
+	/** Unpaid leave (loss of pay): approved days of this type are deducted from salary by payroll (Phase 5). */
+	@Column(name = "is_unpaid", nullable = false)
+	private boolean unpaid;
+
 	public LeaveType(String code, String name, Double defaultAnnualDays) {
+		this(code, name, defaultAnnualDays, false);
+	}
+
+	public LeaveType(String code, String name, Double defaultAnnualDays, boolean unpaid) {
 		this.code = code;
 		this.name = name;
 		this.defaultAnnualDays = defaultAnnualDays;
+		this.unpaid = unpaid;
 		this.status = LeaveTypeStatus.ACTIVE;
 	}
 
@@ -42,5 +51,10 @@ public class LeaveType extends TenantScopedEntity {
 	public void update(String name, Double defaultAnnualDays) {
 		this.name = name;
 		this.defaultAnnualDays = defaultAnnualDays;
+	}
+
+	public void update(String name, Double defaultAnnualDays, boolean unpaid) {
+		update(name, defaultAnnualDays);
+		this.unpaid = unpaid;
 	}
 }

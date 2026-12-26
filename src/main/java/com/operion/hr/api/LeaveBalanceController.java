@@ -4,6 +4,7 @@ import com.operion.authorization.RequirePermission;
 import com.operion.common.InvalidRequestException;
 import com.operion.hr.HrService;
 import com.operion.hr.LeaveBalance;
+import com.operion.hr.LeaveBalanceOverviewService;
 import com.operion.hr.LeaveBalanceRepository;
 import com.operion.hr.LeaveType;
 import com.operion.hr.LeaveTypeRepository;
@@ -11,7 +12,9 @@ import com.operion.hr.StaffProfile;
 import com.operion.hr.StaffProfileRepository;
 import com.operion.organisation.AcademicYear;
 import com.operion.organisation.AcademicYearRepository;
+import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -28,15 +31,18 @@ public class LeaveBalanceController {
 	private final StaffProfileRepository staffProfileRepository;
 	private final LeaveTypeRepository leaveTypeRepository;
 	private final AcademicYearRepository academicYearRepository;
+	private final LeaveBalanceOverviewService overviewService;
 
 	public LeaveBalanceController(HrService hrService, LeaveBalanceRepository leaveBalanceRepository,
 			StaffProfileRepository staffProfileRepository, LeaveTypeRepository leaveTypeRepository,
-			AcademicYearRepository academicYearRepository) {
+			AcademicYearRepository academicYearRepository,
+			LeaveBalanceOverviewService overviewService) {
 		this.hrService = hrService;
 		this.leaveBalanceRepository = leaveBalanceRepository;
 		this.staffProfileRepository = staffProfileRepository;
 		this.leaveTypeRepository = leaveTypeRepository;
 		this.academicYearRepository = academicYearRepository;
+		this.overviewService = overviewService;
 	}
 
 	@PostMapping
@@ -53,6 +59,25 @@ public class LeaveBalanceController {
 		AcademicYear academicYear = findAcademicYear(request.academicYearId());
 		hrService.allocateBalance(staffProfile, leaveType, academicYear, request.allocatedDays());
 		return toResponse(staffProfile, leaveType, academicYear);
+	}
+
+	/** Every staff member's balance for every leave type in one response. */
+	@GetMapping("/overview")
+	public LeaveBalanceOverviewResponse overview(@RequestParam(required = false) Long academicYearId,
+			@RequestParam(required = false) Long departmentId) {
+		return overviewService.overview(academicYearId, departmentId);
+	}
+
+	/** One staff member's balance for every leave type (same shape as the overview, one staff row). */
+	@GetMapping("/staff/{staffProfileId}")
+	public LeaveBalanceOverviewResponse forStaff(@PathVariable Long staffProfileId, @RequestParam(required = false) Long academicYearId) {
+		return overviewService.forStaff(staffProfileId, academicYearId);
+	}
+
+	@PostMapping("/bulk")
+	@RequirePermission("HR_LEAVE_MANAGE")
+	public BulkAllocateLeaveBalanceResponse bulkAllocate(@Valid @RequestBody BulkAllocateLeaveBalanceRequest request) {
+		return overviewService.bulkAllocate(request.staffProfileIds(), request.leaveTypeId(), request.academicYearId(), request.allocatedDays());
 	}
 
 	@GetMapping

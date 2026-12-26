@@ -2,11 +2,13 @@ import { useEffect, useState, type FormEvent } from "react";
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
+import Checkbox from "@mui/material/Checkbox";
 import Chip from "@mui/material/Chip";
 import Dialog from "@mui/material/Dialog";
 import DialogActions from "@mui/material/DialogActions";
 import DialogContent from "@mui/material/DialogContent";
 import DialogTitle from "@mui/material/DialogTitle";
+import FormControlLabel from "@mui/material/FormControlLabel";
 import Paper from "@mui/material/Paper";
 import Stack from "@mui/material/Stack";
 import Table from "@mui/material/Table";
@@ -36,6 +38,7 @@ export function LeaveTypesPanel() {
 	const [code, setCode] = useState("");
 	const [name, setName] = useState("");
 	const [defaultAnnualDays, setDefaultAnnualDays] = useState("");
+	const [isUnpaid, setIsUnpaid] = useState(false);
 	const [submitting, setSubmitting] = useState(false);
 	// Shown inside the dialog: the page-level alert sits behind the dialog's backdrop.
 	const [dialogError, setDialogError] = useState<string | null>(null);
@@ -53,6 +56,7 @@ export function LeaveTypesPanel() {
 		setCode("");
 		setName("");
 		setDefaultAnnualDays("");
+		setIsUnpaid(false);
 		setDialogError(null);
 		setDialogOpen(true);
 	}
@@ -62,6 +66,7 @@ export function LeaveTypesPanel() {
 		setCode(leaveType.code);
 		setName(leaveType.name);
 		setDefaultAnnualDays(leaveType.defaultAnnualDays === null ? "" : String(leaveType.defaultAnnualDays));
+		setIsUnpaid(leaveType.isUnpaid);
 		setDialogError(null);
 		setDialogOpen(true);
 	}
@@ -73,9 +78,9 @@ export function LeaveTypesPanel() {
 		const days = defaultAnnualDays ? Number(defaultAnnualDays) : null;
 		try {
 			if (editing) {
-				await updateLeaveType(editing.id, { name, defaultAnnualDays: days });
+				await updateLeaveType(editing.id, { name, defaultAnnualDays: days, isUnpaid });
 			} else {
-				await createLeaveType({ code, name, defaultAnnualDays: days });
+				await createLeaveType({ code, name, defaultAnnualDays: days, isUnpaid });
 			}
 			setCode("");
 			setName("");
@@ -110,6 +115,7 @@ export function LeaveTypesPanel() {
 								<TableCell>Code</TableCell>
 								<TableCell>Name</TableCell>
 								<TableCell>Default annual days</TableCell>
+								<TableCell>Pay</TableCell>
 								<TableCell>Status</TableCell>
 								<Can anyOf={["HR_LEAVE_TYPE_MANAGE"]}>
 									<TableCell align="right">Actions</TableCell>
@@ -122,6 +128,7 @@ export function LeaveTypesPanel() {
 									<TableCell>{leaveType.code}</TableCell>
 									<TableCell>{leaveType.name}</TableCell>
 									<TableCell>{leaveType.defaultAnnualDays ?? "—"}</TableCell>
+									<TableCell>{leaveType.isUnpaid ? <Chip label="Unpaid" size="small" color="warning" /> : "Paid"}</TableCell>
 									<TableCell>
 										<Chip label={leaveType.status} size="small" />
 									</TableCell>
@@ -154,6 +161,10 @@ export function LeaveTypesPanel() {
 							value={defaultAnnualDays}
 							onChange={(e) => setDefaultAnnualDays(e.target.value)}
 							fullWidth
+						/>
+						<FormControlLabel
+							control={<Checkbox checked={isUnpaid} onChange={(e) => setIsUnpaid(e.target.checked)} />}
+							label="Unpaid leave (deducted from salary)"
 						/>
 					</Stack>
 				</DialogContent>

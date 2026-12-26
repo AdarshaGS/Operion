@@ -45,6 +45,7 @@ class SalaryServiceTest {
 	@Autowired private SalaryComponentRepository componentRepository;
 	@Autowired private SalaryStructureRepository structureRepository;
 	@Autowired private SalaryStructureLineRepository lineRepository;
+	@Autowired private PayslipRepository payslipRepository;
 	@Autowired private AuditLogRepository auditLogRepository;
 	@Autowired private OrganisationRepository organisationRepository;
 	@Autowired private PersonRepository personRepository;
@@ -53,15 +54,17 @@ class SalaryServiceTest {
 	@Autowired private PlatformTransactionManager transactionManager;
 
 	private SalaryService salaryService;
+	private final com.operion.calendar.WorkingDayService workingDays = org.mockito.Mockito.mock(com.operion.calendar.WorkingDayService.class);
 	private StaffProfile staff;
 
 	@BeforeEach
 	void setUp() {
+		org.mockito.Mockito.when(workingDays.today()).thenReturn(LocalDate.of(2026, 6, 15));
 		Organisation organisation = organisationRepository.save(
 				new Organisation("Test School", "Test School Trust", "pr-" + System.nanoTime()));
 		TenantContext.set(organisation.getId(), null);
 		salaryService = transactional(new SalaryService(componentRepository, structureRepository, lineRepository,
-				new AuditLogService(auditLogRepository, new ObjectMapper())));
+				new AuditLogService(auditLogRepository, new ObjectMapper()), payslipRepository, workingDays));
 
 		Person person = personRepository.save(new Person("Asha", "Rao"));
 		Designation designation = designationRepository.save(new Designation("Teacher"));
@@ -165,5 +168,63 @@ class SalaryServiceTest {
 				List.of(new SalaryService.LineInput(fund, new BigDecimal("33.3333"))));
 		assertThat(lineRepository.findAll()).extracting(SalaryStructureLine::getValue)
 				.containsExactly(new BigDecimal("33.3333"));
+	}
+
+	@Test
+	void arrearsUseTheOrganisationsToday_notTheServerClock() {
+		SalaryComponent housing = salaryService.createComponent("Housing", ComponentType.EARNING, CalculationBasis.FLAT);
+		salaryService.createStructure(staff, LocalDate.of(2025, 6, 1), BigDecimal.valueOf(1000), List.of());
+		List<SalaryService.LineInput> lines = List.of(new SalaryService.LineInput(housing, BigDecimal.valueOf(50)));
+
+		// "Today" is 15 June 2026: June itself is not a past month, May is (and then fails only for lack of a payslip).
+		assertThatThrownBy(() -> salaryService.createStructure(staff, LocalDate.of(2026, 6, 1), BigDecimal.valueOf(2000), lines, true))
+				.isInstanceOf(IllegalStateException.class).hasMessageContaining("past month");
+		assertThatThrownBy(() -> salaryService.createStructure(staff, LocalDate.of(2026, 5, 1), BigDecimal.valueOf(2000), lines, true))
+				.isInstanceOf(IllegalStateException.class).hasMessageContaining("no finalized payslip");
+	}
+
+	private StaffProfile another(String code) {
+		return staffProfileRepository.save(new StaffProfile(personRepository.save(new Person(code, "Test")), null, code,
+				staff.getDesignation(), null, LocalDate.of(2025, 6, 1), EmploymentType.PERMANENT));
+	}
+
+	@Test
+	void bulkCreateMakesAStructureForEachAndSkipsStaffWhoAlreadyHaveOne() {
+		StaffProfile second = another("EMP-2");
+		StaffProfile third = another("EMP-3");
+		salaryService.createStructure(third, LocalDate.of(2025, 1, 1), BigDecimal.valueOf(10), List.of());
+		SalaryComponent housing = salaryService.createComponent("Housing", ComponentType.EARNING, CalculationBasis.FLAT);
+
+		SalaryService.BulkResult result = salaryService.createStructures(List.of(staff, second, third),
+				LocalDate.of(2026, 1, 1), BigDecimal.valueOf(25000),
+				List.of(new SalaryService.LineInput(housing, BigDecimal.valueOf(2000))), true);
+
+		assertThat(result.created()).isEqualTo(2);
+		assertThat(result.skipped()).extracting(SalaryService.BulkSkip::staffProfileId).containsExactly(third.getId());
+		assertThat(salaryService.historyFor(staff.getId())).hasSize(1);
+		assertThat(salaryService.historyFor(second.getId()).get(0).getArrearsFromMonth()).isNull();
+		assertThat(salaryService.historyFor(third.getId())).hasSize(1);
+		assertThat(auditLogRepository.findAll()).extracting(log -> log.getAction()).contains("BULK_CREATE");
+	}
+
+	@Test
+	void bulkCreateRollsBackEverythingWhenOneStaffFailsValidation() {
+		StaffProfile second = another("EMP-2");
+		salaryService.createStructure(second, LocalDate.of(2026, 1, 1), BigDecimal.valueOf(10), List.of());
+
+		assertThatThrownBy(() -> salaryService.createStructures(List.of(staff, second), LocalDate.of(2026, 1, 1),
+				BigDecimal.valueOf(25000), List.of(), false))
+				.isInstanceOf(IllegalStateException.class).hasMessageContaining("after the current one");
+
+		assertThat(salaryService.historyFor(staff.getId())).isEmpty();
+	}
+
+	@Test
+	void bulkCreateInOneOrganisationNeverSeesAnotherOrganisationsStaff() {
+		StaffProfile mine = staff;
+		Organisation other = organisationRepository.save(new Organisation("Other", "Other Trust", "po-" + System.nanoTime()));
+		TenantContext.set(other.getId(), null);
+		assertThat(staffProfileRepository.findById(mine.getId())).isEmpty();
+		assertThat(salaryService.staffIdsWithAnyStructure()).isEmpty();
 	}
 }

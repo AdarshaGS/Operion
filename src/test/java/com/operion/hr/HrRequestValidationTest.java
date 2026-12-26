@@ -73,11 +73,11 @@ class HrRequestValidationTest {
 
 	@Test
 	void leaveTypeCodeAndNameAreBounded() {
-		assertThat(invalidFields(new CreateLeaveTypeRequest(text(30), text(100), 12.0))).isEmpty();
-		assertThat(invalidFields(new CreateLeaveTypeRequest(text(31), text(100), 12.0))).containsExactly("code");
-		assertThat(invalidFields(new CreateLeaveTypeRequest(text(30), text(101), 12.0))).containsExactly("name");
-		assertThat(invalidFields(new UpdateLeaveTypeRequest(text(100), 12.0))).isEmpty();
-		assertThat(invalidFields(new UpdateLeaveTypeRequest(text(101), 12.0))).containsExactly("name");
+		assertThat(invalidFields(new CreateLeaveTypeRequest(text(30), text(100), 12.0, null))).isEmpty();
+		assertThat(invalidFields(new CreateLeaveTypeRequest(text(31), text(100), 12.0, null))).containsExactly("code");
+		assertThat(invalidFields(new CreateLeaveTypeRequest(text(30), text(101), 12.0, null))).containsExactly("name");
+		assertThat(invalidFields(new UpdateLeaveTypeRequest(text(100), 12.0, null))).isEmpty();
+		assertThat(invalidFields(new UpdateLeaveTypeRequest(text(101), 12.0, null))).containsExactly("name");
 	}
 
 	@Test
@@ -102,5 +102,18 @@ class HrRequestValidationTest {
 		assertThat(invalidFields(new UpsertStaffBankDetailsRequest(text(150), text(50), text(150), text(30), text(100)))).isEmpty();
 		assertThat(invalidFields(new UpsertStaffBankDetailsRequest(text(151), text(51), text(151), text(31), text(101))))
 				.containsExactlyInAnyOrder("bankAccountHolderName", "bankAccountNumber", "bankName", "bankBranchCode", "taxIdentifier");
+	}
+
+	@Test
+	void bulkLeaveAllocationStaffListIsBoundedToOneToFiveHundred() {
+		var ok = java.util.stream.LongStream.rangeClosed(1, 500).boxed().toList();
+		var tooMany = java.util.stream.LongStream.rangeClosed(1, 501).boxed().toList();
+		assertThat(invalidFields(new com.operion.hr.api.BulkAllocateLeaveBalanceRequest(ok, 1L, 1L, 5.0))).isEmpty();
+		assertThat(invalidFields(new com.operion.hr.api.BulkAllocateLeaveBalanceRequest(tooMany, 1L, 1L, 5.0)))
+				.containsExactly("staffProfileIds");
+		assertThat(invalidFields(new com.operion.hr.api.BulkAllocateLeaveBalanceRequest(java.util.List.of(), 1L, 1L, 5.0)))
+				.containsExactly("staffProfileIds");
+		assertThat(invalidFields(new com.operion.hr.api.BulkAllocateLeaveBalanceRequest(ok, null, null, null)))
+				.containsExactlyInAnyOrder("leaveTypeId", "academicYearId", "allocatedDays");
 	}
 }

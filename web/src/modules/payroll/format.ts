@@ -8,8 +8,17 @@ export function money(amount: number): string {
 	return amount.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
-export function runStatusColor(status: string): "default" | "warning" | "success" {
+export function runStatusColor(status: string): "default" | "warning" | "success" | "info" {
 	if (status === "FINALIZED") return "success";
 	if (status === "DRAFT") return "warning";
+	if (status === "SUBMITTED") return "info";
 	return "default";
+}
+
+export const PAYMENT_MODE_LABELS = { BANK_TRANSFER: "Bank transfer", CASH: "Cash", CHEQUE: "Cheque" } as const;
+
+/** yyyy-mm-dd of today in local time (the value an <input type="date"> uses). */
+export function todayIso(): string {
+	const now = new Date();
+	return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
 }

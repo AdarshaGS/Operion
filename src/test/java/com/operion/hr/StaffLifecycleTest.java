@@ -182,6 +182,20 @@ class StaffLifecycleTest {
 	}
 
 	@Test
+	void recordingAnExitStoresTheDateOfLeavingAndItIsRequired() {
+		StaffProfile staffProfile = setUpStaffProfile("hr-lifecycle-leaving-date");
+
+		assertThatThrownBy(() -> hrService.recordExit(staffProfile, StaffExitType.RESIGNATION, null, null, 5L))
+				.isInstanceOf(InvalidRequestException.class);
+		assertThat(staffProfile.getDateOfLeaving()).isNull();
+		assertThatThrownBy(() -> staffProfile.markLeft(StaffProfileStatus.TERMINATED, null))
+				.isInstanceOf(InvalidRequestException.class);
+
+		hrService.recordExit(staffProfile, StaffExitType.RESIGNATION, LocalDate.of(2026, 3, 10), null, 5L);
+		assertThat(staffProfile.getDateOfLeaving()).isEqualTo(LocalDate.of(2026, 3, 10));
+	}
+
+	@Test
 	void terminationExitMapsToTerminatedStatus() {
 		StaffProfile staffProfile = setUpStaffProfile("hr-lifecycle-terminate");
 

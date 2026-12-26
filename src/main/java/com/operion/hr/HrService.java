@@ -186,6 +186,9 @@ public class HrService {
 	@Transactional
 	public StaffExit recordExit(StaffProfile staffProfile, StaffExitType exitType, LocalDate exitDate, String reason, Long initiatedBy) {
 		// Same lock as leave approval, so an approval cannot slip in between the pending-leave withdrawal below and the status flip.
+		if (exitDate == null) {
+			throw new InvalidRequestException("The exit date (date of leaving) is required");
+		}
 		StaffProfile locked = lockStaffProfile(staffProfile);
 		if (hasLeft(staffProfile) || hasLeft(locked)) {
 			throw new IllegalStateException("Staff profile " + staffProfile.getId() + " has already left (" + staffProfile.getStatus() + ")");
@@ -209,7 +212,7 @@ public class HrService {
 
 		StaffProfileStatus previous = staffProfile.getStatus();
 		StaffProfileStatus newStatus = exitType == StaffExitType.TERMINATION ? StaffProfileStatus.TERMINATED : StaffProfileStatus.RESIGNED;
-		staffProfile.changeStatus(newStatus);
+		staffProfile.markLeft(newStatus, exitDate);
 		staffProfileRepository.save(staffProfile);
 
 		auditLogService.record("StaffProfile", staffProfile.getId(), "EXIT", previous, newStatus);
@@ -249,23 +252,32 @@ public class HrService {
 	}
 
 	public LeaveType createLeaveType(String code, String name, Double defaultAnnualDays) {
+		return createLeaveType(code, name, defaultAnnualDays, false);
+	}
+
+	public LeaveType createLeaveType(String code, String name, Double defaultAnnualDays, boolean unpaid) {
 		if (code == null || code.isBlank() || name == null || name.isBlank()) {
 			throw new InvalidRequestException("A leave type needs both a code and a name");
 		}
 		if (defaultAnnualDays != null && defaultAnnualDays < 0) {
 			throw new InvalidRequestException("Default annual days cannot be negative");
 		}
-		return leaveTypeRepository.save(new LeaveType(code, name, defaultAnnualDays));
+		return leaveTypeRepository.save(new LeaveType(code, name, defaultAnnualDays, unpaid));
 	}
 
 	public LeaveType updateLeaveType(LeaveType leaveType, String name, Double defaultAnnualDays) {
+		return updateLeaveType(leaveType, name, defaultAnnualDays, null);
+	}
+
+	/** unpaid null leaves the flag as it is. */
+	public LeaveType updateLeaveType(LeaveType leaveType, String name, Double defaultAnnualDays, Boolean unpaid) {
 		if (name == null || name.isBlank()) {
 			throw new InvalidRequestException("A leave type needs a name");
 		}
 		if (defaultAnnualDays != null && defaultAnnualDays < 0) {
 			throw new InvalidRequestException("Default annual days cannot be negative");
 		}
-		leaveType.update(name.trim(), defaultAnnualDays);
+		leaveType.update(name.trim(), defaultAnnualDays, unpaid == null ? leaveType.isUnpaid() : unpaid);
 		return leaveTypeRepository.save(leaveType);
 	}
 
@@ -314,7 +326,12 @@ public class HrService {
 				.orElse(0.0);
 		double used = leaveRequestRepository.sumDaysByStaffProfileIdAndLeaveTypeIdAndAcademicYearIdAndStatus(
 				staffProfile.getId(), leaveType.getId(), academicYear.getId(), LeaveRequestStatus.APPROVED);
-		return allocated - used;
+		return remainingDays(allocated, used);
+	}
+
+	/** The single definition of a leave balance: allocated minus approved-used. Shared with the batch overviews. */
+	public static double remainingDays(double allocatedDays, double approvedUsedDays) {
+		return allocatedDays - approvedUsedDays;
 	}
 
 	public LeaveRequest raiseLeaveRequest(StaffProfile staffProfile, LeaveType leaveType, AcademicYear academicYear,

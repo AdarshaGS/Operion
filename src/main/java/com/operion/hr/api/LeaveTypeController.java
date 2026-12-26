@@ -32,7 +32,8 @@ public class LeaveTypeController {
 	@PostMapping
 	@RequirePermission("HR_LEAVE_TYPE_MANAGE")
 	public LeaveTypeResponse create(@Valid @RequestBody CreateLeaveTypeRequest request) {
-		return LeaveTypeResponse.from(hrService.createLeaveType(request.code(), request.name(), request.defaultAnnualDays()));
+		return LeaveTypeResponse.from(hrService.createLeaveType(request.code(), request.name(), request.defaultAnnualDays(),
+				Boolean.TRUE.equals(request.isUnpaid())));
 	}
 
 	@PutMapping("/{id}")
@@ -40,7 +41,7 @@ public class LeaveTypeController {
 	public LeaveTypeResponse update(@PathVariable Long id, @Valid @RequestBody UpdateLeaveTypeRequest request) {
 		LeaveType leaveType = leaveTypeRepository.findById(id)
 				.orElseThrow(() -> new IllegalArgumentException("No leave type with id " + id));
-		return LeaveTypeResponse.from(hrService.updateLeaveType(leaveType, request.name(), request.defaultAnnualDays()));
+		return LeaveTypeResponse.from(hrService.updateLeaveType(leaveType, request.name(), request.defaultAnnualDays(), request.isUnpaid()));
 	}
 
 	@GetMapping

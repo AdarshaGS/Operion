@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<html xmlns="http://www.w3.org/1999/xhtml" xmlns:th="http://www.thymeleaf.org">
+<head>
+<meta charset="UTF-8"/>
+<title th:text="'Payslip ' + ${v.period()}">Payslip</title>
+<style>
+@page { size: A4; margin: 14mm; }
+body { font-family: 'Noto Sans', sans-serif; font-size: 11px; color: #1f2933; }
+table { width: 100%; border-collapse: collapse; }
+.header td { vertical-align: middle; }
+.logo { max-height: 60px; max-width: 120px; }
+.school { font-size: 1.45em; font-weight: bold; }
+.muted { color: #52606d; font-size: 0.85em; }
+.title { margin: 10px 0 6px 0; font-size: 1.2em; font-weight: bold; letter-spacing: 1px; border-top: 1px solid #1f2933; border-bottom: 1px solid #1f2933; padding: 4px 0; text-align: center; }
+.meta td { padding: 2px 4px; }
+.meta .label { color: #52606d; width: 18%; }
+.lines { margin-top: 8px; }
+.lines th { text-align: left; border-bottom: 1px solid #9aa5b1; padding: 4px; font-size: 0.85em; color: #52606d; }
+.lines td { padding: 4px; border-bottom: 1px solid #e4e7eb; }
+.num, .lines th.num { text-align: right; white-space: nowrap; }
+.total td { font-weight: bold; border-top: 1px solid #1f2933; border-bottom: none; }
+.net td { font-weight: bold; font-size: 1.2em; border-top: 1px solid #1f2933; border-bottom: 1px solid #1f2933; padding: 6px 4px; }
+.words { margin-top: 6px; font-style: italic; }
+.banner { text-align: center; color: #b42318; border: 1px solid #b42318; padding: 3px; margin-bottom: 8px; font-weight: bold; }
+.draft { position: absolute; top: 35%; left: 10%; width: 80%; text-align: center; font-size: 4em; font-weight: bold;
+  color: #b42318; opacity: 0.15; transform: rotate(-25deg); }
+.footer { margin-top: 18px; text-align: center; color: #52606d; font-size: 0.8em; }
+</style>
+</head>
+<body>
+<div class="draft" th:if="${v.draft()}">DRAFT - not final</div>
+<div class="banner" th:if="${v.draft()}">DRAFT - not final. This payslip has not been finalised and may change.</div>
+<table class="header">
+  <tr>
+    <td style="width: 130px;" th:if="${v.logo() != null}"><img class="logo" th:src="${v.logo()}" alt=""/></td>
+    <td>
+      <div class="school" th:text="${v.schoolName()}">School</div>
+      <div class="muted" th:if="${v.address() != null}" th:text="${v.address()}">Address</div>
+    </td>
+  </tr>
+</table>
+
+<div class="title" th:text="'Payslip for ' + ${v.period()}">Payslip for March 2026</div>
+
+<table class="meta">
+  <tr><td class="label">Employee</td><td th:text="${v.employeeName()}">Name</td>
+      <td class="label">Employee code</td><td th:text="${v.employeeCode()}">EMP-1</td></tr>
+  <tr><td class="label">Designation</td><td th:text="${v.designation()}">Teacher</td>
+      <td class="label">Department</td><td th:text="${v.department()}">Dept</td></tr>
+  <tr th:if="${v.payableDays() != null}"><td class="label">Payable days</td><td th:text="${v.payableDays()}">20 / 30</td>
+      <td class="label"><span th:if="${v.unpaidDays() != null}">Unpaid days</span></td><td th:text="${v.unpaidDays()}">2</td></tr>
+  <tr th:if="${v.payableDays() == null and v.unpaidDays() != null}"><td class="label">Unpaid days</td><td th:text="${v.unpaidDays()}">2</td>
+      <td></td><td></td></tr>
+</table>
+
+<table class="lines">
+  <thead><tr><th>Earnings</th><th class="num">Amount</th></tr></thead>
+  <tbody>
+    <tr th:each="row : ${v.earnings()}"><td th:text="${row.label()}">Basic</td><td class="num" th:text="${row.amount()}">0.00</td></tr>
+    <tr class="total"><td>Gross earnings</td><td class="num" th:text="${v.gross()}">0.00</td></tr>
+  </tbody>
+</table>
+
+<table class="lines">
+  <thead><tr><th>Deductions</th><th class="num">Amount</th></tr></thead>
+  <tbody>
+    <tr th:each="row : ${v.deductions()}"><td th:text="${row.label()}">PF</td><td class="num" th:text="${row.amount()}">0.00</td></tr>
+    <tr class="total"><td>Total deductions</td><td class="num" th:text="${v.totalDeductions()}">0.00</td></tr>
+  </tbody>
+</table>
+
+<table class="lines">
+  <tbody><tr class="net"><td>Net pay</td><td class="num" th:text="${v.netPay()}">0.00</td></tr></tbody>
+</table>
+<div class="words" th:text="${v.netPayInWords()}">Rupees ... Only</div>
+<div class="words" th:if="${v.employerContributions() != null}" th:text="${v.employerContributions()}">Employer contributions: PF 1,800.00</div>
+<div class="words" th:if="${v.tdsNote() != null}" th:text="${v.tdsNote()}">Projected annual income tax: 42,000.00</div>
+<div class="words" th:if="${v.paymentNote() != null}" th:text="${v.paymentNote()}">Paid on 2026-04-01</div>
+
+<div class="footer" th:if="${v.footer() != null}" th:text="${v.footer()}">Footer</div>
+<div class="footer">This is a computer-generated payslip.</div>
+</body>
+</html>
