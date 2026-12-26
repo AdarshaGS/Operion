@@ -23,10 +23,13 @@ export interface PageResponse<T> {
 
 export class ApiError extends Error {
 	status: number;
+	/** Machine-readable error code from the standard error body (e.g. "RESULTS_FINALISED"), when the backend sends one. */
+	code?: string;
 
-	constructor(status: number, message: string) {
+	constructor(status: number, message: string, code?: string) {
 		super(message);
 		this.status = status;
+		this.code = code;
 	}
 }
 
@@ -73,7 +76,23 @@ export function apiFetch(path: string, init: RequestInit = {}): Promise<Response
 	// interstitial, which otherwise intercepts non-navigation requests (fetch/XHR) sent
 	// to a fresh tunnel URL before a real page load has "clicked through" it once.
 	headers.set("ngrok-skip-browser-warning", "true");
-	return fetchWithSession(tenantAuth, `${API_BASE_URL}${path}`, { ...init, headers }, { public: isPublicAuthPath(path) });
+	return fetchWithSession(tenantAuth, `${API_BASE_URL}${path}`, { ...init, headers }, { public: isPublicAuthPath(path) }).then(
+		async (response) => {
+			if (response.status === 403) await redirectIfPasswordChangeRequired(response);
+			return response;
+		},
+	);
+}
+
+const CHANGE_PASSWORD_PATH = "/change-password";
+
+/** A login still on its temporary password gets 403 PASSWORD_CHANGE_REQUIRED from everything but
+ * /auth/me and /auth/password: send the user to the forced-change page (once - never from the page itself). */
+async function redirectIfPasswordChangeRequired(response: Response): Promise<void> {
+	const body = await response.clone().json().catch(() => null);
+	if (body?.code === "PASSWORD_CHANGE_REQUIRED" && window.location.pathname !== CHANGE_PASSWORD_PATH) {
+		window.location.assign(CHANGE_PASSWORD_PATH);
+	}
 }
 
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
@@ -93,7 +112,7 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 
 	if (!response.ok) {
 		const body = await response.json().catch(() => null);
-		throw new ApiError(response.status, body?.error ?? `Request failed with status ${response.status}`);
+		throw new ApiError(response.status, body?.error ?? `Request failed with status ${response.status}`, typeof body?.code === "string" ? body.code : undefined);
 	}
 
 	if (response.status === 204) {

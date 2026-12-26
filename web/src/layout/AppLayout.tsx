@@ -4,7 +4,6 @@ import Alert from "@mui/material/Alert";
 import Stack from "@mui/material/Stack";
 import DashboardIcon from "@mui/icons-material/Dashboard";
 import SchoolIcon from "@mui/icons-material/School";
-import HowToRegIcon from "@mui/icons-material/HowToReg";
 import ClassIcon from "@mui/icons-material/Class";
 import EventAvailableIcon from "@mui/icons-material/EventAvailable";
 import PaymentsIcon from "@mui/icons-material/Payments";
@@ -21,7 +20,6 @@ import BadgeIcon from "@mui/icons-material/Badge";
 import RequestQuoteIcon from "@mui/icons-material/RequestQuote";
 import AssessmentIcon from "@mui/icons-material/Assessment";
 import TrendingUpIcon from "@mui/icons-material/TrendingUp";
-import GroupIcon from "@mui/icons-material/Group";
 import SettingsIcon from "@mui/icons-material/Settings";
 import { useAuth } from "../auth/AuthContext";
 import { getDashboardSummary, type SetupChecklist } from "../api/dashboard";
@@ -69,7 +67,6 @@ const NAV_GROUPS: NavGroup[] = [
 		label: "Academics",
 		items: [
 			{ label: "Students", path: "/students", icon: <SchoolIcon />, built: true, requiredPermissions: ["STUDENT_VIEW"] },
-			{ label: "Admissions", path: "/admissions", icon: <HowToRegIcon />, built: true, requiredPermissions: ["STUDENT_VIEW"] },
 			{
 				label: "Academics",
 				path: "/academics",
@@ -116,7 +113,6 @@ const NAV_GROUPS: NavGroup[] = [
 			{ label: "HR", path: "/hr", icon: <BadgeIcon />, built: true, requiredPermissions: ["HR_VIEW"] },
 			{ label: "Payroll", path: "/payroll", icon: <RequestQuoteIcon />, built: true, requiredPermissions: ["PAYROLL_VIEW"] },
 			{ label: "Performance", path: "/performance", icon: <TrendingUpIcon />, built: true, requiredPermissions: ["KPI_VIEW"] },
-			{ label: "Members", path: "/members", icon: <GroupIcon />, built: true, requiredPermissions: ["MEMBERSHIP_VIEW"] },
 			/** Foundation-owned config (Campus/AcademicYear), not a domain module - kept here rather than mixed into
 			 * a module group. Campus/AcademicYear mutation endpoints reuse ORGANISATION_MANAGE but their listing
 			 * endpoints are deliberately ungated, so this item is never permission-gated. */

@@ -120,3 +120,20 @@ describe("login endpoints do not trigger the session-expired path (no redirect l
 		expect(headers.has("Authorization")).toBe(false);
 	});
 });
+
+describe("ApiError code", () => {
+	it("exposes the machine code from the error body (e.g. RESULTS_FINALISED)", async () => {
+		setSession(SESSION);
+		fetchMock.mockResolvedValue(respond(409, { error: "Results are finalised for this year", code: "RESULTS_FINALISED" }));
+		const err = (await api.post("/api/v1/marks", {}).catch((e) => e)) as ApiError;
+		expect(err).toBeInstanceOf(ApiError);
+		expect(err.code).toBe("RESULTS_FINALISED");
+	});
+
+	it("leaves code undefined when the body has none", async () => {
+		setSession(SESSION);
+		fetchMock.mockResolvedValue(respond(409));
+		const err = (await api.post("/api/v1/marks", {}).catch((e) => e)) as ApiError;
+		expect(err.code).toBeUndefined();
+	});
+});

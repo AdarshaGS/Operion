@@ -83,8 +83,8 @@ abstract class LearningTestBase {
 		sectionB = sectionRepository.save(new Section(schoolClass, "B", 40, null));
 		maths = subjectRepository.save(new Subject("Maths", "MATH"));
 		science = subjectRepository.save(new Subject("Science", "SCI"));
-		classSubjectRepository.save(new ClassSubject(schoolClass, maths, true));
-		classSubjectRepository.save(new ClassSubject(schoolClass, science, true));
+		classSubjectRepository.save(new ClassSubject(schoolClass, maths));
+		classSubjectRepository.save(new ClassSubject(schoolClass, science));
 		asha = personRepository.save(new Person("Asha", "Rao"));
 		bala = personRepository.save(new Person("Bala", "Iyer"));
 		ravi = newStudent("Ravi", "Kumar", "S-1");

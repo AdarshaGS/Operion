@@ -26,7 +26,7 @@ class TenancyCoverageTest {
 
 	/** Carry their own organisation_id but are read and written by explicit id, not auto-filtered:
 	 * audit and login rows exist before/outside a tenant context, and the rest are one-per-organisation settings. */
-	private static final Set<String> EXPLICIT_ORGANISATION_ID = Set.of("AcademicConfiguration", "AuditLog", "LoginAttempt",
+	private static final Set<String> EXPLICIT_ORGANISATION_ID = Set.of("AcademicConfiguration", "AuditLog", "LoginAttempt", "LoginEvent",
 			"OrganisationBranding", "OrganisationConfiguration");
 
 	@Test

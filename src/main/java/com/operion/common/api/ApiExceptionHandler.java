@@ -5,6 +5,7 @@ import java.util.regex.Pattern;
 
 import com.operion.backup.BackupFailedException;
 import com.operion.authorization.AuthorizationDeniedException;
+import com.operion.examination.ResultsFinalisedException;
 import com.operion.finance.PaymentGatewayException;
 import com.operion.common.InvalidRequestException;
 import com.operion.common.StaleUpdateException;
@@ -128,6 +129,12 @@ class ApiExceptionHandler {
 	ResponseEntity<Map<String, Object>> admissionFeePending(AdmissionFeePendingException ex) {
 		return ResponseEntity.status(HttpStatus.CONFLICT)
 				.body(Map.of("error", ex.getMessage(), "code", "ADMISSION_FEE_PENDING", "enrollmentIds", ex.getEnrollmentIds()));
+	}
+
+	/** Stable machine code so clients do not have to match the message text. Body: {"error": message, "code": "RESULTS_FINALISED"}. */
+	@ExceptionHandler(ResultsFinalisedException.class)
+	ResponseEntity<Map<String, String>> resultsFinalised(ResultsFinalisedException ex) {
+		return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("error", clientMessage(ex), "code", "RESULTS_FINALISED"));
 	}
 
 	@ExceptionHandler(IllegalStateException.class)

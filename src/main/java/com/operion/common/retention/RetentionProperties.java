@@ -17,6 +17,8 @@ public class RetentionProperties {
 	private int loginAttemptsDays = 30;
 	private int emailOutboxDays = 180;
 	private int notificationRecipientsDays = 365;
+	private int loginEventsDays = 365;
+	private int sessionsDays = 90;
 	private int batchSize = 1000;
 
 	public boolean isEnabled() {
@@ -57,6 +59,22 @@ public class RetentionProperties {
 
 	public void setNotificationRecipientsDays(int notificationRecipientsDays) {
 		this.notificationRecipientsDays = notificationRecipientsDays;
+	}
+
+	public int getLoginEventsDays() {
+		return loginEventsDays;
+	}
+
+	public void setLoginEventsDays(int loginEventsDays) {
+		this.loginEventsDays = loginEventsDays;
+	}
+
+	public int getSessionsDays() {
+		return sessionsDays;
+	}
+
+	public void setSessionsDays(int sessionsDays) {
+		this.sessionsDays = sessionsDays;
 	}
 
 	public int getBatchSize() {

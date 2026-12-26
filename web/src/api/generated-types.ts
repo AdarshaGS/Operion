@@ -2543,7 +2543,6 @@ export interface components {
         AssignSubjectRequest: {
             /** Format: int64 */
             subjectId?: number;
-            mandatory?: boolean;
         };
         ClassSubjectResponse: {
             /** Format: int64 */
@@ -2552,7 +2551,6 @@ export interface components {
             schoolClassId?: number;
             /** Format: int64 */
             subjectId?: number;
-            mandatory?: boolean;
             status?: string;
         };
         CreateSectionRequest: {

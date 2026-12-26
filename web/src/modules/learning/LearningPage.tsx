@@ -5,6 +5,11 @@ import CircularProgress from "@mui/material/CircularProgress";
 import Stack from "@mui/material/Stack";
 import Tab from "@mui/material/Tab";
 import Tabs from "@mui/material/Tabs";
+import Typography from "@mui/material/Typography";
+import IconButton from "@mui/material/IconButton";
+import Tooltip from "@mui/material/Tooltip";
+import ArrowBackIcon from "@mui/icons-material/ArrowBack";
+import { useLocation, useNavigate } from "react-router-dom";
 import { getMyScorecard } from "../../api/performance";
 import { useAuth } from "../../auth/AuthContext";
 import { MyPerformancePanel } from "../performance/MyPerformancePanel";
@@ -21,6 +26,9 @@ type LearningTab = "homework" | "quizzes" | "materials" | "lesson-plans" | "answ
 /** Homework, quizzes, materials, lesson plans, answer sheets and leaderboards. Mounted both in the
  * admin shell (/learning) and the teacher portal (/portal/teaching) - the API scopes each caller. */
 export function LearningPage() {
+	const navigate = useNavigate();
+	// Only the teacher-portal mount is a sub-page (its parent is the teacher dashboard); /learning is a top-level sidebar page.
+	const inTeacherPortal = useLocation().pathname.startsWith("/portal/teaching");
 	const [tab, setTab] = useState<LearningTab>("homework");
 	const { scope, error } = useLearningScope();
 	const { isModuleEnabled } = useAuth();
@@ -51,6 +59,18 @@ export function LearningPage() {
 
 	return (
 		<Stack spacing={2}>
+			{inTeacherPortal && (
+				<Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
+					<Tooltip title="Back to teacher dashboard">
+						<IconButton onClick={() => navigate("/portal/teacher")} aria-label="Back to teacher dashboard" sx={{ ml: -1 }}>
+							<ArrowBackIcon />
+						</IconButton>
+					</Tooltip>
+					<Typography variant="h4" component="h1">
+						Teaching
+					</Typography>
+				</Stack>
+			)}
 			<Box sx={{ borderBottom: 1, borderColor: "divider" }}>
 				<Tabs value={tab} onChange={handleChange} variant="scrollable" scrollButtons="auto">
 					<Tab label="Homework" value="homework" />

@@ -72,7 +72,9 @@ export function CompactFilterBar({
 						value={searchValue}
 						onChange={(e) => onSearchChange(e.target.value)}
 						placeholder={searchPlaceholder ?? searchLabel}
-						sx={{ flex: "0 1 240px", minWidth: 140 }}
+						// A real width, not just a flex-basis: the row's shrink-to-fit width is measured from it, and a bare
+						// basis made the box grow past that measurement and push the Filters button onto a second line.
+						sx={{ width: 240, flexShrink: 1, minWidth: 140 }}
 						slotProps={{
 							htmlInput: { "aria-label": searchLabel },
 							input: {

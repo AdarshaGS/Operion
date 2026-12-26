@@ -19,6 +19,13 @@ import com.operion.identity.Person;
 import com.operion.identity.PersonRepository;
 import com.operion.identity.auth.LoginAttempt;
 import com.operion.identity.auth.LoginAttemptRepository;
+import com.operion.identity.auth.LoginEvent;
+import com.operion.identity.auth.LoginEventRepository;
+import com.operion.identity.auth.LoginOutcome;
+import com.operion.identity.auth.RefreshToken;
+import com.operion.identity.auth.UserSession;
+import com.operion.identity.auth.RefreshTokenRepository;
+import com.operion.identity.auth.UserSessionRepository;
 import com.operion.organisation.Organisation;
 import com.operion.organisation.OrganisationRepository;
 import org.junit.jupiter.api.AfterEach;
@@ -49,6 +56,9 @@ class RetentionSchedulerTest {
 	@Autowired private LoginAttemptRepository loginAttemptRepository;
 	@Autowired private EmailOutboxRepository emailOutboxRepository;
 	@Autowired private NotificationRecipientRepository notificationRecipientRepository;
+	@Autowired private LoginEventRepository loginEventRepository;
+	@Autowired private UserSessionRepository userSessionRepository;
+	@Autowired private RefreshTokenRepository refreshTokenRepository;
 	@Autowired private JdbcTemplate jdbcTemplate;
 
 	private RetentionScheduler scheduler;
@@ -60,7 +70,8 @@ class RetentionSchedulerTest {
 		RetentionProperties properties = new RetentionProperties();
 		properties.setBatchSize(2);
 		scheduler = new RetentionScheduler(organisationRepository, loginAttemptRepository, emailOutboxRepository,
-				notificationRecipientRepository, properties, new SchedulerHeartbeat());
+				notificationRecipientRepository, loginEventRepository, userSessionRepository, refreshTokenRepository, properties,
+				new SchedulerHeartbeat());
 		organisation = organisationRepository.save(new Organisation("Test School", "Test School Trust", "ret-" + System.nanoTime()));
 		TenantContext.set(organisation.getId(), null);
 		person = personRepository.save(new Person("Meera", "Nair"));
@@ -159,11 +170,47 @@ class RetentionSchedulerTest {
 	}
 
 	@Test
+	void oldLoginEventsAreDeletedAndRecentOnesKept() {
+		LoginEvent old = loginEventRepository.save(new LoginEvent(organisation.getId(), null, "old@example.com", LoginOutcome.BAD_CREDENTIALS, null, null, null));
+		LoginEvent recent = loginEventRepository.save(new LoginEvent(organisation.getId(), null, "new@example.com", LoginOutcome.SUCCESS, null, null, null));
+		age("login_events", "created_at", old.getId(), "id", daysAgo(400));
+		age("login_events", "created_at", recent.getId(), "id", daysAgo(10));
+
+		scheduler.purgeExpired(NOW);
+
+		assertThat(loginEventRepository.findAll()).extracting(LoginEvent::getId).containsExactly(recent.getId());
+	}
+
+	@Test
+	void oldRevokedOrIdleSessionsAreDeletedWithTheirRefreshTokensAndRecentOnesKept() {
+		UserSession revokedOld = userSessionRepository.save(new UserSession(1L, null, null));
+		UserSession idleOld = userSessionRepository.save(new UserSession(1L, null, null));
+		UserSession recentActive = userSessionRepository.save(new UserSession(1L, null, null));
+		UserSession recentRevoked = userSessionRepository.save(new UserSession(1L, null, null));
+		refreshTokenRepository.save(new RefreshToken(1L, revokedOld.getId(), "h1", NOW.plus(Duration.ofDays(1))));
+		refreshTokenRepository.save(new RefreshToken(1L, idleOld.getId(), "h2", NOW.plus(Duration.ofDays(1))));
+		RefreshToken keptToken = refreshTokenRepository.save(new RefreshToken(1L, recentActive.getId(), "h3", NOW.plus(Duration.ofDays(1))));
+		age("user_sessions", "revoked_at", revokedOld.getId(), "id", daysAgo(120));
+		age("user_sessions", "last_seen_at", revokedOld.getId(), "id", daysAgo(125));
+		age("user_sessions", "last_seen_at", idleOld.getId(), "id", daysAgo(100));
+		age("user_sessions", "last_seen_at", recentActive.getId(), "id", daysAgo(3));
+		age("user_sessions", "revoked_at", recentRevoked.getId(), "id", daysAgo(5));
+
+		scheduler.purgeExpired(NOW);
+		TenantContext.set(organisation.getId(), null);
+
+		assertThat(userSessionRepository.findAll()).extracting(UserSession::getId)
+				.containsExactlyInAnyOrder(recentActive.getId(), recentRevoked.getId());
+		assertThat(refreshTokenRepository.findAll()).extracting(RefreshToken::getId).containsExactly(keptToken.getId());
+	}
+
+	@Test
 	void aDisabledScheduleDoesNothingWhenTriggeredByCron() {
 		RetentionProperties disabled = new RetentionProperties();
 		disabled.setEnabled(false);
 		RetentionScheduler off = new RetentionScheduler(organisationRepository, loginAttemptRepository, emailOutboxRepository,
-				notificationRecipientRepository, disabled, new SchedulerHeartbeat());
+				notificationRecipientRepository, loginEventRepository, userSessionRepository, refreshTokenRepository, disabled,
+				new SchedulerHeartbeat());
 		EmailOutbox old = emailOutbox(EmailKind.SENT, 3000);
 
 		off.scheduledPurge();

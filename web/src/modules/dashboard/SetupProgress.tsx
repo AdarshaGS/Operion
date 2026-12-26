@@ -50,11 +50,11 @@ interface Step {
 const ALL_STEPS: Step[] = [
 	{ key: "institutionProfileConfigured", label: "Organisation profile", description: "School profile and settings in one place", path: "/setup/structure", ctaLabel: "Set up school", group: "foundation" },
 	{ key: "academicYearSet", label: "Academic year creation", description: "A clear container for the year", path: "/settings/academic-years", ctaLabel: "Create year", group: "foundation" },
-	{ key: "membersAdded", label: "Members & roles", description: "Teachers and staff who run attendance and marks", path: "/members", ctaLabel: "Invite members", group: "foundation" },
+	{ key: "membersAdded", label: "Members & roles", description: "Teachers and staff who run attendance and marks", path: "/hr/staff/new", ctaLabel: "Add staff", group: "foundation" },
 	{ key: "classesAndSectionsCreated", label: "Classes & sections", description: "The structure everything follows", path: "/academics/setup", ctaLabel: "Create classes", group: "academic" },
 	{ key: "subjectsMapped", label: "Subject configuration", description: "Subjects mapped to classes", path: "/academics", ctaLabel: "Map subjects", group: "academic" },
 	{ key: "feesConfigured", label: "Fee structures", description: "Fees defined once, applied consistently", path: "/fees/setup", ctaLabel: "Set up fees", group: "academic" },
-	{ key: "admissionsCompleted", label: "Student admissions", description: "Enquiries become admitted students", path: "/admissions", ctaLabel: "Open admissions", group: "academic" },
+	{ key: "admissionsCompleted", label: "Student admissions", description: "Enquiries become admitted students", path: "/students?tab=admissions", ctaLabel: "Open admissions", group: "academic" },
 	{ key: "studentRecordsExist", label: "Student record management", description: "One record: profile, guardians, documents", path: "/students", ctaLabel: "Add students", group: "academic" },
 	{ key: "attendanceStarted", label: "Attendance management", description: "Daily registers, locked and correctable", path: "/attendance", ctaLabel: "Mark attendance", group: "operations" },
 	{ key: "examCreated", label: "Examination creation", description: "Exams scheduled subject by subject", path: "/examinations", ctaLabel: "Create exam", group: "operations" },

@@ -13,6 +13,9 @@ import com.operion.communication.NotificationRecipientRepository;
 import com.operion.email.EmailDeliveryStatus;
 import com.operion.email.EmailOutboxRepository;
 import com.operion.identity.auth.LoginAttemptRepository;
+import com.operion.identity.auth.LoginEventRepository;
+import com.operion.identity.auth.RefreshTokenRepository;
+import com.operion.identity.auth.UserSessionRepository;
 import com.operion.organisation.Organisation;
 import com.operion.organisation.OrganisationRepository;
 import org.slf4j.Logger;
@@ -25,7 +28,7 @@ import org.springframework.stereotype.Component;
 
 /**
  * Nightly purge of rows that only ever grow and carry personal data: login_attempts, email_outbox and
- * notification_recipients (which holds each message body). audit_logs is NOT touched. Like
+ * notification_recipients (which holds each message body), login_events and stale user_sessions. audit_logs is NOT touched. Like
  * RefreshTokenCleanupScheduler it loops organisations and sets TenantContext for each, so a delete only
  * ever reaches that organisation's rows. Rows go a page of ids at a time (select ids with a limit, then
  * delete by id) rather than {@code DELETE ... LIMIT}, which H2 does not support; this keeps each statement
@@ -40,16 +43,23 @@ public class RetentionScheduler {
 	private final LoginAttemptRepository loginAttemptRepository;
 	private final EmailOutboxRepository emailOutboxRepository;
 	private final NotificationRecipientRepository notificationRecipientRepository;
+	private final LoginEventRepository loginEventRepository;
+	private final UserSessionRepository userSessionRepository;
+	private final RefreshTokenRepository refreshTokenRepository;
 	private final RetentionProperties properties;
 	private final SchedulerHeartbeat schedulerHeartbeat;
 
 	public RetentionScheduler(OrganisationRepository organisationRepository, LoginAttemptRepository loginAttemptRepository,
 			EmailOutboxRepository emailOutboxRepository, NotificationRecipientRepository notificationRecipientRepository,
-			RetentionProperties properties, SchedulerHeartbeat schedulerHeartbeat) {
+			LoginEventRepository loginEventRepository, UserSessionRepository userSessionRepository,
+			RefreshTokenRepository refreshTokenRepository, RetentionProperties properties, SchedulerHeartbeat schedulerHeartbeat) {
 		this.organisationRepository = organisationRepository;
 		this.loginAttemptRepository = loginAttemptRepository;
 		this.emailOutboxRepository = emailOutboxRepository;
 		this.notificationRecipientRepository = notificationRecipientRepository;
+		this.loginEventRepository = loginEventRepository;
+		this.userSessionRepository = userSessionRepository;
+		this.refreshTokenRepository = refreshTokenRepository;
 		this.properties = properties;
 		this.schedulerHeartbeat = schedulerHeartbeat;
 	}
@@ -79,9 +89,14 @@ public class RetentionScheduler {
 						page -> notificationRecipientRepository.findIdsByDeliveryStatusInAndCreatedAtBefore(
 								List.of(DeliveryStatus.DELIVERED, DeliveryStatus.READ, DeliveryStatus.FAILED),
 								now.minus(Duration.ofDays(properties.getNotificationRecipientsDays())), page));
-				if (loginAttempts + emails + notifications > 0) {
-					log.info("Retention purge for organisation {} removed {} login attempt(s), {} email outbox row(s), {} notification recipient(s)",
-							organisationId, loginAttempts, emails, notifications);
+				int loginEvents = purge(loginEventRepository,
+						page -> loginEventRepository.findPurgeableIds(organisationId,
+								now.minus(Duration.ofDays(properties.getLoginEventsDays())), page));
+				// A session's refresh tokens reference it (FK), so they go with it, page by page, before the session rows.
+				int sessions = purgeSessions(now.minus(Duration.ofDays(properties.getSessionsDays())));
+				if (loginAttempts + emails + notifications + loginEvents + sessions > 0) {
+					log.info("Retention purge for organisation {} removed {} login attempt(s), {} email outbox row(s), {} notification recipient(s), {} login event(s), {} session(s)",
+							organisationId, loginAttempts, emails, notifications, loginEvents, sessions);
 				}
 			} catch (RuntimeException e) {
 				if (!TenantDatabaseUnavailableException.isCause(e)) {
@@ -92,6 +107,19 @@ public class RetentionScheduler {
 				TenantContext.clear();
 			}
 		}
+	}
+
+	/** Sessions revoked or last seen before {@code cutoff}, with their refresh tokens (deleted first - FK). */
+	private int purgeSessions(Instant cutoff) {
+		Pageable page = PageRequest.of(0, Math.max(1, properties.getBatchSize()));
+		int deleted = 0;
+		List<Long> ids;
+		while (!(ids = userSessionRepository.findPurgeableIds(cutoff, page)).isEmpty()) {
+			refreshTokenRepository.deleteBySessionIds(ids);
+			userSessionRepository.deleteAllByIdInBatch(ids);
+			deleted += ids.size();
+		}
+		return deleted;
 	}
 
 	/** Deletes page after page until a page comes back empty; returns how many rows went. */

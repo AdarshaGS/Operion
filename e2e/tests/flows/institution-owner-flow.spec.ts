@@ -35,7 +35,9 @@ import { AcademicsPage } from "../../pages/academics/AcademicsPage";
 import { SchoolClassSectionsPage } from "../../pages/academics/SchoolClassSectionsPage";
 import { DashboardPage } from "../../pages/dashboard/DashboardPage";
 import { FeesPage } from "../../pages/fees/FeesPage";
+import { StaffCreatePage } from "../../pages/hr/StaffCreatePage";
 import { MembersPage } from "../../pages/members/MembersPage";
+import { DesignationsPage } from "../../pages/settings/DesignationsPage";
 import { RolesPage } from "../../pages/settings/RolesPage";
 import { StructureSetupPage } from "../../pages/setup/StructureSetupPage";
 import { StudentCreatePage } from "../../pages/students/StudentCreatePage";
@@ -169,9 +171,11 @@ test("Institution Owner: onboarding checklist moves in real dependency order, dr
 
 		const roles = new RolesPage(page);
 		await page.getByRole("button", { name: "Add role" }).click();
+		await expect(page).toHaveURL(/\/settings\/roles\/new/);
 		await page.getByRole("button", { name: "Add", exact: true }).click(); // empty submit
-		expect(await page.getByLabel("Name").evaluate((el: HTMLInputElement) => el.validity.valueMissing)).toBe(true);
-		await page.keyboard.press("Escape");
+		await expect(page.getByText("Role name is required")).toBeVisible();
+		await page.getByRole("button", { name: "Back to roles" }).click();
+		await expect(page).toHaveURL(/\/settings\/roles$/);
 
 		const roleFixtures: { module: string; code: string }[] = [
 			{ module: "student", code: "STUDENT_VIEW" },
@@ -193,12 +197,25 @@ test("Institution Owner: onboarding checklist moves in real dependency order, dr
 
 	const memberEmail = `invited-${run}@${orgSlug}.test`;
 	await test.step("4c. Team members & roles (setup step 3): add a member with a password; checklist advances to 3 of 12", async () => {
+		// Logins are created from HR only: add a staff member with login access and the role created above.
+		const designationName = `Owner Flow Designation ${run}`;
+		const designations = new DesignationsPage(page);
+		await designations.open();
+		await designations.addDesignation(designationName);
+		await expect(designations.designationRow(designationName)).toBeVisible();
+
+		const staffCreate = new StaffCreatePage(page);
+		await staffCreate.open();
+		await staffCreate.fillMemberDetails({ firstName: "Invited", lastName: "Member", employeeCode: `OF-${run}`, joiningDate: "2026-06-01" });
+		await staffCreate.fillHrExtension({ designationName });
+		await staffCreate.giveLoginAccess({ email: memberEmail, roleName: `Owner Flow Role 1 ${run}`, password: "OwnerFlowPassw0rd!1" });
+		await staffCreate.submit();
+		await expect(page.getByText(/Login is active/)).toBeVisible();
+
 		await page.goto("/members");
 		await expect(page).toHaveURL(/\/members/);
-
 		const members = new MembersPage(page);
-		await members.addMember({ firstName: "Invited", lastName: "Member", email: memberEmail, password: "OwnerFlowPassw0rd!1", roleName: `Owner Flow Role 1 ${run}` });
-		await expect(page.getByText("Invited Member")).toBeVisible();
+		await expect(members.memberRow("Invited Member")).toBeVisible();
 
 		await dashboard.open();
 		await expect(dashboard.setupProgressCount()).toContainText("3 of 12");

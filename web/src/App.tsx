@@ -4,6 +4,7 @@ import { ClaimInvitePage } from "./auth/ClaimInvitePage";
 import { ClaimStaffInvitePage } from "./auth/ClaimStaffInvitePage";
 import { JobApplicationPage } from "./careers/JobApplicationPage";
 import { EmailVerifyPage } from "./auth/EmailVerifyPage";
+import { ForcePasswordChangePage } from "./auth/ForcePasswordChangePage";
 import { ForgotPasswordPage } from "./auth/ForgotPasswordPage";
 import { IndexRedirect } from "./auth/IndexRedirect";
 import { LoginPage } from "./auth/LoginPage";
@@ -12,7 +13,6 @@ import { ResetPasswordPage } from "./auth/ResetPasswordPage";
 import { AdminOnlyRoute } from "./auth/AdminOnlyRoute";
 import { AppLayout } from "./layout/AppLayout";
 import { PublicAdmissionPage } from "./admissions/PublicAdmissionPage";
-import { AdmissionsPage } from "./modules/admissions/AdmissionsPage";
 import { AcademicSetupPage } from "./modules/academics/AcademicSetupPage";
 import { AcademicsPage } from "./modules/academics/AcademicsPage";
 import { SchoolClassSectionsPage } from "./modules/academics/SchoolClassSectionsPage";
@@ -23,6 +23,7 @@ import { MarkAttendanceQuickPage } from "./modules/attendance/MarkAttendanceQuic
 import { CommunicationPage } from "./modules/communication/CommunicationPage";
 import { ExamDetailPage } from "./modules/examinations/ExamDetailPage";
 import { ExaminationsPage } from "./modules/examinations/ExaminationsPage";
+import { YearResultsPage } from "./modules/examinations/YearResultsPage";
 import { MarksEntryPage } from "./modules/examinations/MarksEntryPage";
 import { ReportCardPrintPage } from "./modules/examinations/ReportCardPrintPage";
 import { FeeCollectionPage } from "./modules/fees/FeeCollectionPage";
@@ -51,19 +52,20 @@ import { CustomerHistoryPage } from "./modules/sales/CustomerHistoryPage";
 import { SaleDetailPage } from "./modules/sales/SaleDetailPage";
 import { SalesPage } from "./modules/sales/SalesPage";
 import { MarketingPage } from "./marketing/MarketingPage";
+import { AboutPage } from "./marketing/AboutPage";
+import { ContactPage } from "./marketing/ContactPage";
 import { DashboardPage } from "./modules/dashboard/DashboardPage";
-import { MemberCreatePage } from "./modules/members/MemberCreatePage";
-import { MembersPage } from "./modules/members/MembersPage";
 import { StructureSetupPage } from "./modules/setup/StructureSetupPage";
 import { GoLiveCheckPage } from "./modules/onboarding/GoLiveCheckPage";
 import { ReviewSchoolSetupPage } from "./modules/onboarding/ReviewSchoolSetupPage";
 import { ProfilePage } from "./modules/profile/ProfilePage";
 // ProfilePage is also mounted at /portal/profile below - see PortalLayout's link.
 import { SettingsPage } from "./modules/settings/SettingsPage";
-import { SettingsSectionPage } from "./modules/settings/SettingsSectionPage";
-import { UserDetailPage } from "./modules/settings/UserDetailPage";
 import { SupportTicketDetailPage as OrgSupportTicketDetailPage } from "./modules/settings/SupportTicketDetailPage";
 import { RaiseSupportTicketPage } from "./modules/settings/RaiseSupportTicketPage";
+import { RoleEditorPage } from "./modules/settings/RoleEditorPage";
+import { SettingsSectionPage } from "./modules/settings/SettingsSectionPage";
+import { UserDetailPage } from "./modules/settings/UserDetailPage";
 import { RouteDetailPage } from "./modules/transport/RouteDetailPage";
 import { VehicleDetailPage } from "./modules/transport/VehicleDetailPage";
 import { TransportPage } from "./modules/transport/TransportPage";
@@ -77,7 +79,10 @@ import { ActivityPage } from "./platform/ActivityPage";
 import { LeadDetailPage } from "./platform/crm/LeadDetailPage";
 import { LeadsPage } from "./platform/crm/LeadsPage";
 import { DashboardPage as PlatformDashboardPage } from "./platform/DashboardPage";
+import { ExpensesPage } from "./platform/finance/ExpensesPage";
+import { PricingPage } from "./platform/pricing/PricingPage";
 import { InvoicesPage } from "./platform/InvoicesPage";
+import { PlatformInvoicePage } from "./platform/PlatformInvoicePage";
 import { OrganisationDetailPage } from "./platform/OrganisationDetailPage";
 import { OrganisationsPage } from "./platform/OrganisationsPage";
 import { PaymentsPage } from "./platform/PaymentsPage";
@@ -85,11 +90,11 @@ import { PlansPage } from "./platform/PlansPage";
 import { PlatformSettingsPage } from "./platform/PlatformSettingsPage";
 import { PlatformConfigurationsPage } from "./platform/PlatformConfigurationsPage";
 import { SubscriptionsPage } from "./platform/SubscriptionsPage";
+import { EditSupportTicketPage } from "./platform/EditSupportTicketPage";
 import { SupportTicketDetailPage } from "./platform/SupportTicketDetailPage";
 import { SupportTicketsPage } from "./platform/SupportTicketsPage";
 import { SystemHealthPage } from "./platform/SystemHealthPage";
 import { UsagePage } from "./platform/UsagePage";
-import { EditSupportTicketPage } from "./platform/EditSupportTicketPage";
 import { PlatformAuthProvider } from "./platform/auth/PlatformAuthContext";
 import { PlatformLoginPage } from "./platform/auth/PlatformLoginPage";
 import { PlatformProtectedRoute } from "./platform/auth/PlatformProtectedRoute";
@@ -114,6 +119,8 @@ function App() {
 			<PlatformAuthProvider>
 				<Routes>
 					<Route path="/welcome" element={<MarketingPage />} />
+					<Route path="/about" element={<AboutPage />} />
+					<Route path="/contact" element={<ContactPage />} />
 					<Route path="/login" element={<LoginPage />} />
 					<Route path="/claim-invite" element={<ClaimInvitePage />} />
 					<Route path="/claim-staff-invite" element={<ClaimStaffInvitePage />} />
@@ -124,6 +131,7 @@ function App() {
 					<Route path="/reset-password" element={<ResetPasswordPage />} />
 					<Route path="/verify-email" element={<EmailVerifyPage />} />
 					<Route element={<ProtectedRoute />}>
+						<Route path="/change-password" element={<ForcePasswordChangePage />} />
 						<Route element={<PortalOnlyRoute />}>
 							<Route element={<PortalLayout />}>
 								<Route path="/portal" element={<PortalIndexRedirect />} />
@@ -147,19 +155,20 @@ function App() {
 							<Route path="/students/promotion" element={<StudentPromotionPage />} />
 							<Route path="/students/certificates" element={<CertificatesPage />} />
 							<Route path="/students/:studentId" element={<StudentDetailPage />} />
-							<Route path="/admissions" element={<AdmissionsPage />} />
+							<Route path="/admissions" element={<Navigate to="/students?tab=admissions" replace />} />
 							<Route path="/academics" element={<AcademicsPage />} />
 							<Route path="/academics/setup" element={<AcademicSetupPage />} />
 							<Route path="/academics/classes/:classId" element={<SchoolClassSectionsPage />} />
 							<Route path="/academics/classes/:classId/sections/:sectionId" element={<SectionDetailPage />} />
 							<Route path="/attendance" element={<AttendancePage />} />
-							<Route path="/attendance/register/:sectionId" element={<ClassRegisterPage />} />
 							<Route path="/attendance/mark" element={<MarkAttendanceQuickPage />} />
+							<Route path="/attendance/register/:sectionId" element={<ClassRegisterPage />} />
 							<Route path="/fees" element={<FeeCollectionPage />} />
 							<Route path="/fees/setup" element={<FeesSetupPage />} />
 							<Route path="/fees/collect" element={<FeeCollectionPage />} />
 							<Route path="/fees/demand" element={<FeeDemandPage />} />
 							<Route path="/examinations" element={<ExaminationsPage />} />
+							<Route path="/examinations/year-results" element={<YearResultsPage />} />
 							<Route path="/examinations/exams/:examId" element={<ExamDetailPage />} />
 							<Route path="/examinations/exams/:examId/schedules/:scheduleId" element={<MarksEntryPage />} />
 							<Route path="/examinations/report-cards/:reportCardId/print" element={<ReportCardPrintPage />} />
@@ -188,9 +197,9 @@ function App() {
 							<Route path="/performance/staff/:personId" element={<StaffAppraisalPage />} />
 							<Route path="/payroll/runs/:runId" element={<PayrollRunDetailPage />} />
 							<Route path="/payroll/payslips/:payslipId" element={<PayslipPage />} />
-							<Route path="/members" element={<MembersPage />} />
-							<Route path="/members/new" element={<MemberCreatePage />} />
-							<Route path="/members/invite" element={<Navigate to="/members/new" replace />} />
+							<Route path="/members" element={<Navigate to="/settings/members" replace />} />
+							<Route path="/members/new" element={<Navigate to="/hr/staff/new" replace />} />
+							<Route path="/members/invite" element={<Navigate to="/hr/staff/new" replace />} />
 							<Route path="/members/:userId" element={<UserDetailPage />} />
 							<Route path="/setup/structure" element={<StructureSetupPage />} />
 							<Route path="/setup/review" element={<ReviewSchoolSetupPage />} />
@@ -203,6 +212,8 @@ function App() {
 							<Route path="/settings/support/new" element={<RaiseSupportTicketPage />} />
 							<Route path="/settings/support/:ticketId/edit" element={<RaiseSupportTicketPage />} />
 							<Route path="/settings/support/:ticketId" element={<OrgSupportTicketDetailPage />} />
+							<Route path="/settings/roles/new" element={<RoleEditorPage />} />
+							<Route path="/settings/roles/:roleId/permissions" element={<RoleEditorPage />} />
 							<Route path="/settings/:section" element={<SettingsSectionPage />} />
 						</Route>
 						</Route>
@@ -216,9 +227,13 @@ function App() {
 							<Route path="/platform/organisations/:organisationId" element={<OrganisationDetailPage />} />
 							<Route path="/platform/crm/leads" element={<LeadsPage />} />
 							<Route path="/platform/crm/leads/:leadId" element={<LeadDetailPage />} />
+							<Route path="/platform/finance/expenses" element={<ExpensesPage />} />
+							<Route path="/platform/pricing" element={<PricingPage />} />
 							<Route path="/platform/plans" element={<PlansPage />} />
+							<Route path="/platform/pricing-model" element={<Navigate to="/platform/pricing" replace />} />
 							<Route path="/platform/subscriptions" element={<SubscriptionsPage />} />
 							<Route path="/platform/invoices" element={<InvoicesPage />} />
+							<Route path="/platform/invoices/:invoiceId" element={<PlatformInvoicePage />} />
 							<Route path="/platform/payments" element={<PaymentsPage />} />
 							<Route path="/platform/activity" element={<ActivityPage />} />
 							<Route path="/platform/usage" element={<UsagePage />} />

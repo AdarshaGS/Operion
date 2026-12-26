@@ -9,7 +9,10 @@ export const FROM_DASHBOARD_STATE = { from: "dashboard" } as const;
  * returns to /dashboard - never to another place in the setup flow - otherwise to `defaultPath`.
  * `fromDashboard` lets the control relabel itself ("Back to dashboard"). */
 export function useBackTarget(defaultPath: string): { path: string; fromDashboard: boolean } {
-	const state = useLocation().state as { from?: string } | null;
+	const state = useLocation().state as { from?: string; backTo?: string } | null;
 	const fromDashboard = state?.from === FROM_DASHBOARD_STATE.from;
-	return { path: fromDashboard ? "/dashboard" : defaultPath, fromDashboard };
+	if (fromDashboard) return { path: "/dashboard", fromDashboard };
+	// A caller that is not the dashboard (a dialog, a redirecting screen) can name the page to return to.
+	const backTo = typeof state?.backTo === "string" && state.backTo.startsWith("/") ? state.backTo : null;
+	return { path: backTo ?? defaultPath, fromDashboard };
 }
