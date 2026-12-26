@@ -472,6 +472,13 @@ function TemplateCategorySection({ config, onChanged }: { config: CategoryConfig
 	);
 }
 
+const ALREADY_APPLIED_HINT = "Already applied. Everything ticked below, including a grading scale, already exists for your organisation.";
+
+/** True when applying would create nothing. The preview lists only ticked rows, so ticking or adding a new one makes this false again. */
+function isAlreadyApplied({ gradingScaleExists, ...categories }: SchoolTemplatePreviewResponse): boolean {
+	return gradingScaleExists && Object.values(categories).every((rows) => rows.every((row) => row.alreadyExists));
+}
+
 /** Opt-in "School setup template" - never applied automatically at provisioning (see
  * SchoolTemplateService's Javadoc), so this panel is the only place it runs from. The
  * catalog below is per-organisation and fully editable (add/edit/remove any item in any
@@ -521,6 +528,8 @@ export function SchoolTemplatePanel() {
 		}
 	}
 
+	const alreadyApplied = preview !== null && isAlreadyApplied(preview);
+
 	const totalCreated = applyResult
 		? applyResult.gradesCreated.length +
 			applyResult.departmentsCreated.length +
@@ -557,9 +566,14 @@ export function SchoolTemplatePanel() {
 								Set up with starter pack
 							</Button>
 						) : (
-							<Button variant="contained" onClick={() => handleApply()} disabled={applying}>
-								Apply school template
-							</Button>
+							<Tooltip title={alreadyApplied ? ALREADY_APPLIED_HINT : ""}>
+								{/* A disabled button fires no hover or focus events, so the wrapper carries the tooltip. */}
+								<span tabIndex={alreadyApplied ? 0 : undefined}>
+									<Button variant="contained" onClick={() => handleApply()} disabled={applying || alreadyApplied}>
+										Apply school template
+									</Button>
+								</span>
+							</Tooltip>
 						)}
 					</Can>
 				</Box>
@@ -588,11 +602,9 @@ export function SchoolTemplatePanel() {
 				)}
 				{applyResult?.classesNote && <Alert severity="warning">{applyResult.classesNote}</Alert>}
 
-				{preview && (
+				{preview && !preview.gradingScaleExists && (
 					<Alert severity="info" variant="outlined">
-						{preview.gradingScaleExists
-							? "A grading scale already exists for your organisation."
-							: "No grading scale yet - applying the template will create one from the bands below."}
+						No grading scale yet - applying the template will create one from the bands below.
 					</Alert>
 				)}
 

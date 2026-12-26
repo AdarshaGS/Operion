@@ -8,9 +8,13 @@ import DialogActions from "@mui/material/DialogActions";
 import DialogContent from "@mui/material/DialogContent";
 import DialogContentText from "@mui/material/DialogContentText";
 import DialogTitle from "@mui/material/DialogTitle";
+import IconButton from "@mui/material/IconButton";
 import LinearProgress from "@mui/material/LinearProgress";
+import ListItemIcon from "@mui/material/ListItemIcon";
+import Menu from "@mui/material/Menu";
 import MenuItem from "@mui/material/MenuItem";
 import Paper from "@mui/material/Paper";
+import Popover from "@mui/material/Popover";
 import Stack from "@mui/material/Stack";
 import Table from "@mui/material/Table";
 import TableBody from "@mui/material/TableBody";
@@ -24,22 +28,25 @@ import Typography from "@mui/material/Typography";
 import CheckCircleIcon from "@mui/icons-material/CheckCircle";
 import ErrorOutlineIcon from "@mui/icons-material/ErrorOutlined";
 import EventAvailableIcon from "@mui/icons-material/EventAvailable";
+import FilterListIcon from "@mui/icons-material/FilterList";
 import GroupsIcon from "@mui/icons-material/Groups";
 import LockIcon from "@mui/icons-material/Lock";
+import MoreVertIcon from "@mui/icons-material/MoreVert";
 import PersonOffIcon from "@mui/icons-material/PersonOff";
 import PeopleAltIcon from "@mui/icons-material/PeopleAlt";
 import ScheduleIcon from "@mui/icons-material/Schedule";
 import BarChartIcon from "@mui/icons-material/BarChart";
 import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip as RechartsTooltip, XAxis, YAxis } from "recharts";
 import { ApiError } from "../../api/client";
-import { getAttendanceOverview, lockSubmittedRegisters, type AttendanceActivity, type AttendanceClassRow, type AttendanceOverviewResponse } from "../../api/attendanceOverview";
-import { Can } from "../../auth/Can";
+import { getAttendanceOverview, lockSubmittedRegisters, submitDraftRegisters, type AttendanceActivity, type AttendanceClassRow, type AttendanceOverviewResponse } from "../../api/attendanceOverview";
+import { useCan } from "../../auth/useCan";
 import { useSelectedAcademicYearId } from "../../layout/selectedAcademicYear";
 import { useSelectedCampusId } from "../../layout/selectedCampus";
-import { CompactFilterBar, type ActiveFilter } from "../../components/CompactFilterBar";
+import type { ActiveFilter } from "../../components/CompactFilterBar";
 import { KpiTile, SectionCard } from "../../components/DashboardKit";
 import { colors } from "../../theme";
 import { useSelectedDate } from "../../layout/selectedDate";
+import { useMarkableSections } from "./useMarkableSections";
 
 export interface RegisterTarget {
 	schoolClassId: number;
@@ -54,6 +61,10 @@ function rateColor(percent: number): string {
 	return percent >= 90 ? colors.ok : percent >= 80 ? colors.warn : colors.bad;
 }
 
+function registers(count: number): string {
+	return `${count} register${count === 1 ? "" : "s"}`;
+}
+
 
 const ACTIVITY_ICON: Record<AttendanceActivity["kind"], { icon: ReactNode; color: string; bg: string }> = {
 	RECORDED: { icon: <CheckCircleIcon fontSize="small" />, color: colors.ok, bg: colors.tintGreen },
@@ -63,12 +74,11 @@ const ACTIVITY_ICON: Record<AttendanceActivity["kind"], { icon: ReactNode; color
 
 interface Props {
 	onOpenRegister: (target: RegisterTarget) => void;
-	onMarkAttendance: () => void;
 }
 
 /** Attendance overview tab - one day's picture across every section: enrolment, present/absent, which classes still owe a
  * register, a per-class table that opens the class register, a by-class chart and the day's activity. */
-export function AttendanceOverviewPanel({ onOpenRegister, onMarkAttendance }: Props) {
+export function AttendanceOverviewPanel({ onOpenRegister }: Props) {
 	const date = useSelectedDate(); // the top-bar date
 	const [overview, setOverview] = useState<AttendanceOverviewResponse | null>(null);
 	const [error, setError] = useState<string | null>(null);
@@ -86,36 +96,61 @@ export function AttendanceOverviewPanel({ onOpenRegister, onMarkAttendance }: Pr
 
 	const campusId = useSelectedCampusId();
 	const academicYearId = useSelectedAcademicYearId();
-	const [lockOpen, setLockOpen] = useState(false);
-	const [locking, setLocking] = useState(false);
-	const [lockResult, setLockResult] = useState<string | null>(null);
+	const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
+	const [filterAnchor, setFilterAnchor] = useState<HTMLElement | null>(null);
+	const [confirming, setConfirming] = useState<"submit" | "lock" | null>(null);
+	const [saving, setSaving] = useState(false);
+	const [result, setResult] = useState<string | null>(null);
+	const canSubmit = useCan("ATTENDANCE_MARK", "ATTENDANCE_MARK_ANY_SECTION");
+	const canLock = useCan("ATTENDANCE_LOCK");
+	const { canMarkSection } = useMarkableSections();
 	const [reload, setReload] = useState(0);
 
 	// Only the sections of the campus and academic year picked in the top bar are listed; changing either refetches.
 	useEffect(() => {
 		setOverview(null);
 		getAttendanceOverview(date, campusId, academicYearId)
-			.then((result) => {
-				setOverview(result);
+			.then((next) => {
+				setOverview(next);
 				setError(null);
 			})
 			.catch((err) => setError(err instanceof ApiError ? err.message : "Failed to load attendance overview"));
 	}, [date, campusId, academicYearId, reload]);
 
-	const submittedCount = (overview?.classes ?? []).filter((row) => row.registerStatus === "SUBMITTED").length;
+	const rows = overview?.classes ?? [];
+	const submittedCount = rows.filter((row) => row.registerStatus === "SUBMITTED").length;
+	// A class teacher submits only their own sections, so only those are counted.
+	const markableRows = rows.filter((row) => canMarkSection(row.sectionId));
+	const draftCount = markableRows.filter((row) => row.registerStatus === "DRAFT" && row.marked > 0).length;
+	const leftOut =
+		confirming === "submit"
+			? markableRows.filter((row) => row.registerStatus === null || (row.registerStatus === "DRAFT" && row.marked === 0)).length
+			: rows.filter((row) => row.registerStatus === null || row.registerStatus === "DRAFT").length;
 
-	async function handleLockAll() {
-		setLocking(true);
+	function openConfirm(action: "submit" | "lock") {
+		setMenuAnchor(null);
+		setConfirming(action);
+	}
+
+	async function handleConfirm() {
+		if (!confirming) return;
+		setSaving(true);
+		setError(null);
+		setResult(null);
 		try {
-			const result = await lockSubmittedRegisters(date, campusId, academicYearId);
-			setLockResult(`Locked ${result.lockedCount} register${result.lockedCount === 1 ? "" : "s"}${result.skippedCount > 0 ? `; skipped ${result.skippedCount} (academic year closed)` : ""}.`);
-			setLockOpen(false);
+			if (confirming === "submit") {
+				const { submittedCount: done, skippedCount } = await submitDraftRegisters(date, campusId, academicYearId);
+				setResult(`Submitted ${registers(done)}${skippedCount > 0 ? `; skipped ${skippedCount} (no marks saved, or academic year closed)` : ""}.`);
+			} else {
+				const { lockedCount, skippedCount } = await lockSubmittedRegisters(date, campusId, academicYearId);
+				setResult(`Locked ${registers(lockedCount)}${skippedCount > 0 ? `; skipped ${skippedCount} (academic year closed)` : ""}.`);
+			}
 			setReload((n) => n + 1);
 		} catch (err) {
-			setLockOpen(false);
-			setError(err instanceof ApiError ? err.message : "Failed to lock registers");
+			setError(err instanceof ApiError ? err.message : `Failed to ${confirming} registers`);
 		} finally {
-			setLocking(false);
+			setConfirming(null);
+			setSaving(false);
 		}
 	}
 
@@ -151,9 +186,9 @@ export function AttendanceOverviewPanel({ onOpenRegister, onMarkAttendance }: Pr
 	return (
 		<Stack spacing={3}>
 			{error && <Alert severity="error">{error}</Alert>}
-			{lockResult && (
-				<Alert severity="success" onClose={() => setLockResult(null)}>
-					{lockResult}
+			{result && (
+				<Alert severity="success" onClose={() => setResult(null)}>
+					{result}
 				</Alert>
 			)}
 
@@ -178,45 +213,87 @@ export function AttendanceOverviewPanel({ onOpenRegister, onMarkAttendance }: Pr
 							<Typography variant="body2" sx={{ color: colors.inkSoft }}>
 								{filtered.length === 0 ? "No classes" : `Showing ${page * rowsPerPage + 1}–${Math.min((page + 1) * rowsPerPage, filtered.length)} of ${filtered.length} classes`}
 							</Typography>
-							<Can anyOf={["ATTENDANCE_LOCK"]}>
-								<Button variant="outlined" startIcon={<LockIcon />} disabled={submittedCount === 0} onClick={() => setLockOpen(true)}>
-									Lock all submitted ({submittedCount})
-								</Button>
-							</Can>
-							<Can anyOf={["ATTENDANCE_MARK", "ATTENDANCE_MARK_ANY_SECTION"]}>
-								<Button variant="contained" startIcon={<EventAvailableIcon />} onClick={onMarkAttendance}>
-									Mark attendance
-								</Button>
-							</Can>
+							<IconButton aria-label="Attendance actions" aria-haspopup="menu" aria-expanded={Boolean(menuAnchor)} onClick={(event) => setMenuAnchor(event.currentTarget)}>
+								<MoreVertIcon fontSize="small" />
+							</IconButton>
+							<Menu
+								anchorEl={menuAnchor}
+								open={Boolean(menuAnchor)}
+								onClose={() => setMenuAnchor(null)}
+								anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
+								transformOrigin={{ vertical: "top", horizontal: "right" }}
+							>
+								<MenuItem
+									onClick={() => {
+										setFilterAnchor(menuAnchor);
+										setMenuAnchor(null);
+									}}
+								>
+									<ListItemIcon>
+										<FilterListIcon fontSize="small" />
+									</ListItemIcon>
+									Filters{activeFilters.length > 0 ? ` (${activeFilters.length})` : ""}
+								</MenuItem>
+								{canSubmit && (
+									<MenuItem disabled={draftCount === 0} onClick={() => openConfirm("submit")}>
+										<ListItemIcon>
+											<EventAvailableIcon fontSize="small" />
+										</ListItemIcon>
+										Submit all attendance ({draftCount})
+									</MenuItem>
+								)}
+								{canLock && (
+									<MenuItem disabled={submittedCount === 0} onClick={() => openConfirm("lock")}>
+										<ListItemIcon>
+											<LockIcon fontSize="small" />
+										</ListItemIcon>
+										Lock all attendance ({submittedCount})
+									</MenuItem>
+								)}
+							</Menu>
 						</Stack>
 					</Box>
 
-					<CompactFilterBar
-						activeFilters={activeFilters}
-						onClearAll={clearFilters}
+					{activeFilters.length > 0 && (
+						<Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 0.75 }}>
+							<Button size="small" onClick={clearFilters}>
+								Clear all
+							</Button>
+						</Box>
+					)}
+
+					<Popover
+						open={Boolean(filterAnchor)}
+						anchorEl={filterAnchor}
+						onClose={() => setFilterAnchor(null)}
+						anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
+						transformOrigin={{ vertical: "top", horizontal: "right" }}
+						slotProps={{ paper: { role: "dialog", "aria-label": "Filters", sx: { mt: 0.5, p: 2, width: "min(360px, calc(100vw - 32px))" } } }}
 					>
-						<TextField select size="small" label="Class" value={classId} onChange={(e) => { setClassId(e.target.value); setPage(0); }}>
-							<MenuItem value="">All classes</MenuItem>
-							{classOptions.map(([id, name]) => (
-								<MenuItem key={id} value={id}>
-									{name}
-								</MenuItem>
-							))}
-						</TextField>
-						<TextField select size="small" label="Section" value={sectionName} onChange={(e) => { setSectionName(e.target.value); setPage(0); }}>
-							<MenuItem value="">All sections</MenuItem>
-							{sectionOptions.map((name) => (
-								<MenuItem key={name} value={name}>
-									{name}
-								</MenuItem>
-							))}
-						</TextField>
-						<TextField select size="small" label="Status" value={status} onChange={(e) => { setStatus(e.target.value); setPage(0); }}>
-							<MenuItem value="">All statuses</MenuItem>
-							<MenuItem value="RECORDED">Recorded</MenuItem>
-							<MenuItem value="PENDING">Pending</MenuItem>
-						</TextField>
-					</CompactFilterBar>
+						<Stack spacing={1.5}>
+							<TextField select size="small" label="Class" value={classId} onChange={(e) => { setClassId(e.target.value); setPage(0); }}>
+								<MenuItem value="">All classes</MenuItem>
+								{classOptions.map(([id, name]) => (
+									<MenuItem key={id} value={id}>
+										{name}
+									</MenuItem>
+								))}
+							</TextField>
+							<TextField select size="small" label="Section" value={sectionName} onChange={(e) => { setSectionName(e.target.value); setPage(0); }}>
+								<MenuItem value="">All sections</MenuItem>
+								{sectionOptions.map((name) => (
+									<MenuItem key={name} value={name}>
+										{name}
+									</MenuItem>
+								))}
+							</TextField>
+							<TextField select size="small" label="Status" value={status} onChange={(e) => { setStatus(e.target.value); setPage(0); }}>
+								<MenuItem value="">All statuses</MenuItem>
+								<MenuItem value="RECORDED">Recorded</MenuItem>
+								<MenuItem value="PENDING">Pending</MenuItem>
+							</TextField>
+						</Stack>
+					</Popover>
 
 					<TableContainer>
 						<Table size="small">
@@ -372,19 +449,26 @@ export function AttendanceOverviewPanel({ onOpenRegister, onMarkAttendance }: Pr
 					)}
 				</SectionCard>
 			</Box>
-			<Dialog open={lockOpen} onClose={() => !locking && setLockOpen(false)}>
-				<DialogTitle>Lock all submitted registers</DialogTitle>
+			<Dialog open={confirming !== null} onClose={() => !saving && setConfirming(null)}>
+				<DialogTitle>{confirming === "submit" ? "Submit all attendance" : "Lock all attendance"}</DialogTitle>
 				<DialogContent>
 					<DialogContentText>
-						Lock {submittedCount} submitted register{submittedCount === 1 ? "" : "s"} for {date}? Locked registers cannot be corrected until unlocked.
+						{confirming === "submit"
+							? `Submit ${registers(draftCount)} already marked for ${date}?`
+							: `Lock ${registers(submittedCount)} for ${date}? Locked registers cannot be corrected until unlocked.`}
 					</DialogContentText>
+					{leftOut > 0 && (
+						<Alert severity="warning" sx={{ mt: 2 }}>
+							{leftOut} {leftOut === 1 ? "class is" : "classes are"} {confirming === "submit" ? "not marked yet" : "not submitted yet"} and will be left as {leftOut === 1 ? "it is" : "they are"}.
+						</Alert>
+					)}
 				</DialogContent>
 				<DialogActions>
-					<Button onClick={() => setLockOpen(false)} disabled={locking}>
+					<Button onClick={() => setConfirming(null)} disabled={saving}>
 						Cancel
 					</Button>
-					<Button variant="contained" onClick={handleLockAll} disabled={locking}>
-						Lock {submittedCount}
+					<Button variant="contained" onClick={handleConfirm} disabled={saving}>
+						{confirming === "submit" ? `Submit ${draftCount}` : `Lock ${submittedCount}`}
 					</Button>
 				</DialogActions>
 			</Dialog>

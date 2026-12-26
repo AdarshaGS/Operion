@@ -67,8 +67,11 @@ describe("AdmissionsPage RBAC", () => {
 		renderPage();
 
 		expect(await screen.findByText("Meera Nair")).toBeInTheDocument();
-		expect(screen.getByRole("button", { name: /add applicant/i })).toBeInTheDocument();
 		expect(screen.getByRole("button", { name: /move to/i })).toBeInTheDocument();
+		fireEvent.click(screen.getByRole("button", { name: "Admission actions" }));
+		expect(screen.getByRole("menuitem", { name: "Public form link" })).toBeInTheDocument();
+		fireEvent.click(screen.getByRole("menuitem", { name: "Add applicant" }));
+		expect(await screen.findByRole("dialog", { name: "Add applicant" })).toBeInTheDocument();
 	});
 
 	it("hides the mutating row actions with STUDENT_VIEW only, keeping the read-only Documents button", async () => {
@@ -77,9 +80,10 @@ describe("AdmissionsPage RBAC", () => {
 
 		expect(await screen.findByText("Meera Nair")).toBeInTheDocument();
 		expect(screen.getByRole("button", { name: /^documents$/i })).toBeInTheDocument();
-		expect(screen.queryByRole("button", { name: /add applicant/i })).not.toBeInTheDocument();
 		expect(screen.queryByRole("button", { name: /move to/i })).not.toBeInTheDocument();
 		expect(screen.queryByRole("button", { name: /^admit$/i })).not.toBeInTheDocument();
+		fireEvent.click(screen.getByRole("button", { name: "Admission actions" }));
+		expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Public form link"]);
 	});
 
 	it("opens the documents checklist read-only (no Save, checkboxes disabled) with STUDENT_VIEW only", async () => {

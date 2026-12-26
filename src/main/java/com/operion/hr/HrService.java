@@ -35,6 +35,8 @@ public class HrService {
 	/** Upper bound for one allocation row: a year has at most 366 days, so more can never be taken. */
 	static final double MAX_ALLOCATED_DAYS = 366;
 
+	static final int MAX_MONTHS_CREDITED_BACK = 12;
+
 	/** Earliest date of joining accepted: anything older is a typo, not a real hire. */
 	static final LocalDate EARLIEST_DATE_OF_JOINING = LocalDate.of(1950, 1, 1);
 
@@ -256,29 +258,110 @@ public class HrService {
 	}
 
 	public LeaveType createLeaveType(String code, String name, Double defaultAnnualDays, boolean unpaid) {
+		return createLeaveType(code, name, defaultAnnualDays, unpaid, LeaveCreditSettings.YEARLY);
+	}
+
+	public LeaveType createLeaveType(String code, String name, Double defaultAnnualDays, boolean unpaid, LeaveCreditSettings credit) {
 		if (code == null || code.isBlank() || name == null || name.isBlank()) {
 			throw new InvalidRequestException("A leave type needs both a code and a name");
 		}
-		if (defaultAnnualDays != null && defaultAnnualDays < 0) {
-			throw new InvalidRequestException("Default annual days cannot be negative");
+		requireValidDefaultDays(defaultAnnualDays);
+		// A deleted type that was in use still holds its code (unique per organisation), so adding that code again brings it back.
+		LeaveType retired = leaveTypeRepository.findByCodeIgnoreCaseAndStatus(code.trim(), LeaveTypeStatus.INACTIVE).orElse(null);
+		if (retired != null) {
+			requireRecentCreditStart(credit, retired.getCreditFrom());
+			retired.update(name.trim(), defaultAnnualDays, unpaid);
+			retired.creditBy(credit);
+			retired.restore();
+			LeaveType restored = leaveTypeRepository.save(retired);
+			auditLogService.record("LeaveType", restored.getId(), "RESTORE", null, leaveTypeAudit(restored));
+			return restored;
 		}
-		return leaveTypeRepository.save(new LeaveType(code, name, defaultAnnualDays, unpaid));
+		requireRecentCreditStart(credit, null);
+		LeaveType created = new LeaveType(code, name, defaultAnnualDays, unpaid);
+		created.creditBy(credit);
+		return leaveTypeRepository.save(created);
 	}
 
 	public LeaveType updateLeaveType(LeaveType leaveType, String name, Double defaultAnnualDays) {
 		return updateLeaveType(leaveType, name, defaultAnnualDays, null);
 	}
 
-	/** unpaid null leaves the flag as it is. */
 	public LeaveType updateLeaveType(LeaveType leaveType, String name, Double defaultAnnualDays, Boolean unpaid) {
+		return updateLeaveType(leaveType, name, defaultAnnualDays, unpaid, null);
+	}
+
+	/** unpaid or credit null leaves that part as it is. */
+	public LeaveType updateLeaveType(LeaveType leaveType, String name, Double defaultAnnualDays, Boolean unpaid, LeaveCreditSettings credit) {
 		if (name == null || name.isBlank()) {
 			throw new InvalidRequestException("A leave type needs a name");
 		}
-		if (defaultAnnualDays != null && defaultAnnualDays < 0) {
+		requireValidDefaultDays(defaultAnnualDays);
+		LeaveCreditSettings effective = credit != null ? credit
+				: new LeaveCreditSettings(leaveType.getCreditMethod(), leaveType.getMonthlyDays(), leaveType.getCreditFrom(), leaveType.getMaxBalance());
+		requireRecentCreditStart(effective, leaveType.getCreditFrom());
+		leaveType.update(name.trim(), defaultAnnualDays, unpaid == null ? leaveType.isUnpaid() : unpaid);
+		leaveType.creditBy(effective);
+		return leaveTypeRepository.save(leaveType);
+	}
+
+	/** Removes a leave type nobody has used. One with allocations or leave requests is retired instead: it can no longer be
+	 * requested or allocated, while leave history and payroll keep the record they refer to. */
+	@Transactional
+	public void deleteLeaveType(LeaveType leaveType) {
+		long pending = leaveRequestRepository.countByLeaveTypeIdAndStatus(leaveType.getId(), LeaveRequestStatus.PENDING);
+		if (pending > 0) {
+			throw new InvalidRequestException(leaveType.getName() + " has " + pending
+					+ " pending leave request(s). Approve or reject them first, then delete it");
+		}
+		Map<String, Object> before = leaveTypeAudit(leaveType);
+		if (leaveBalanceRepository.existsByLeaveTypeId(leaveType.getId()) || leaveRequestRepository.existsByLeaveTypeId(leaveType.getId())) {
+			leaveType.retire();
+			auditLogService.record("LeaveType", leaveType.getId(), "RETIRE", before, leaveTypeAudit(leaveTypeRepository.save(leaveType)));
+			return;
+		}
+		leaveTypeRepository.delete(leaveType);
+		auditLogService.record("LeaveType", leaveType.getId(), "DELETE", before, null);
+	}
+
+	private static Map<String, Object> leaveTypeAudit(LeaveType leaveType) {
+		return Map.of("code", leaveType.getCode(), "name", leaveType.getName(), "status", leaveType.getStatus().name());
+	}
+
+	/** Every month since the start is credited on the next run, so a mistyped old year would hand out years of leave. */
+	private static void requireRecentCreditStart(LeaveCreditSettings credit, LocalDate currentStart) {
+		if (credit.creditFrom() != null && !credit.creditFrom().equals(currentStart)
+				&& credit.creditFrom().isBefore(LocalDate.now().withDayOfMonth(1).minusMonths(MAX_MONTHS_CREDITED_BACK))) {
+			throw new InvalidRequestException("Crediting can start at most " + MAX_MONTHS_CREDITED_BACK + " months back");
+		}
+	}
+
+	/** Defaults are applied as real allocations, so they follow the same limits - caught here rather than when applied. */
+	private static void requireValidDefaultDays(Double defaultAnnualDays) {
+		if (defaultAnnualDays == null) {
+			return;
+		}
+		if (defaultAnnualDays < 0) {
 			throw new InvalidRequestException("Default annual days cannot be negative");
 		}
-		leaveType.update(name.trim(), defaultAnnualDays, unpaid == null ? leaveType.isUnpaid() : unpaid);
-		return leaveTypeRepository.save(leaveType);
+		requireHalfDayGranularity(defaultAnnualDays, "Default annual days");
+		if (defaultAnnualDays > MAX_ALLOCATED_DAYS) {
+			throw new InvalidRequestException("Default annual days cannot exceed " + MAX_ALLOCATED_DAYS + " (days in a year)");
+		}
+	}
+
+	/** Allocates only when no allocation exists yet (an explicit 0 counts as one); never changes an existing one. Returns
+	 * whether a row was added. The check runs under the staff lock; should a rival's insert still be invisible to this
+	 * transaction's snapshot, the unique key rejects ours instead of overwriting theirs. */
+	@Transactional
+	public boolean allocateIfMissing(StaffProfile requestedStaffProfile, LeaveType leaveType, AcademicYear academicYear, double allocatedDays) {
+		StaffProfile staffProfile = lockStaffProfile(requestedStaffProfile);
+		if (leaveBalanceRepository.findByStaffProfileIdAndLeaveTypeIdAndAcademicYearId(staffProfile.getId(), leaveType.getId(),
+				academicYear.getId()).isPresent()) {
+			return false;
+		}
+		allocateBalance(staffProfile, leaveType, academicYear, allocatedDays);
+		return true;
 	}
 
 	/** Upserts - one row per staff+leaveType+academicYear, same pattern as NotificationPreference.setPreference. Takes the
@@ -289,9 +372,16 @@ public class HrService {
 		if (Double.isNaN(allocatedDays) || allocatedDays < 0) {
 			throw new InvalidRequestException("Allocated days cannot be negative");
 		}
-		requireHalfDayGranularity(allocatedDays, "Allocated days");
+		if (leaveType.isCreditedMonthly()) {
+			LeaveCreditSettings.requireQuarterDays(allocatedDays, "Allocated days");
+		} else {
+			requireHalfDayGranularity(allocatedDays, "Allocated days");
+		}
 		if (allocatedDays > MAX_ALLOCATED_DAYS) {
 			throw new InvalidRequestException("Allocated days cannot exceed " + MAX_ALLOCATED_DAYS + " (days in a year)");
+		}
+		if (leaveType.getStatus() != LeaveTypeStatus.ACTIVE) {
+			throw new InvalidRequestException("Leave type " + leaveType.getName() + " has been deleted");
 		}
 		StaffProfile staffProfile = lockStaffProfile(requestedStaffProfile);
 		if (hasLeft(staffProfile)) {
@@ -303,12 +393,26 @@ public class HrService {
 			throw new InvalidRequestException("Cannot allocate " + allocatedDays + " day(s): " + used
 					+ " day(s) of this leave type are already approved for that academic year");
 		}
-		return leaveBalanceRepository.findByStaffProfileIdAndLeaveTypeIdAndAcademicYearId(staffProfile.getId(), leaveType.getId(), academicYear.getId())
-				.map(existing -> {
-					existing.updateAllocation(allocatedDays);
-					return leaveBalanceRepository.save(existing);
-				})
-				.orElseGet(() -> leaveBalanceRepository.save(new LeaveBalance(staffProfile, leaveType, academicYear, allocatedDays)));
+		LeaveBalance balance = leaveBalanceRepository
+				.findByStaffProfileIdAndLeaveTypeIdAndAcademicYearId(staffProfile.getId(), leaveType.getId(), academicYear.getId())
+				.orElse(null);
+		if (balance != null && balance.getAllocatedDays() == allocatedDays) {
+			return balance;
+		}
+		Map<String, Object> before = balance == null ? null : allocationAudit(balance);
+		if (balance == null) {
+			balance = new LeaveBalance(staffProfile, leaveType, academicYear, allocatedDays);
+		} else {
+			balance.updateAllocation(allocatedDays);
+		}
+		LeaveBalance saved = leaveBalanceRepository.save(balance);
+		auditLogService.record("LeaveBalance", saved.getId(), "ALLOCATE", before, allocationAudit(saved));
+		return saved;
+	}
+
+	private static Map<String, Object> allocationAudit(LeaveBalance balance) {
+		return Map.of("staffProfileId", balance.getStaffProfile().getId(), "leaveTypeId", balance.getLeaveType().getId(),
+				"academicYearId", balance.getAcademicYear().getId(), "allocatedDays", balance.getAllocatedDays());
 	}
 
 	/** Leave is counted in half days: 0.5, 1, 1.5 ... Halves are exact in binary floating point, so the modulo test is exact
@@ -451,7 +555,7 @@ public class HrService {
 	 * surface that difference to the public). Public/unauthenticated entry point - resolves the org from its slug and sets
 	 * TenantContext itself, same bootstrap shape as PortalInviteService.claim() and
 	 * PasswordResetService, since there is no bearer token yet to carry tenant context. */
-	public boolean submitJobApplication(String organisationSlug, String applicantName, String email, String specialization,
+	public boolean submitJobApplication(String organisationSlug, String applicantName, String email, String phone, String specialization,
 			Integer yearsExperience) {
 		Organisation organisation = organisationRepository.findBySlug(organisationSlug)
 				.orElseThrow(() -> new IllegalArgumentException("No such organisation"));
@@ -464,6 +568,9 @@ public class HrService {
 		if (email == null || !email.trim().matches("[^@\\s]+@[^@\\s]+\\.[^@\\s]+")) {
 			throw new InvalidRequestException("A valid email address is required");
 		}
+		if (phone == null || phone.isBlank()) {
+			throw new InvalidRequestException("A mobile number is required");
+		}
 		if (yearsExperience != null && yearsExperience < 0) {
 			throw new InvalidRequestException("Years of experience cannot be negative");
 		}
@@ -472,7 +579,7 @@ public class HrService {
 			// distinct "already applied" answer would let anyone probe whether a given email has applied here.
 			return false;
 		}
-		jobApplicationRepository.save(new JobApplication(applicantName.trim(), email.trim(), specialization, yearsExperience));
+		jobApplicationRepository.save(new JobApplication(applicantName.trim(), email.trim(), phone.trim(), specialization, yearsExperience));
 		return true;
 	}
 

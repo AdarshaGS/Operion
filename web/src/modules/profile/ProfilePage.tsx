@@ -1,4 +1,5 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useSearchParams } from "react-router-dom";
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
@@ -8,6 +9,10 @@ import Dialog from "@mui/material/Dialog";
 import DialogActions from "@mui/material/DialogActions";
 import DialogContent from "@mui/material/DialogContent";
 import DialogTitle from "@mui/material/DialogTitle";
+import IconButton from "@mui/material/IconButton";
+import ListItemIcon from "@mui/material/ListItemIcon";
+import Menu from "@mui/material/Menu";
+import MenuItem from "@mui/material/MenuItem";
 import Paper from "@mui/material/Paper";
 import Stack from "@mui/material/Stack";
 import Table from "@mui/material/Table";
@@ -18,6 +23,11 @@ import TableHead from "@mui/material/TableHead";
 import TableRow from "@mui/material/TableRow";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
+import ArrowBackIcon from "@mui/icons-material/ArrowBack";
+import DevicesIcon from "@mui/icons-material/Devices";
+import EditNoteIcon from "@mui/icons-material/EditNote";
+import HistoryIcon from "@mui/icons-material/History";
+import MoreVertIcon from "@mui/icons-material/MoreVert";
 import { me, type MeResponse } from "../../api/auth";
 import { ApiError } from "../../api/client";
 import {
@@ -38,10 +48,20 @@ const FIELD_ROWS: { label: string; value: (profile: MeResponse) => string }[] = 
 	{ label: "Organisation", value: (p) => p.organisationName ?? "—" },
 ];
 
+/** Sections opened from the ⋮ menu, each in place of the details (?view=), so the browser's Back button returns. */
+const VIEWS: { view: "activity" | "requests" | "sessions"; label: string; icon: ReactNode }[] = [
+	{ view: "activity", label: "Recent sign-in activity", icon: <HistoryIcon fontSize="small" /> },
+	{ view: "requests", label: "Change requests", icon: <EditNoteIcon fontSize="small" /> },
+	{ view: "sessions", label: "Where you're signed in", icon: <DevicesIcon fontSize="small" /> },
+];
+
 /** Operion has no separate login-username or per-user language setting (email is the
  * login identity, and there's no i18n yet) - this deliberately shows what the platform
  * actually has rather than fields borrowed from another product's profile page. */
 export function ProfilePage() {
+	const [searchParams, setSearchParams] = useSearchParams();
+	const view = VIEWS.find((item) => item.view === searchParams.get("view"))?.view ?? null;
+	const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
 	const [profile, setProfile] = useState<MeResponse | null>(null);
 	const [error, setError] = useState<string | null>(null);
 	const [loading, setLoading] = useState(true);
@@ -98,9 +118,21 @@ export function ProfilePage() {
 		<Stack spacing={3}>
 			{error && <Alert severity="error">{error}</Alert>}
 
-			{profile && (
+			{view && (
+				<Button startIcon={<ArrowBackIcon />} onClick={() => setSearchParams({})} sx={{ alignSelf: "flex-start" }}>
+					Back to my profile
+				</Button>
+			)}
+
+			{!view && profile && (
 				<>
 					<Paper sx={{ p: 0 }}>
+						<Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", px: 2, py: 1 }}>
+							<Typography variant="h6">My profile</Typography>
+							<IconButton aria-label="Profile options" aria-haspopup="menu" aria-expanded={Boolean(menuAnchor)} onClick={(event) => setMenuAnchor(event.currentTarget)}>
+								<MoreVertIcon fontSize="small" />
+							</IconButton>
+						</Box>
 						<TableContainer>
 							<Table size="small">
 								<TableBody>
@@ -145,54 +177,77 @@ export function ProfilePage() {
 							</Table>
 						</TableContainer>
 					</Paper>
-
-					<Paper sx={{ p: 3 }}>
-						<Stack spacing={2}>
-							<Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-								<Typography variant="h6">Change requests</Typography>
-								<Button size="small" onClick={() => setDialogOpen(true)}>
-									Request a change
-								</Button>
-							</Box>
-
-							{requests.length === 0 && <Alert severity="info">No change requests yet.</Alert>}
-
-							{requests.length > 0 && (
-								<TableContainer>
-									<Table size="small">
-										<TableHead>
-											<TableRow>
-												<TableCell>Phone</TableCell>
-												<TableCell>Email</TableCell>
-												<TableCell>Photo URL</TableCell>
-												<TableCell>Status</TableCell>
-											</TableRow>
-										</TableHead>
-										<TableBody>
-											{requests.map((request) => (
-												<TableRow key={request.id}>
-													<TableCell>{request.phone ?? "—"}</TableCell>
-													<TableCell>{request.email ?? "—"}</TableCell>
-													<TableCell>{request.photoUrl ?? "—"}</TableCell>
-													<TableCell>
-														<Chip
-															label={request.status}
-															size="small"
-															color={request.status === "APPROVED" ? "success" : request.status === "REJECTED" ? "error" : "default"}
-														/>
-													</TableCell>
-												</TableRow>
-											))}
-										</TableBody>
-									</Table>
-								</TableContainer>
-							)}
-						</Stack>
-					</Paper>
 				</>
 			)}
 
-			<SecuritySection />
+			{view === "requests" && (
+				<Paper sx={{ p: 3 }}>
+					<Stack spacing={2}>
+						<Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+							<Typography variant="h6">Change requests</Typography>
+							<Button size="small" onClick={() => setDialogOpen(true)}>
+								Request a change
+							</Button>
+						</Box>
+
+						{requests.length === 0 && <Alert severity="info">No change requests yet.</Alert>}
+
+						{requests.length > 0 && (
+							<TableContainer>
+								<Table size="small">
+									<TableHead>
+										<TableRow>
+											<TableCell>Phone</TableCell>
+											<TableCell>Email</TableCell>
+											<TableCell>Photo URL</TableCell>
+											<TableCell>Status</TableCell>
+										</TableRow>
+									</TableHead>
+									<TableBody>
+										{requests.map((request) => (
+											<TableRow key={request.id}>
+												<TableCell>{request.phone ?? "—"}</TableCell>
+												<TableCell>{request.email ?? "—"}</TableCell>
+												<TableCell>{request.photoUrl ?? "—"}</TableCell>
+												<TableCell>
+													<Chip
+														label={request.status}
+														size="small"
+														color={request.status === "APPROVED" ? "success" : request.status === "REJECTED" ? "error" : "default"}
+													/>
+												</TableCell>
+											</TableRow>
+										))}
+									</TableBody>
+								</Table>
+							</TableContainer>
+						)}
+					</Stack>
+				</Paper>
+			)}
+
+			{(view === "activity" || view === "sessions") && <SecuritySection key={view} view={view} />}
+
+			<Menu
+				anchorEl={menuAnchor}
+				open={Boolean(menuAnchor)}
+				onClose={() => setMenuAnchor(null)}
+				anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
+				transformOrigin={{ vertical: "top", horizontal: "right" }}
+			>
+				{VIEWS.map((item) => (
+					<MenuItem
+						key={item.view}
+						onClick={() => {
+							setMenuAnchor(null);
+							setSearchParams({ view: item.view });
+						}}
+					>
+						<ListItemIcon>{item.icon}</ListItemIcon>
+						{item.label}
+					</MenuItem>
+				))}
+			</Menu>
 
 			<Dialog open={dialogOpen} onClose={() => setDialogOpen(false)} component="form" onSubmit={handleSubmit} fullWidth maxWidth="xs">
 				<DialogTitle>Request a profile change</DialogTitle>

@@ -16,6 +16,7 @@ import com.operion.audit.AuditLogService;
 import com.operion.customfield.CustomFieldDefinitionRepository;
 import com.operion.customfield.CustomFieldService;
 import com.operion.common.JpaConfig;
+import com.operion.common.LikePattern;
 import com.operion.common.MultiTenancyConfig;
 import com.operion.common.TenantContext;
 import com.operion.identity.Person;
@@ -135,6 +136,29 @@ class StudentSearchTest {
 		Page<Student> page = studentRepository.search("%anaya%", null, null, null, null, null, PageRequest.of(0, 10));
 
 		assertThat(page.getTotalElements()).isEqualTo(2);
+	}
+
+	@Test
+	void searchesByFullNameHoweverItIsTyped() {
+		setUpOrg("search-full-name-school");
+		admit("Kiara", "Sharma", "ADM-1", LocalDate.of(2025, 6, 1));
+		admit("Kiara", "Murthy", "ADM-2", LocalDate.of(2025, 6, 1));
+		admit("Kiara Devi", "Sharma", "ADM-3", LocalDate.of(2025, 6, 1));
+		admit("Zoya", null, "ADM-4", LocalDate.of(2025, 6, 1));
+
+		assertThat(admissionNumbersFor("Kiara ")).containsExactlyInAnyOrder("ADM-1", "ADM-2", "ADM-3");
+		assertThat(admissionNumbersFor("Kiara Sharma")).containsExactlyInAnyOrder("ADM-1", "ADM-3");
+		assertThat(admissionNumbersFor("  kiara   sha")).containsExactlyInAnyOrder("ADM-1", "ADM-3");
+		assertThat(admissionNumbersFor("sharma kiara")).containsExactlyInAnyOrder("ADM-1", "ADM-3");
+		assertThat(admissionNumbersFor("zoya ")).containsExactly("ADM-4");
+		assertThat(admissionNumbersFor("Kiara Rao")).isEmpty();
+		assertThat(admissionNumbersFor("%")).isEmpty();
+	}
+
+	private List<String> admissionNumbersFor(String typed) {
+		Page<Student> page = studentRepository.search(LikePattern.words(typed), null, null, null, null, null, PageRequest.of(0, 10));
+		assertThat(page.getTotalElements()).isEqualTo(page.getContent().size());
+		return page.getContent().stream().map(Student::getAdmissionNumber).toList();
 	}
 
 	@Test

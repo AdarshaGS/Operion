@@ -10,7 +10,7 @@ vi.mock("../../api/attendance", async (importOriginal) => ({
 	getRegister: vi.fn(),
 	markAttendance: vi.fn(),
 }));
-vi.mock("../../api/attendanceOverview", () => ({ getAttendanceOverview: vi.fn(), lockSubmittedRegisters: vi.fn() }));
+vi.mock("../../api/attendanceOverview", () => ({ getAttendanceOverview: vi.fn(), lockSubmittedRegisters: vi.fn(), submitDraftRegisters: vi.fn() }));
 vi.mock("../../api/schoolClasses", () => ({ listSchoolClasses: vi.fn() }));
 vi.mock("../../api/sections", () => ({ listSections: vi.fn() }));
 vi.mock("../../api/enrollments", () => ({ listSectionEnrollments: vi.fn() }));
@@ -19,7 +19,7 @@ vi.mock("../../api/persons", () => ({ listPersons: vi.fn() }));
 vi.mock("../../utils/useSchoolClassLabel", () => ({ useSchoolClassLabel: () => () => "Class 5" }));
 
 import { getMarkableSections, getRegister } from "../../api/attendance";
-import { getAttendanceOverview } from "../../api/attendanceOverview";
+import { getAttendanceOverview, lockSubmittedRegisters, submitDraftRegisters, type AttendanceClassRow } from "../../api/attendanceOverview";
 import { listSectionEnrollments } from "../../api/enrollments";
 import { listPersons } from "../../api/persons";
 import { listSchoolClasses } from "../../api/schoolClasses";
@@ -61,28 +61,88 @@ beforeEach(() => {
 	vi.mocked(getRegister).mockResolvedValue(null);
 });
 
-describe("AttendanceOverviewPanel", () => {
-	it("shows Mark Attendance to a caller holding only ATTENDANCE_MARK_ANY_SECTION (backend accepts either mark code)", async () => {
-		grant("ATTENDANCE_VIEW", "ATTENDANCE_MARK_ANY_SECTION");
+describe("AttendanceOverviewPanel actions menu", () => {
+	function classRow(sectionId: number, registerStatus: AttendanceClassRow["registerStatus"], marked: number): AttendanceClassRow {
+		return {
+			sectionId, schoolClassId: sectionId, className: `Class ${sectionId}`, sectionName: "A", classLabel: `Class ${sectionId} - A`, teacher: null,
+			enrolled: 1, present: marked, absent: 0, late: 0, marked, ratePercent: 0, status: registerStatus ? "RECORDED" : "PENDING", registerStatus,
+		};
+	}
+
+	async function renderPanel() {
+		const classes = [classRow(1, "DRAFT", 1), classRow(2, "DRAFT", 1), classRow(3, "SUBMITTED", 1), classRow(4, null, 0), classRow(5, "DRAFT", 0)];
+		vi.mocked(getAttendanceOverview).mockResolvedValue({
+			date: "2026-02-02", studentsEnrolled: 5, present: 3, absent: 0, late: 0, classesNotRecorded: 1, classesTotal: 5, classes, activity: [],
+		});
 		render(
 			<MemoryRouter>
-				<AttendanceOverviewPanel onOpenRegister={() => {}} onMarkAttendance={() => {}} />
+				<AttendanceOverviewPanel onOpenRegister={() => {}} />
 			</MemoryRouter>,
 		);
+		await screen.findByText("Class 1 - A");
+	}
+	const openMenu = () => fireEvent.click(screen.getByRole("button", { name: "Attendance actions" }));
 
-		expect(await screen.findByRole("button", { name: /mark attendance/i })).toBeInTheDocument();
+	it("submits marked drafts and says which classes are left out", async () => {
+		grant("ATTENDANCE_VIEW", "ATTENDANCE_MARK_ANY_SECTION");
+		vi.mocked(getMarkableSections).mockResolvedValue({ scope: "ALL", sectionIds: [], schoolClassIds: [] });
+		vi.mocked(submitDraftRegisters).mockResolvedValue({ date: "2026-02-02", submittedCount: 2, skippedCount: 0 });
+		await renderPanel();
+		expect(screen.queryByRole("button", { name: /mark attendance/i })).not.toBeInTheDocument();
+
+		openMenu();
+		expect(screen.queryByRole("menuitem", { name: /lock all/i })).not.toBeInTheDocument();
+		fireEvent.click(await screen.findByRole("menuitem", { name: "Submit all attendance (2)" }));
+		expect(screen.getByText(/2 classes are not marked yet/)).toBeInTheDocument();
+		fireEvent.click(screen.getByRole("button", { name: "Submit 2" }));
+		expect(await screen.findByText("Submitted 2 registers.")).toBeInTheDocument();
+		expect(getAttendanceOverview).toHaveBeenCalledTimes(2);
 	});
 
-	it("hides Mark Attendance from a view-only caller", async () => {
-		grant("ATTENDANCE_VIEW");
-		render(
-			<MemoryRouter>
-				<AttendanceOverviewPanel onOpenRegister={() => {}} onMarkAttendance={() => {}} />
-			</MemoryRouter>,
-		);
+	it("counts only the class teacher's own sections", async () => {
+		grant("ATTENDANCE_VIEW", "ATTENDANCE_MARK");
+		vi.mocked(getMarkableSections).mockResolvedValue({ scope: "OWN", sectionIds: [1], schoolClassIds: [1] });
+		await renderPanel();
+		openMenu();
+		expect(await screen.findByRole("menuitem", { name: "Submit all attendance (1)" })).toBeInTheDocument();
+	});
 
-		await waitFor(() => expect(getAttendanceOverview).toHaveBeenCalled());
-		expect(screen.queryByRole("button", { name: /mark attendance/i })).not.toBeInTheDocument();
+	it("locks submitted registers for a caller who may only lock", async () => {
+		grant("ATTENDANCE_VIEW", "ATTENDANCE_LOCK");
+		vi.mocked(getMarkableSections).mockResolvedValue({ scope: "NONE", sectionIds: [], schoolClassIds: [] });
+		vi.mocked(lockSubmittedRegisters).mockResolvedValue({ date: "2026-02-02", lockedCount: 1, skippedCount: 0 });
+		await renderPanel();
+		openMenu();
+		expect(screen.queryByRole("menuitem", { name: /submit all/i })).not.toBeInTheDocument();
+		fireEvent.click(screen.getByRole("menuitem", { name: "Lock all attendance (1)" }));
+		expect(screen.getByText(/4 classes are not submitted yet/)).toBeInTheDocument();
+		fireEvent.click(screen.getByRole("button", { name: "Lock 1" }));
+		expect(await screen.findByText("Locked 1 register.")).toBeInTheDocument();
+	});
+
+	it("lists Filters first, and applies and clears a filter", async () => {
+		grant("ATTENDANCE_VIEW", "ATTENDANCE_MARK_ANY_SECTION", "ATTENDANCE_LOCK");
+		vi.mocked(getMarkableSections).mockResolvedValue({ scope: "ALL", sectionIds: [], schoolClassIds: [] });
+		await renderPanel();
+		openMenu();
+		expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Filters", "Submit all attendance (2)", "Lock all attendance (1)"]);
+
+		fireEvent.click(screen.getByRole("menuitem", { name: "Filters" }));
+		fireEvent.mouseDown(await screen.findByRole("combobox", { name: "Status" }));
+		fireEvent.click(await screen.findByRole("option", { name: "Pending" }));
+		expect(screen.queryByText("Class 1 - A")).not.toBeInTheDocument();
+		expect(screen.getByText("Class 4 - A")).toBeInTheDocument();
+
+		fireEvent.click(screen.getByText("Clear all"));
+		expect(screen.getByText("Class 1 - A")).toBeInTheDocument();
+	});
+
+	it("offers only Filters to a view-only caller", async () => {
+		grant("ATTENDANCE_VIEW");
+		vi.mocked(getMarkableSections).mockResolvedValue({ scope: "NONE", sectionIds: [], schoolClassIds: [] });
+		await renderPanel();
+		openMenu();
+		expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Filters"]);
 	});
 });
 

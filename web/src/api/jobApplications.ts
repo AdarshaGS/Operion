@@ -4,6 +4,7 @@ export interface SubmitJobApplicationRequest {
 	organisationSlug: string;
 	applicantName: string;
 	email: string;
+	phone: string;
 	specialization?: string | null;
 	yearsExperience?: number | null;
 }
@@ -12,6 +13,8 @@ export interface JobApplicationResponse {
 	id: number;
 	applicantName: string;
 	email: string;
+	/** Null on applications received before the form asked for it. */
+	phone: string | null;
 	specialization: string | null;
 	yearsExperience: number | null;
 	status: string;

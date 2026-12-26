@@ -28,7 +28,7 @@ class ModuleCoverageTest {
 			"com.operion.audit", "com.operion.authorization", "com.operion.billing", "com.operion.calendar", "com.operion.common", "com.operion.configuration",
 			"com.operion.customfield", "com.operion.document", "com.operion.identity", "com.operion.integration",
 			"com.operion.modules", "com.operion.onboarding", "com.operion.organisation", "com.operion.platform",
-			"com.operion.storage", "com.operion.support");
+			"com.operion.search", "com.operion.storage", "com.operion.support");
 
 	/** The portal package mixes modules: every handler in it must be pinned except the identity lookup. */
 	private static final Set<String> PORTAL_CORE_CONTROLLERS = Set.of("MeController");

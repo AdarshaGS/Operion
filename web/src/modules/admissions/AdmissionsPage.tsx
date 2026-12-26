@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { createPortal } from "react-dom";
 import { Link as RouterLink } from "react-router-dom";
 import Alert from "@mui/material/Alert";
-import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Checkbox from "@mui/material/Checkbox";
 import Chip from "@mui/material/Chip";
@@ -22,20 +22,19 @@ import TableRow from "@mui/material/TableRow";
 import TextField from "@mui/material/TextField";
 import Menu from "@mui/material/Menu";
 import MenuItem from "@mui/material/MenuItem";
-import Divider from "@mui/material/Divider";
 import IconButton from "@mui/material/IconButton";
-import Badge from "@mui/material/Badge";
-import ListItemText from "@mui/material/ListItemText";
+import ListItemIcon from "@mui/material/ListItemIcon";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import AddIcon from "@mui/icons-material/Add";
-import FilterListIcon from "@mui/icons-material/FilterList";
+import LinkIcon from "@mui/icons-material/Link";
 import MoreVertIcon from "@mui/icons-material/MoreVert";
 import { listAcademicYears, type AcademicYearResponse } from "../../api/academicYears";
 import { listSchoolClasses, type SchoolClassResponse } from "../../api/schoolClasses";
 import { filterByCampus, useSelectedCampusId } from "../../layout/selectedCampus";
 import { useSelectedAcademicYearId } from "../../layout/selectedAcademicYear";
 import { listSections, type SectionResponse } from "../../api/sections";
+import { CompactFilterBar, type ActiveFilter } from "../../components/CompactFilterBar";
 import { SHOW_EMPTY_OPTION } from "../../components/showEmptyOption";
 import { useSchoolClassLabel } from "../../utils/useSchoolClassLabel";
 import { AdmissionFeePreview } from "../students/AdmissionFeePreview";
@@ -78,13 +77,14 @@ function errMsg(err: unknown, fallback: string) {
 }
 
 /** Admissions pipeline (#219): public inquiries move through the stages (Move to...), are verified, then admitted as
- * students from the Offered stage. Clicking a row opens the applicant drawer. */
-export function AdmissionsPage() {
+ * students from the Offered stage. Clicking a row opens the applicant drawer.
+ * toolbarSlot is where the search, filter and actions go (the Students page passes its tabs row); omitted, they sit above the list. */
+export function AdmissionsPage({ toolbarSlot }: { toolbarSlot?: HTMLElement | null }) {
 	// Saving the received-documents checklist (PUT /applicants/{id}/documents) needs STUDENT_MANAGE; viewing it does not.
 	const canManageApplicants = useCan("STUDENT_MANAGE");
 	const [filter, setFilter] = useState<StatusFilter>("ALL");
 	const [followUpDue, setFollowUpDue] = useState(false);
-	const [filterAnchor, setFilterAnchor] = useState<HTMLElement | null>(null);
+	const [actionsAnchor, setActionsAnchor] = useState<HTMLElement | null>(null);
 	const [positionMenu, setPositionMenu] = useState<{ anchor: HTMLElement; applicant: AdmissionApplicantResponse } | null>(null);
 	const [positionTarget, setPositionTarget] = useState<AdmissionApplicantResponse | null>(null);
 	const [position, setPosition] = useState("");
@@ -252,12 +252,26 @@ export function AdmissionsPage() {
 		: waitlistView
 			? [...filtered].sort((a, b) => (a.waitlistPosition ?? Infinity) - (b.waitlistPosition ?? Infinity))
 			: filtered;
-	const filterActive = filter !== "ALL" || followUpDue;
 
 	function chooseStatus(s: StatusFilter) {
 		setFilter(s);
 		setPage(0);
-		setFilterAnchor(null);
+	}
+
+	function chooseFollowUpDue(due: boolean) {
+		setFollowUpDue(due);
+		setPage(0);
+	}
+
+	const activeFilters: ActiveFilter[] = [
+		...(filter !== "ALL" ? [{ key: "status", label: `Status: ${statusLabel(filter)}`, onDelete: () => chooseStatus("ALL") }] : []),
+		...(followUpDue ? [{ key: "followUp", label: "Follow-up due", onDelete: () => chooseFollowUpDue(false) }] : []),
+	];
+
+	function clearFilters() {
+		setQuery("");
+		chooseStatus("ALL");
+		chooseFollowUpDue(false);
 	}
 
 	// The queue length of the applicant's class isn't known here (only the loaded page is), so only "1 or more" is checked;
@@ -437,65 +451,67 @@ export function AdmissionsPage() {
 		}
 	}
 
-	return (
-		<Paper sx={{ p: 3 }}>
-			<Stack spacing={2}>
-				{/* Search, filter and actions share one row - no empty strip above the search. */}
-				<Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 1 }}>
-					<Stack direction="row" spacing={1} sx={{ alignItems: "center", flex: "1 1 280px", maxWidth: 560 }}>
-						<TextField
-							size="small"
-							label="Search applicants"
-							placeholder="Applicant or guardian name, phone, email"
-							value={query}
-							onChange={(e) => setQuery(e.target.value)}
-							sx={{ flex: 1 }}
-						/>
-						<Tooltip title="Filter by status">
-							<IconButton aria-label="Filter applicants" onClick={(e) => setFilterAnchor(e.currentTarget)}>
-								<Badge color="primary" variant="dot" invisible={!filterActive}>
-									<FilterListIcon />
-								</Badge>
-							</IconButton>
-						</Tooltip>
-					</Stack>
-					<Stack direction="row" spacing={1}>
-						<Button size="small" variant="outlined" onClick={() => setLinkOpen(true)}>
-							Public form link
-						</Button>
-						<Can anyOf={["STUDENT_MANAGE"]}>
-							<Button size="small" variant="contained" startIcon={<AddIcon />} onClick={() => setAddOpen(true)}>
-								Add applicant
-							</Button>
-						</Can>
-					</Stack>
-				</Box>
-
-				{filterActive && (
-					<Stack direction="row" spacing={1} sx={{ flexWrap: "wrap", rowGap: 1 }}>
-						{filter !== "ALL" && <Chip size="small" color="primary" label={`Status: ${statusLabel(filter)}`} onDelete={() => chooseStatus("ALL")} />}
-						{followUpDue && <Chip size="small" color="primary" label="Follow-up due" onDelete={() => setFollowUpDue(false)} />}
-					</Stack>
-				)}
-
-				<Menu anchorEl={filterAnchor} open={filterAnchor !== null} onClose={() => setFilterAnchor(null)}>
+	const toolbar = (
+		<>
+			<CompactFilterBar
+				iconOnly
+				searchValue={query}
+				onSearchChange={setQuery}
+				searchLabel="Search applicants"
+				searchPlaceholder="Applicant or guardian name, phone, email"
+				activeFilters={activeFilters}
+				onClearAll={clearFilters}
+				endSlot={
+					<IconButton aria-label="Admission actions" aria-haspopup="menu" aria-expanded={actionsAnchor !== null} onClick={(e) => setActionsAnchor(e.currentTarget)}>
+						<MoreVertIcon />
+					</IconButton>
+				}
+			>
+				<TextField select label="Status" size="small" value={filter} onChange={(e) => chooseStatus(e.target.value as StatusFilter)}>
 					{STATUS_FILTERS.map((s) => (
-						<MenuItem key={s} selected={filter === s} onClick={() => chooseStatus(s)}>
-							<ListItemText>{`${statusLabel(s)}${counts ? ` (${counts[s] ?? 0})` : ""}`}</ListItemText>
+						<MenuItem key={s} value={s}>
+							{`${statusLabel(s)}${counts ? ` (${counts[s] ?? 0})` : ""}`}
 						</MenuItem>
 					))}
-					<Divider />
+				</TextField>
+				<FormControlLabel control={<Checkbox size="small" checked={followUpDue} onChange={(e) => chooseFollowUpDue(e.target.checked)} />} label="Follow-up due" />
+			</CompactFilterBar>
+
+			<Menu
+				anchorEl={actionsAnchor}
+				open={actionsAnchor !== null}
+				onClose={() => setActionsAnchor(null)}
+				anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
+				transformOrigin={{ vertical: "top", horizontal: "right" }}
+			>
+				{canManageApplicants && (
 					<MenuItem
-						selected={followUpDue}
 						onClick={() => {
-							setFollowUpDue((v) => !v);
-							setPage(0);
-							setFilterAnchor(null);
+							setActionsAnchor(null);
+							setAddOpen(true);
 						}}
 					>
-						<ListItemText>Follow-up due</ListItemText>
+						<ListItemIcon><AddIcon fontSize="small" /></ListItemIcon>
+						Add applicant
 					</MenuItem>
-				</Menu>
+				)}
+				<MenuItem
+					onClick={() => {
+						setActionsAnchor(null);
+						setLinkOpen(true);
+					}}
+				>
+					<ListItemIcon><LinkIcon fontSize="small" /></ListItemIcon>
+					Public form link
+				</MenuItem>
+			</Menu>
+		</>
+	);
+
+	return (
+		<>
+			<Stack spacing={2}>
+				{toolbarSlot === undefined ? toolbar : toolbarSlot && createPortal(toolbar, toolbarSlot)}
 
 				{error && (
 					<Alert severity="error" onClose={() => setError(null)}>
@@ -510,8 +526,8 @@ export function AdmissionsPage() {
 							: `No applicants${filter === "ALL" ? " yet - use Add applicant, or share the public form link, to start receiving enquiries" : ` marked ${statusLabel(filter)}`}.`}
 					</Alert>
 				) : (
-					<TableContainer>
-						<Table size="small">
+					<TableContainer component={Paper}>
+						<Table>
 							<TableHead>
 								<TableRow>
 									{waitlistView && <TableCell>Position</TableCell>}
@@ -879,6 +895,6 @@ export function AdmissionsPage() {
 					</Button>
 				</DialogActions>
 			</Dialog>
-		</Paper>
+		</>
 	);
 }

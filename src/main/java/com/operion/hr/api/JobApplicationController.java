@@ -84,7 +84,8 @@ public class JobApplicationController {
 		limit(httpRequest);
 		// The result (new vs. already applied) is deliberately not surfaced - see PublicJobApplicationResponse.
 		hrService.submitJobApplication(
-				request.organisationSlug(), request.applicantName(), request.email(), request.specialization(), request.yearsExperience());
+				request.organisationSlug(), request.applicantName(), request.email(), request.phone(),
+				request.specialization(), request.yearsExperience());
 		return PublicJobApplicationResponse.received();
 	}
 

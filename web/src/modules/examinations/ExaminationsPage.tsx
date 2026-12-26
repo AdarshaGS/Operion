@@ -1,25 +1,28 @@
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
+import IconButton from "@mui/material/IconButton";
+import ListItemIcon from "@mui/material/ListItemIcon";
+import Menu from "@mui/material/Menu";
+import MenuItem from "@mui/material/MenuItem";
 import Stack from "@mui/material/Stack";
-import Tab from "@mui/material/Tab";
-import Tabs from "@mui/material/Tabs";
-import Typography from "@mui/material/Typography";
 import AddIcon from "@mui/icons-material/Add";
+import ArrowBackIcon from "@mui/icons-material/ArrowBack";
 import AssignmentIcon from "@mui/icons-material/Assignment";
 import BarChartIcon from "@mui/icons-material/BarChart";
 import EditNoteIcon from "@mui/icons-material/EditNote";
 import EventIcon from "@mui/icons-material/Event";
+import GradeIcon from "@mui/icons-material/Grade";
 import GradingIcon from "@mui/icons-material/Grading";
+import MoreVertIcon from "@mui/icons-material/MoreVert";
 import SettingsIcon from "@mui/icons-material/Settings";
-import { listAcademicYears, type AcademicYearResponse } from "../../api/academicYears";
 import { ApiError } from "../../api/client";
 import { getExamOverview, type ExamOverviewResponse } from "../../api/examOverview";
-import { Can } from "../../auth/Can";
+import { useCan } from "../../auth/useCan";
 import { KpiTile } from "../../components/DashboardKit";
-import { colors } from "../../theme";
+import { useSelectedAcademicYearId } from "../../layout/selectedAcademicYear";
 import { CreateExamDialog } from "./CreateExamDialog";
 import { ExaminationSettingsPanel } from "./ExaminationSettingsPanel";
 import { ExamsOverviewPanel } from "./ExamsOverviewPanel";
@@ -30,106 +33,141 @@ function formatDate(iso: string | null | undefined): string {
 }
 
 
-/** Examinations landing page - headline counts for the chosen academic year over an Overview / Grading Scales / Settings
- * tab set. Per-exam work (schedules, marks entry, report cards) stays on the exam detail page the overview rows open. */
+/** Examinations landing page - headline counts for the top-bar academic year over the exam list; Grading scales
+ * and Settings open from its actions menu (?view=). Per-exam work (schedules, marks entry, report cards) stays on the exam detail page the overview rows open. */
 export function ExaminationsPage() {
 	const navigate = useNavigate();
-	const [tab, setTab] = useState<"overview" | "grading" | "settings">("overview");
-	const [academicYears, setAcademicYears] = useState<AcademicYearResponse[]>([]);
-	const [academicYearId, setAcademicYearId] = useState<number | null>(null);
+	// In the URL so the browser's Back button returns from Grading scales / Settings to the overview.
+	const [searchParams, setSearchParams] = useSearchParams();
+	const requestedView = searchParams.get("view");
+	const view = requestedView === "grading" || requestedView === "settings" ? requestedView : "overview";
+	const academicYearId = useSelectedAcademicYearId(); // the top-bar year
+	const [reload, setReload] = useState(0);
 	const [overview, setOverview] = useState<ExamOverviewResponse | null>(null);
 	const [error, setError] = useState<string | null>(null);
 	const [createOpen, setCreateOpen] = useState(false);
-
-	useEffect(() => {
-		listAcademicYears()
-			.then((years) => {
-				setAcademicYears(years);
-				setAcademicYearId(years.find((y) => y.current)?.id ?? years[0]?.id ?? null);
-			})
-			.catch(() => {});
-	}, []);
-
-	function load() {
-		if (!academicYearId) return;
-		getExamOverview(academicYearId)
-			.then((result) => {
-				setOverview(result);
-				setError(null);
-			})
-			.catch((err) => setError(err instanceof ApiError ? err.message : "Failed to load examinations"));
-	}
+	const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
+	const canCreate = useCan("EXAM_MANAGE");
+	const canSeeYearResults = useCan("REPORT_CARD_PUBLISH");
 
 	useEffect(() => {
 		setOverview(null);
-		load();
-	}, [academicYearId]);
+		if (!academicYearId) return;
+		let stale = false; // a slow answer for the previous year must not replace the new year's
+		getExamOverview(academicYearId)
+			.then((result) => {
+				if (stale) return;
+				setOverview(result);
+				setError(null);
+			})
+			.catch((err) => {
+				if (!stale) setError(err instanceof ApiError ? err.message : "Failed to load examinations");
+			});
+		return () => {
+			stale = true;
+		};
+	}, [academicYearId, reload]);
+
+	function openView(next: "grading" | "settings") {
+		setMenuAnchor(null);
+		setSearchParams({ view: next });
+	}
 
 	const openFirst = (examId: number | undefined) => (examId ? () => navigate(`/examinations/exams/${examId}`) : undefined);
 
 	return (
 		<Stack spacing={3}>
-			<Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 2, flexWrap: "wrap" }}>
-				<Box>
-					<Typography variant="h4" sx={{ fontWeight: 800, color: colors.ink }}>
-						Examinations
-					</Typography>
-					<Typography variant="body1" sx={{ color: colors.inkSoft }}>
-						Manage examination schedules, marks, grading and student results.
-					</Typography>
-				</Box>
-				<Stack direction="row" spacing={1} sx={{ flexWrap: "wrap", rowGap: 1 }}>
-					<Can anyOf={["REPORT_CARD_PUBLISH"]}>
-						<Button variant="outlined" startIcon={<GradingIcon />} onClick={() => navigate("/examinations/year-results")}>
-							Year results
-						</Button>
-					</Can>
-					<Can anyOf={["EXAM_MANAGE"]}>
-						<Button variant="contained" startIcon={<AddIcon />} onClick={() => setCreateOpen(true)} disabled={!academicYearId}>
-							Create examination
-						</Button>
-					</Can>
-				</Stack>
-			</Box>
-
 			{error && <Alert severity="error">{error}</Alert>}
 
-			<Box sx={{ display: "grid", gap: 2, gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr", lg: "repeat(4, 1fr)" } }}>
-				<KpiTile icon={<AssignmentIcon />} tint="violet" label="Total examinations" value={overview?.totalExams ?? "—"} detail={overview ? "this academic year" : undefined} />
-				<KpiTile
-					icon={<EventIcon />}
-					tint="blue"
-					label="Upcoming examinations"
-					value={overview?.upcomingExams ?? "—"}
-					detail={overview?.nextExam ? `Next: ${overview.nextExam.name} · ${formatDate(overview.nextExam.startDate)}` : overview ? "None scheduled" : undefined}
-					onClick={openFirst(overview?.nextExam?.examId)}
-				/>
-				<KpiTile
-					icon={<EditNoteIcon />}
-					tint="orange"
-					label="Marks pending"
-					value={overview?.marksPendingSubjects ?? "—"}
-					detail={overview ? `Subject${overview.marksPendingSubjects === 1 ? "" : "s"} across ${overview.marksPendingClasses} class${overview.marksPendingClasses === 1 ? "" : "es"}` : undefined}
-				/>
-				<KpiTile
-					icon={<BarChartIcon />}
-					tint="green"
-					label="Results published"
-					value={overview?.resultsPublishedExams ?? "—"}
-					detail={overview ? (overview.lastPublished ? `Last: ${overview.lastPublished.name}${overview.lastPublished.endDate ? ` · ${formatDate(overview.lastPublished.endDate)}` : ""}` : "None yet") : undefined}
-					onClick={openFirst(overview?.lastPublished?.examId)}
-				/>
-			</Box>
+			{view === "overview" ? (
+				<>
+					<Box sx={{ display: "grid", gap: 2, gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr", lg: "repeat(4, 1fr)" } }}>
+						<KpiTile icon={<AssignmentIcon />} tint="violet" label="Total examinations" value={overview?.totalExams ?? "—"} detail={overview ? "this academic year" : undefined} />
+						<KpiTile
+							icon={<EventIcon />}
+							tint="blue"
+							label="Upcoming examinations"
+							value={overview?.upcomingExams ?? "—"}
+							detail={overview?.nextExam ? `Next: ${overview.nextExam.name} · ${formatDate(overview.nextExam.startDate)}` : overview ? "None scheduled" : undefined}
+							onClick={openFirst(overview?.nextExam?.examId)}
+						/>
+						<KpiTile
+							icon={<EditNoteIcon />}
+							tint="orange"
+							label="Marks pending"
+							value={overview?.marksPendingSubjects ?? "—"}
+							detail={overview ? `Subject${overview.marksPendingSubjects === 1 ? "" : "s"} across ${overview.marksPendingClasses} class${overview.marksPendingClasses === 1 ? "" : "es"}` : undefined}
+						/>
+						<KpiTile
+							icon={<BarChartIcon />}
+							tint="green"
+							label="Results published"
+							value={overview?.resultsPublishedExams ?? "—"}
+							detail={overview ? (overview.lastPublished ? `Last: ${overview.lastPublished.name}${overview.lastPublished.endDate ? ` · ${formatDate(overview.lastPublished.endDate)}` : ""}` : "None yet") : undefined}
+							onClick={openFirst(overview?.lastPublished?.examId)}
+						/>
+					</Box>
 
-			<Tabs value={tab} onChange={(_, next) => setTab(next)} sx={{ borderBottom: `1px solid ${colors.rule}` }}>
-				<Tab value="overview" label="Overview" icon={<AssignmentIcon fontSize="small" />} iconPosition="start" />
-				<Tab value="grading" label="Grading scales" icon={<GradingIcon fontSize="small" />} iconPosition="start" />
-				<Tab value="settings" label="Settings" icon={<SettingsIcon fontSize="small" />} iconPosition="start" />
-			</Tabs>
+					<ExamsOverviewPanel
+						overview={overview}
+						actions={
+							<IconButton aria-label="Examination actions" aria-haspopup="menu" aria-expanded={Boolean(menuAnchor)} onClick={(event) => setMenuAnchor(event.currentTarget)}>
+								<MoreVertIcon fontSize="small" />
+							</IconButton>
+						}
+					/>
+				</>
+			) : (
+				<>
+					<Button startIcon={<ArrowBackIcon />} onClick={() => setSearchParams({})} sx={{ alignSelf: "flex-start" }}>
+						Back to examinations
+					</Button>
+					{view === "grading" ? <GradingScalesPanel /> : <ExaminationSettingsPanel />}
+				</>
+			)}
 
-			{tab === "overview" && <ExamsOverviewPanel overview={overview} academicYears={academicYears} academicYearId={academicYearId} onAcademicYearChange={setAcademicYearId} />}
-			{tab === "grading" && <GradingScalesPanel />}
-			{tab === "settings" && <ExaminationSettingsPanel />}
+			<Menu
+				anchorEl={menuAnchor}
+				open={Boolean(menuAnchor)}
+				onClose={() => setMenuAnchor(null)}
+				anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
+				transformOrigin={{ vertical: "top", horizontal: "right" }}
+			>
+				{canCreate && (
+					<MenuItem
+						disabled={!academicYearId}
+						onClick={() => {
+							setMenuAnchor(null);
+							setCreateOpen(true);
+						}}
+					>
+						<ListItemIcon>
+							<AddIcon fontSize="small" />
+						</ListItemIcon>
+						Create examination
+					</MenuItem>
+				)}
+				{canSeeYearResults && (
+					<MenuItem onClick={() => navigate("/examinations/year-results")}>
+						<ListItemIcon>
+							<GradingIcon fontSize="small" />
+						</ListItemIcon>
+						Year results
+					</MenuItem>
+				)}
+				<MenuItem onClick={() => openView("grading")}>
+					<ListItemIcon>
+						<GradeIcon fontSize="small" />
+					</ListItemIcon>
+					Grading scales
+				</MenuItem>
+				<MenuItem onClick={() => openView("settings")}>
+					<ListItemIcon>
+						<SettingsIcon fontSize="small" />
+					</ListItemIcon>
+					Settings
+				</MenuItem>
+			</Menu>
 
 			<CreateExamDialog
 				open={createOpen}
@@ -137,7 +175,7 @@ export function ExaminationsPage() {
 				onClose={() => setCreateOpen(false)}
 				onCreated={() => {
 					setCreateOpen(false);
-					load();
+					setReload((n) => n + 1);
 				}}
 			/>
 		</Stack>

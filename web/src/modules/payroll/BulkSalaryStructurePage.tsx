@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import Alert from "@mui/material/Alert";
+import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Checkbox from "@mui/material/Checkbox";
-import Dialog from "@mui/material/Dialog";
-import DialogActions from "@mui/material/DialogActions";
-import DialogContent from "@mui/material/DialogContent";
-import DialogTitle from "@mui/material/DialogTitle";
 import FormControlLabel from "@mui/material/FormControlLabel";
+import IconButton from "@mui/material/IconButton";
+import Paper from "@mui/material/Paper";
 import Stack from "@mui/material/Stack";
 import Table from "@mui/material/Table";
 import TableBody from "@mui/material/TableBody";
@@ -14,7 +14,10 @@ import TableCell from "@mui/material/TableCell";
 import TableHead from "@mui/material/TableHead";
 import TableRow from "@mui/material/TableRow";
 import TextField from "@mui/material/TextField";
+import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
+import ArrowBackIcon from "@mui/icons-material/ArrowBack";
+import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
 import { ApiError } from "../../api/client";
 import {
 	bulkCreateSalaryStructures,
@@ -24,28 +27,31 @@ import {
 	type SalaryComponentResponse,
 	type StructureStaff,
 } from "../../api/payroll";
-import { ComponentValueFields, filledLines } from "./StructureFormParts";
+import { useCan } from "../../auth/useCan";
+import { ComponentValueFields, filledLines, structureFormColumns } from "./StructureFormParts";
 
 const MAX_STAFF = 500;
+
+/** Passed as router state by the page that opens this one. Both are optional: the URL also works on its own. */
+export interface BulkSalaryStructureState {
+	/** Staff ticked on arrival. */
+	preselectedIds?: number[];
+	/** Where Back, Cancel and Done go; the payroll page when absent. */
+	backTo?: string;
+}
 
 /**
  * Gives many staff the same new salary structure in one all-or-nothing save. Bulk setup never pays arrears; a revision
  * that should pay arrears is entered per person on their salary structure card.
  */
-export function BulkSalaryStructureDialog({
-	open,
-	onClose,
-	preselectedIds = [],
-	onDone,
-}: {
-	open: boolean;
-	onClose: () => void;
-	preselectedIds?: number[];
-	onDone?: () => void;
-}) {
+export function BulkSalaryStructurePage() {
+	const navigate = useNavigate();
+	const state = useLocation().state as BulkSalaryStructureState | null;
+	const backTo = state?.backTo ?? "/payroll";
+	const canManage = useCan("PAYROLL_MANAGE");
 	const [staff, setStaff] = useState<StructureStaff[]>([]);
 	const [components, setComponents] = useState<SalaryComponentResponse[]>([]);
-	const [selected, setSelected] = useState<Set<number>>(new Set());
+	const [selected, setSelected] = useState<Set<number>>(() => new Set(state?.preselectedIds ?? []));
 	const [onlyWithout, setOnlyWithout] = useState(true);
 	const [effectiveFrom, setEffectiveFrom] = useState("");
 	const [basicAmount, setBasicAmount] = useState("");
@@ -55,22 +61,14 @@ export function BulkSalaryStructureDialog({
 	const [result, setResult] = useState<BulkSalaryStructureResponse | null>(null);
 
 	useEffect(() => {
-		if (!open) return;
-		setError(null);
-		setResult(null);
-		setEffectiveFrom("");
-		setBasicAmount("");
-		setValues({});
-		setSelected(new Set(preselectedIds));
+		if (!canManage) return;
 		listStaffForStructures()
 			.then(setStaff)
 			.catch((err) => setError(err instanceof ApiError ? err.message : "Failed to load staff"));
 		listSalaryComponents()
 			.then((rows) => setComponents(rows.filter((c) => c.status === "ACTIVE")))
 			.catch(() => {});
-		// preselectedIds is a fresh array each render of the parent; only reopening should reset the selection.
-		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [open]);
+	}, [canManage]);
 
 	const visible = useMemo(() => (onlyWithout ? staff.filter((s) => !s.hasStructure || selected.has(s.staffProfileId)) : staff), [staff, onlyWithout, selected]);
 	const allVisibleSelected = visible.length > 0 && visible.every((s) => selected.has(s.staffProfileId));
@@ -109,7 +107,6 @@ export function BulkSalaryStructureDialog({
 				skipStaffWithStructure: true,
 			});
 			setResult(response);
-			onDone?.();
 		} catch (err) {
 			setError(err instanceof ApiError ? err.message : "Failed to save salary structures");
 		} finally {
@@ -118,11 +115,27 @@ export function BulkSalaryStructureDialog({
 	}
 
 	return (
-		<Dialog open={open} onClose={onClose} fullWidth maxWidth="md">
-			<DialogTitle>Set up salary structure for multiple staff</DialogTitle>
-			<DialogContent>
-				{result ? (
-					<Stack spacing={2} sx={{ mt: 1 }}>
+		<Paper sx={{ p: 3 }}>
+			<Stack spacing={2}>
+				<Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
+					<Tooltip title="Back">
+						<IconButton onClick={() => navigate(backTo)} aria-label="Back" sx={{ ml: -1 }}>
+							<ArrowBackIcon />
+						</IconButton>
+					</Tooltip>
+					<Typography variant="h6" component="h1">
+						Set up salary structure for multiple staff
+					</Typography>
+					<Tooltip describeChild enterTouchDelay={0} leaveTouchDelay={6000} title="Everyone selected gets the same amounts. Arrears are not paid by this bulk setup; revise a single person to pay arrears.">
+						<IconButton size="small" color="info" aria-label="About this setup">
+							<InfoOutlinedIcon fontSize="small" />
+						</IconButton>
+					</Tooltip>
+				</Stack>
+				{!canManage ? (
+					<Alert severity="info">You don't have permission to set up salary structures.</Alert>
+				) : result ? (
+					<Stack spacing={2}>
 						<Alert severity="success">
 							{result.created} salary structure{result.created === 1 ? "" : "s"} created.
 						</Alert>
@@ -140,16 +153,13 @@ export function BulkSalaryStructureDialog({
 						)}
 					</Stack>
 				) : (
-					<Stack spacing={2} sx={{ mt: 1 }}>
+					<Stack spacing={2}>
 						{error && <Alert severity="error">{error}</Alert>}
-						<Alert severity="info">
-							Everyone selected gets the same amounts. Arrears are not paid by this bulk setup; revise a single person to pay arrears.
-						</Alert>
 						<FormControlLabel
 							control={<Checkbox checked={onlyWithout} onChange={(e) => setOnlyWithout(e.target.checked)} />}
 							label="Show only staff without a structure"
 						/>
-						<div style={{ maxHeight: 260, overflow: "auto" }}>
+						<div style={{ maxHeight: "50vh", overflow: "auto" }}>
 							<Table size="small" stickyHeader>
 								<TableHead>
 									<TableRow>
@@ -183,8 +193,10 @@ export function BulkSalaryStructureDialog({
 						<Typography variant="body2" color={selected.size > MAX_STAFF ? "error" : "text.secondary"}>
 							{selected.size} staff selected{selected.size > MAX_STAFF ? ` (at most ${MAX_STAFF} at a time)` : ""}
 						</Typography>
-						<Stack direction="row" spacing={2} sx={{ flexWrap: "wrap", gap: 2 }}>
+						<Box sx={{ ...structureFormColumns, rowGap: 2 }}>
 							<TextField
+								size="small"
+								fullWidth
 								type="date"
 								label="Effective from"
 								value={effectiveFrom}
@@ -193,6 +205,8 @@ export function BulkSalaryStructureDialog({
 								slotProps={{ inputLabel: { shrink: true } }}
 							/>
 							<TextField
+								size="small"
+								fullWidth
 								type="number"
 								label="Basic amount"
 								value={basicAmount}
@@ -200,19 +214,21 @@ export function BulkSalaryStructureDialog({
 								required
 								slotProps={{ htmlInput: { min: 0, step: "0.01" } }}
 							/>
-						</Stack>
+						</Box>
 						<ComponentValueFields components={components} values={values} onChange={(id, v) => setValues((prev) => ({ ...prev, [id]: v }))} />
 					</Stack>
 				)}
-			</DialogContent>
-			<DialogActions>
-				<Button onClick={onClose}>{result ? "Close" : "Cancel"}</Button>
-				{!result && (
-					<Button variant="contained" disabled={!canSubmit} onClick={submit}>
-						{`Create for ${selected.size} staff`}
-					</Button>
+				{canManage && (
+					<Stack direction="row" spacing={1} sx={{ justifyContent: "flex-end" }}>
+						<Button onClick={() => navigate(backTo)}>{result ? "Done" : "Cancel"}</Button>
+						{!result && (
+							<Button variant="contained" disabled={!canSubmit} onClick={submit}>
+								{`Create for ${selected.size} staff`}
+							</Button>
+						)}
+					</Stack>
 				)}
-			</DialogActions>
-		</Dialog>
+			</Stack>
+		</Paper>
 	);
 }

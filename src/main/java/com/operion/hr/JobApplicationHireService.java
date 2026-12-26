@@ -35,6 +35,7 @@ public class JobApplicationHireService {
 		int split = name.lastIndexOf(' ');
 		Person person = new Person(split < 0 ? name : name.substring(0, split), split < 0 ? null : name.substring(split + 1));
 		person.setEmail(application.getEmail());
+		person.setPhone(application.getPhone());
 		person = personRepository.save(person);
 		return hrService.createStaffProfile(person, campus, employeeCode.trim(), designation, department, dateOfJoining, employmentType);
 	}

@@ -38,6 +38,10 @@ public interface LeaveRequestRepository extends JpaRepository<LeaveRequest, Long
 
 	List<LeaveRequest> findByStatus(LeaveRequestStatus status);
 
+	boolean existsByLeaveTypeId(Long leaveTypeId);
+
+	long countByLeaveTypeIdAndStatus(Long leaveTypeId, LeaveRequestStatus status);
+
 	@Query("SELECT COALESCE(SUM(r.numberOfDays), 0) FROM LeaveRequest r "
 			+ "WHERE r.staffProfile.id = :staffProfileId AND r.leaveType.id = :leaveTypeId "
 			+ "AND r.academicYear.id = :academicYearId AND r.status = :status")

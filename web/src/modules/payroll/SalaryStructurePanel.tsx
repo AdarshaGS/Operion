@@ -27,7 +27,7 @@ import {
 	type SalaryStructureResponse,
 } from "../../api/payroll";
 import { money, monthLabel, todayIso } from "./format";
-import { ComponentValueFields, componentKindText, filledLines } from "./StructureFormParts";
+import { ComponentValueFields, componentKindText, filledLines, structureFormColumns } from "./StructureFormParts";
 
 /** A staff member's effective-dated compensation (#221). History is insert-only - a raise is a new
  * version, never an edit - so the newest row is what payroll reads for any month on/after its date. */
@@ -131,8 +131,10 @@ export function SalaryStructurePanel({ staffProfileId }: { staffProfileId: numbe
 							<Typography variant="subtitle2">
 								{latest ? "New version (must take effect after the latest)" : "Add the first salary structure"}
 							</Typography>
-							<Stack direction="row" spacing={2} sx={{ flexWrap: "wrap", gap: 2 }}>
+							<Box sx={{ ...structureFormColumns, rowGap: 2 }}>
 								<TextField
+									size="small"
+									fullWidth
 									type="date"
 									label="Effective from"
 									value={effectiveFrom}
@@ -142,6 +144,8 @@ export function SalaryStructurePanel({ staffProfileId }: { staffProfileId: numbe
 									slotProps={{ inputLabel: { shrink: true } }}
 								/>
 								<TextField
+									size="small"
+									fullWidth
 									type="number"
 									label="Basic amount"
 									value={basicAmount}
@@ -149,7 +153,7 @@ export function SalaryStructurePanel({ staffProfileId }: { staffProfileId: numbe
 									required
 									slotProps={{ htmlInput: { min: 0, step: "0.01" } }}
 								/>
-							</Stack>
+							</Box>
 							<ComponentValueFields
 								components={components}
 								values={values}

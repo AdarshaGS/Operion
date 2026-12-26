@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
@@ -21,7 +21,6 @@ import BarChartIcon from "@mui/icons-material/BarChart";
 import EmojiEventsIcon from "@mui/icons-material/EmojiEvents";
 import EventIcon from "@mui/icons-material/Event";
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip as RechartsTooltip } from "recharts";
-import type { AcademicYearResponse } from "../../api/academicYears";
 import type { ExamOverviewResponse, ExamOverviewRow, ResultStatus } from "../../api/examOverview";
 import { CompactFilterBar, type ActiveFilter } from "../../components/CompactFilterBar";
 import { SectionCard } from "../../components/DashboardKit";
@@ -58,19 +57,18 @@ function EmptyNote({ children }: { children: string }) {
 
 interface Props {
 	overview: ExamOverviewResponse | null;
-	academicYears: AcademicYearResponse[];
-	academicYearId: number | null;
-	onAcademicYearChange: (id: number) => void;
+	/** Page-level actions menu, shown at the right end of the header row. */
+	actions?: ReactNode;
 }
 
-/** The Examinations overview tab (#134-#139 workflow entry point) - every exam of the chosen year with its marks-entry and
+/** The Examinations overview (#134-#139 workflow entry point) - every exam of the chosen year with its marks-entry and
  * result progress, plus the upcoming papers, per-class marks progress and published-result grade split. */
-export function ExamsOverviewPanel({ overview, academicYears, academicYearId, onAcademicYearChange }: Props) {
+export function ExamsOverviewPanel({ overview, actions }: Props) {
 	const navigate = useNavigate();
 	const [status, setStatus] = useState("");
 	const [examType, setExamType] = useState("");
 	const [search, setSearch] = useState("");
-	const [page, setPage] = useState(0);
+	const [requestedPage, setPage] = useState(0);
 	const [rowsPerPage, setRowsPerPage] = useState(10);
 
 	const filtered = useMemo<ExamOverviewRow[]>(() => {
@@ -92,6 +90,8 @@ export function ExamsOverviewPanel({ overview, academicYears, academicYearId, on
 		setPage(0);
 	}
 
+	// Another academic year (top bar) can have fewer exams than the page we were on.
+	const page = Math.min(requestedPage, Math.max(0, Math.ceil(filtered.length / rowsPerPage) - 1));
 	const pageRows = filtered.slice(page * rowsPerPage, page * rowsPerPage + rowsPerPage);
 	const summary = overview?.resultSummary;
 
@@ -102,15 +102,7 @@ export function ExamsOverviewPanel({ overview, academicYears, academicYearId, on
 					<Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 2, flexWrap: "wrap" }}>
 						<Typography variant="h6">Examinations</Typography>
 						<CompactFilterBar
-							startSlot={
-								<TextField select size="small" label="Academic year" value={academicYearId ?? ""} onChange={(e) => onAcademicYearChange(Number(e.target.value))} sx={{ minWidth: 150 }}>
-									{academicYears.map((year) => (
-										<MenuItem key={year.id} value={year.id}>
-											{year.name}
-										</MenuItem>
-									))}
-								</TextField>
-							}
+							iconOnly
 							searchValue={search}
 							onSearchChange={(value) => {
 								setSearch(value);
@@ -120,6 +112,7 @@ export function ExamsOverviewPanel({ overview, academicYears, academicYearId, on
 							searchPlaceholder="Search examinations..."
 							activeFilters={activeFilters}
 							onClearAll={clearFilters}
+							endSlot={actions}
 						>
 							<TextField
 								select

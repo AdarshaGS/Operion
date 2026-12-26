@@ -34,6 +34,7 @@ import { FeeDemandPage } from "./modules/fees/FeeDemandPage";
 import { FeesSetupPage } from "./modules/fees/FeesSetupPage";
 import { RecordPaymentPage } from "./modules/fees/RecordPaymentPage";
 import { HrPage } from "./modules/hr/HrPage";
+import { BulkSalaryStructurePage } from "./modules/payroll/BulkSalaryStructurePage";
 import { PayrollPage } from "./modules/payroll/PayrollPage";
 import { PerformancePage } from "./modules/performance/PerformancePage";
 import { StaffAppraisalPage } from "./modules/performance/StaffAppraisalPage";
@@ -201,6 +202,7 @@ function App() {
 							<Route path="/hr/staff/new" element={<StaffCreatePage />} />
 							<Route path="/hr/staff/:staffProfileId" element={<StaffDetailPage />} />
 							<Route path="/payroll" element={<PayrollPage />} />
+							<Route path="/payroll/salary-setup" element={<BulkSalaryStructurePage />} />
 							<Route path="/performance" element={<PerformancePage />} />
 							<Route path="/performance/staff/:personId" element={<StaffAppraisalPage />} />
 							<Route path="/payroll/runs/:runId" element={<PayrollRunDetailPage />} />

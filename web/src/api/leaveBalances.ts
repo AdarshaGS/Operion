@@ -1,4 +1,5 @@
 import { api } from "./client";
+import type { LeaveCreditMethod } from "./leaveTypes";
 
 export interface AllocateLeaveBalanceRequest {
 	staffProfileId: number;
@@ -33,6 +34,8 @@ export interface LeaveTypeBalance {
 	/** Requested, not yet decided. Not deducted from remaining until approved. */
 	pendingDays: number;
 	remainingDays: number;
+	/** False when nobody has set an allocation yet; an allocation of 0 days is true. */
+	allocationSet: boolean;
 }
 
 export interface StaffLeaveBalances {
@@ -47,7 +50,7 @@ export interface StaffLeaveBalances {
 
 export interface LeaveBalanceOverview {
 	academicYearId: number;
-	leaveTypes: { id: number; code: string; name: string; defaultAnnualDays: number | null; status: string; isUnpaid: boolean }[];
+	leaveTypes: { id: number; code: string; name: string; defaultAnnualDays: number | null; status: string; isUnpaid: boolean; creditMethod?: LeaveCreditMethod }[];
 	staff: StaffLeaveBalances[];
 }
 
@@ -80,6 +83,36 @@ export function getStaffLeaveBalances(staffProfileId: number, academicYearId?: n
 	);
 }
 
+export interface LeaveCreditHistory {
+	allocatedDays: number;
+	/** Days that are not monthly credits: set or changed by HR (negative when HR took days away). */
+	otherDays: number;
+	/** month is its first day, yyyy-mm-dd. A month at the maximum balance has 0 days. */
+	credits: { month: string; days: number }[];
+}
+
+export function getLeaveCreditHistory(staffProfileId: number, leaveTypeId: number, academicYearId: number): Promise<LeaveCreditHistory> {
+	return api.get<LeaveCreditHistory>(
+		`/api/v1/hr/leave-balances/staff/${staffProfileId}/credits?leaveTypeId=${leaveTypeId}&academicYearId=${academicYearId}`,
+	);
+}
+
 export function bulkAllocateLeaveBalance(request: BulkAllocateLeaveBalanceRequest): Promise<BulkAllocateLeaveBalanceResponse> {
 	return api.post<BulkAllocateLeaveBalanceResponse>("/api/v1/hr/leave-balances/bulk", request);
+}
+
+/** Gives the staff the default annual days of every leave type they have no allocation for; existing ones are untouched. */
+export function applyDefaultLeaveDays(request: { staffProfileIds: number[]; academicYearId: number }): Promise<{
+	academicYearId: number;
+	staffUpdated: number;
+	allocationsAdded: number;
+}> {
+	return api.post("/api/v1/hr/leave-balances/apply-defaults", request);
+}
+
+/** The leave types whose default days this person is still missing. */
+export function missingDefaults(leaveTypes: LeaveBalanceOverview["leaveTypes"], staff: StaffLeaveBalances): LeaveBalanceOverview["leaveTypes"] {
+	return leaveTypes.filter(
+		(t) => t.status === "ACTIVE" && t.defaultAnnualDays !== null && !staff.balances.find((b) => b.leaveTypeId === t.id)?.allocationSet,
+	);
 }

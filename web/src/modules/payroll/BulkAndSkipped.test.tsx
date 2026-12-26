@@ -1,9 +1,9 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as AuthContext from "../../auth/AuthContext";
 import * as payrollApi from "../../api/payroll";
-import { BulkSalaryStructureDialog } from "./BulkSalaryStructureDialog";
+import { BulkSalaryStructurePage, type BulkSalaryStructureState } from "./BulkSalaryStructurePage";
 import { PayrollRunsPanel } from "./PayrollRunsPanel";
 
 vi.mock("../../api/payroll", () => ({
@@ -60,9 +60,42 @@ describe("generate panel warning", () => {
 	});
 });
 
-describe("BulkSalaryStructureDialog", () => {
+function renderPage(state?: BulkSalaryStructureState) {
+	render(
+		<MemoryRouter initialEntries={[{ pathname: "/payroll/salary-setup", state }]}>
+			<Routes>
+				<Route path="/payroll/salary-setup" element={<BulkSalaryStructurePage />} />
+				<Route path="/payroll" element={<PayrollRunsPanel />} />
+				<Route path="/payroll/runs/7" element={<div>run 7</div>} />
+			</Routes>
+		</MemoryRouter>,
+	);
+}
+
+describe("BulkSalaryStructurePage", () => {
+	it("opens from the payroll page as a page, not a popup, and Cancel goes back", async () => {
+		vi.mocked(payrollApi.previewPayrollRun).mockResolvedValue({
+			includedCount: 2,
+			skippedStaff: [{ staffProfileId: 3, employeeCode: "E3", name: "Chitra Nair", reason: "NO_SALARY_STRUCTURE" }],
+		});
+		renderPage();
+		fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+		await screen.findByText(/2 staff will be included/);
+		fireEvent.click(screen.getByRole("button", { name: "Set up for multiple staff" }));
+		expect(await screen.findByRole("button", { name: "Create for 1 staff" })).toBeTruthy();
+		expect(screen.queryByRole("dialog")).toBeNull();
+	});
+
+	it("loads nothing and offers no form without PAYROLL_MANAGE", () => {
+		grant("PAYROLL_VIEW");
+		vi.mocked(payrollApi.listStaffForStructures).mockClear();
+		renderPage();
+		expect(screen.getByText(/don't have permission/)).toBeTruthy();
+		expect(payrollApi.listStaffForStructures).not.toHaveBeenCalled();
+	});
+
 	it("filters to staff without a structure, gates submit and sends the selection", async () => {
-		render(<BulkSalaryStructureDialog open onClose={() => {}} preselectedIds={[1]} />);
+		renderPage({ preselectedIds: [1], backTo: "/payroll/runs/7" });
 		expect(await screen.findByText("Asha Rao")).toBeTruthy();
 		expect(screen.queryByText("Ben Joseph")).toBeNull();
 
@@ -85,10 +118,20 @@ describe("BulkSalaryStructureDialog", () => {
 			}),
 		);
 		expect(await screen.findByText(/2 salary structures created/)).toBeTruthy();
+		fireEvent.click(screen.getByRole("button", { name: "Done" }));
+		expect(screen.getByText("run 7")).toBeTruthy();
+	});
+
+	it("keeps the explanation behind the info icon beside the title", async () => {
+		renderPage();
+		await screen.findByText("Asha Rao");
+		expect(screen.queryByText(/Everyone selected gets the same amounts/)).toBeNull();
+		fireEvent.mouseOver(screen.getByRole("button", { name: "About this setup" }));
+		expect(await screen.findByText(/Everyone selected gets the same amounts/)).toBeTruthy();
 	});
 
 	it("shows staff with a structure when the filter is turned off", async () => {
-		render(<BulkSalaryStructureDialog open onClose={() => {}} />);
+		renderPage();
 		await screen.findByText("Asha Rao");
 		fireEvent.click(screen.getByLabelText("Show only staff without a structure"));
 		expect(screen.getByText("Ben Joseph")).toBeTruthy();

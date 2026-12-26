@@ -8,7 +8,6 @@ import Menu from "@mui/material/Menu";
 import MenuItem from "@mui/material/MenuItem";
 import ApartmentIcon from "@mui/icons-material/Apartment";
 import CalendarMonthIcon from "@mui/icons-material/CalendarMonth";
-import TodayIcon from "@mui/icons-material/Today";
 import { listAcademicYears, type AcademicYearResponse } from "../api/academicYears";
 import { listCampuses, type CampusResponse } from "../api/campuses";
 import { TopbarPill } from "./TopbarParts";
@@ -25,10 +24,10 @@ function DatePill() {
 	return (
 		<>
 			<TopbarPill
-				icon={<TodayIcon />}
 				label={formatSelectedDate(date)}
 				ariaLabel="Date"
 				hideLabelOnPhone={false}
+				chevron={false}
 				onClick={(event) => setAnchorEl(event.currentTarget)}
 			/>
 			<Popover
@@ -71,9 +70,11 @@ interface PillSelectProps {
 	/** When set (and there is more than one option), a leading entry with this label selects "none" (selectedId null). */
 	allLabel?: string;
 	onSelectAll?: () => void;
+	/** The small down arrow at the end of the pill; it opens the list on click either way. */
+	chevron?: boolean;
 }
 
-function PillSelect({ icon, label, options, selectedId, onSelect, allLabel, onSelectAll }: PillSelectProps) {
+function PillSelect({ icon, label, options, selectedId, onSelect, allLabel, onSelectAll, chevron = true }: PillSelectProps) {
 	const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null);
 	const selected = options.find((option) => option.id === selectedId);
 
@@ -85,7 +86,7 @@ function PillSelect({ icon, label, options, selectedId, onSelect, allLabel, onSe
 
 	return (
 		<>
-			<TopbarPill icon={icon} label={selected?.label ?? (showAll && selectedId === null ? allLabel : label)} ariaLabel={label} onClick={(event) => setAnchorEl(event.currentTarget)} />
+			<TopbarPill icon={icon} label={selected?.label ?? (showAll && selectedId === null ? allLabel : label)} ariaLabel={label} chevron={chevron} onClick={(event) => setAnchorEl(event.currentTarget)} />
 			<Menu anchorEl={anchorEl} open={anchorEl !== null} onClose={() => setAnchorEl(null)}>
 				{showAll && (
 					<MenuItem
@@ -173,8 +174,10 @@ export function ContextSelectors({ search }: { search?: ReactNode }) {
 			/>
 			{search ?? <Box sx={{ flexGrow: 1 }} />}
 			<PillSelect
-				icon={<CalendarMonthIcon />}
+				// Phones hide the label, so the icon stays there; wider screens show just the year.
+				icon={<CalendarMonthIcon sx={{ display: { sm: "none" } }} />}
 				label="Academic year"
+				chevron={false}
 				options={academicYearOptions}
 				selectedId={academicYearId}
 				onSelect={(id) => {

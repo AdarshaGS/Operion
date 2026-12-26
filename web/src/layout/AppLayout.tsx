@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useLocation } from "react-router-dom";
 import Alert from "@mui/material/Alert";
 import Stack from "@mui/material/Stack";
@@ -23,12 +23,14 @@ import TrendingUpIcon from "@mui/icons-material/TrendingUp";
 import SettingsIcon from "@mui/icons-material/Settings";
 import { useAuth } from "../auth/AuthContext";
 import { getDashboardSummary, type SetupChecklist } from "../api/dashboard";
-import { searchStudents } from "../api/students";
+import { globalSearch, type GlobalSearchResult } from "../api/globalSearch";
+import { useVisibleSettingsGroups } from "../modules/settings/settingsSections";
 import { AppShell, type ShellNavGroup, type ShellNavItem } from "./AppShell";
 import { ContextSelectors } from "./ContextSelectors";
 import { NotificationBell } from "./NotificationBell";
 import { ProfileMenu } from "./ProfileMenu";
-import { GlobalSearch, type SearchOption } from "./TopbarParts";
+import { useSelectedAcademicYearId } from "./selectedAcademicYear";
+import { GlobalSearch, type SearchOption, type SearchPage } from "./TopbarParts";
 
 const SIDEBAR_COLLAPSED_KEY = "operion.sidebarCollapsed";
 const NAV_GROUPS_COLLAPSED_KEY = "operion.navGroupsCollapsed";
@@ -121,9 +123,39 @@ const NAV_GROUPS: NavGroup[] = [
 	},
 ];
 
+/** Common tasks the search can start directly, shown to people who hold any of the permissions. */
+const QUICK_ACTIONS: { label: string; path: string; keywords: string; permissions: string[] }[] = [
+	{ label: "Admit student", path: "/students/new", keywords: "new add admission", permissions: ["STUDENT_MANAGE"] },
+	{ label: "Year-end promotion", path: "/students/promotion", keywords: "promote students next year", permissions: ["STUDENT_ENROLLMENT_MANAGE"] },
+	{
+		label: "Certificates",
+		path: "/students/certificates",
+		keywords: "transfer bonafide tc",
+		permissions: ["CERTIFICATE_VIEW", "CERTIFICATE_REQUEST", "CERTIFICATE_APPROVE", "CERTIFICATE_ISSUE"],
+	},
+	{ label: "Collect fee", path: "/fees/collect", keywords: "payment receive", permissions: ["FEE_COLLECT"] },
+	{ label: "Overdue & reminders", path: "/fees/demand", keywords: "fee dues pending", permissions: ["FEE_REMINDER_SEND", "FEE_INVOICE_MANAGE"] },
+	{ label: "Add staff", path: "/hr/staff/new", keywords: "new employee teacher", permissions: ["HR_STAFF_MANAGE"] },
+];
+
+function toSearchOption({ type, id, parentId, label, sublabel }: GlobalSearchResult): SearchOption {
+	switch (type) {
+		case "STUDENT":
+			return { label, sublabel, path: `/students/${id}`, group: "Students" };
+		case "GUARDIAN":
+			return { label, sublabel, path: `/students/${id}`, group: "Guardians" };
+		case "STAFF":
+			return { label, sublabel, path: `/hr/staff/${id}`, group: "Staff" };
+		case "CLASS":
+			return { label, sublabel, path: `/academics/classes/${id}`, group: "Classes" };
+		case "SECTION":
+			return { label, sublabel, path: `/academics/classes/${parentId}/sections/${id}`, group: "Classes" };
+	}
+}
+
 export function AppLayout() {
 	const location = useLocation();
-	const { hasAnyPermission, hasPermission, permissionsLoaded, profile, isPathEnabled } = useAuth();
+	const { hasAnyPermission, permissionsLoaded, profile, isPathEnabled } = useAuth();
 	const [checklist, setChecklist] = useState<SetupChecklist | null>(null);
 
 	// The summary endpoint is ORGANISATION_MANAGE-gated backend-side - only fetch it for
@@ -169,20 +201,27 @@ export function AppLayout() {
 	];
 	const currentModuleOff = !isPathEnabled(location.pathname);
 
-	const searchPages = groups.flatMap((group) => group.items).filter((item) => !item.disabled).map((item) => ({ label: item.label, path: item.path }));
-	const canSearchStudents = isPathEnabled("/students") && (!permissionsLoaded || hasPermission("STUDENT_VIEW"));
-	const lookupStudents = useCallback(
-		async (query: string): Promise<SearchOption[]> => {
-			if (!canSearchStudents) return [];
-			const page = await searchStudents({ search: query, size: 5 });
-			return page.content.map((student) => ({
-				label: [student.firstName, student.lastName].filter(Boolean).join(" "),
-				sublabel: [student.studentId, student.schoolClassDisplayName].filter(Boolean).join(" · "),
-				path: `/students/${student.id}`,
-				group: "Students",
-			}));
-		},
-		[canSearchStudents],
+	const settingsGroups = useVisibleSettingsGroups();
+	const shortcuts = useMemo<SearchPage[]>(
+		() => [
+			...QUICK_ACTIONS.filter((action) => permissionsLoaded && isPathEnabled(action.path) && hasAnyPermission(action.permissions)).map(
+				({ label, path, keywords }) => ({ label, path, keywords, group: "Quick actions" }),
+			),
+			...settingsGroups
+				.flatMap((group) => group.sections)
+				.map(({ key, label, description }) => ({ label, path: `/settings/${key}`, sublabel: description, keywords: description, group: "Settings" })),
+		],
+		[settingsGroups, permissionsLoaded, isPathEnabled, hasAnyPermission],
+	);
+	const searchPages: SearchPage[] = [
+		...groups.flatMap((group) => group.items).filter((item) => !item.disabled).map((item) => ({ label: item.label, path: item.path })),
+		...shortcuts,
+	];
+	// Every campus the caller may see, whatever campus is picked in the top bar; the backend leaves out what they may not view.
+	const academicYearId = useSelectedAcademicYearId();
+	const lookupRecords = useCallback(
+		async (query: string) => (await globalSearch(query, academicYearId)).map(toSearchOption),
+		[academicYearId],
 	);
 
 	return (
@@ -199,7 +238,7 @@ export function AppLayout() {
 			}
 			topbar={
 				<>
-					<ContextSelectors search={<GlobalSearch pages={searchPages} lookup={canSearchStudents ? lookupStudents : undefined} />} />
+					<ContextSelectors search={<GlobalSearch pages={searchPages} lookup={lookupRecords} />} />
 					<Stack direction="row" spacing={1} sx={{ alignItems: "center", flexShrink: 0 }}>
 						<NotificationBell />
 						<ProfileMenu />

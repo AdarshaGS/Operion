@@ -16,7 +16,7 @@ import Typography from "@mui/material/Typography";
 import { Can } from "../../auth/Can";
 import { ApiError } from "../../api/client";
 import { generatePayrollRun, listPayrollRuns, previewPayrollRun, type PayrollRunResponse, type RunPreviewResponse } from "../../api/payroll";
-import { BulkSalaryStructureDialog } from "./BulkSalaryStructureDialog";
+import type { BulkSalaryStructureState } from "./BulkSalaryStructurePage";
 import { SkippedStaffList } from "./SkippedStaffList";
 import { money, monthLabel, runStatusColor } from "./format";
 
@@ -31,8 +31,6 @@ export function PayrollRunsPanel() {
 	const [submitting, setSubmitting] = useState(false);
 	const [preview, setPreview] = useState<RunPreviewResponse | null>(null);
 	const [showSkipped, setShowSkipped] = useState(false);
-	const [bulkOpen, setBulkOpen] = useState(false);
-	const [previewTick, setPreviewTick] = useState(0);
 
 	useEffect(() => {
 		listPayrollRuns()
@@ -62,10 +60,15 @@ export function PayrollRunsPanel() {
 		return () => {
 			cancelled = true;
 		};
-	}, [year, month, previewTick]);
+	}, [year, month]);
 
 	const noStructure = preview?.skippedStaff.filter((s) => s.reason === "NO_SALARY_STRUCTURE") ?? [];
 	const noLeavingDate = preview?.skippedStaff.filter((s) => s.reason === "LEFT_WITHOUT_DATE") ?? [];
+
+	function openBulkSetup() {
+		const state: BulkSalaryStructureState = { preselectedIds: noStructure.map((s) => s.staffProfileId) };
+		navigate("/payroll/salary-setup", { state });
+	}
 
 	async function handleGenerate(event: FormEvent) {
 		event.preventDefault();
@@ -100,7 +103,7 @@ export function PayrollRunsPanel() {
 						<Button type="submit" variant="contained" disabled={submitting}>
 							Generate run
 						</Button>
-						<Button variant="outlined" onClick={() => setBulkOpen(true)}>
+						<Button variant="outlined" onClick={openBulkSetup}>
 							Set up for multiple staff
 						</Button>
 					</Stack>
@@ -118,7 +121,7 @@ export function PayrollRunsPanel() {
 											{showSkipped ? "Hide list" : "Show list"}
 										</Button>
 										{noStructure.length > 0 && (
-											<Button size="small" onClick={() => setBulkOpen(true)}>
+											<Button size="small" onClick={openBulkSetup}>
 												Set up salary structures
 											</Button>
 										)}
@@ -133,12 +136,6 @@ export function PayrollRunsPanel() {
 						)}
 					</Can>
 				)}
-				<BulkSalaryStructureDialog
-					open={bulkOpen}
-					onClose={() => setBulkOpen(false)}
-					preselectedIds={noStructure.map((s) => s.staffProfileId)}
-					onDone={() => setPreviewTick((t) => t + 1)}
-				/>
 				{!loaded ? null : runs.length === 0 ? (
 					<Alert severity="info">
 						No payroll runs yet. A run covers every active staff member with a salary structure in force for the month.

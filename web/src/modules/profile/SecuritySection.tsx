@@ -23,8 +23,8 @@ const HISTORY_PAGE_SIZE = 10;
 
 type Pending = { kind: "revoke"; session: SessionResponse } | { kind: "others" } | null;
 
-/** Own sessions + own sign-in activity. Uses only /me endpoints, so it works for portal users too. */
-export function SecuritySection() {
+/** Own sessions, or own sign-in activity. Uses only /me endpoints, so it works for portal users too. */
+export function SecuritySection({ view }: { view: "sessions" | "activity" }) {
 	const { logout } = useAuth();
 	const [sessions, setSessions] = useState<SessionResponse[]>([]);
 	const [events, setEvents] = useState<LoginEventResponse[]>([]);
@@ -40,16 +40,19 @@ export function SecuritySection() {
 			.catch((err) => setError(err instanceof ApiError ? err.message : "Failed to load sessions"));
 	}, []);
 
-	useEffect(loadSessions, [loadSessions]);
+	useEffect(() => {
+		if (view === "sessions") loadSessions();
+	}, [view, loadSessions]);
 
 	useEffect(() => {
+		if (view !== "activity") return;
 		getMyLoginHistory(page, HISTORY_PAGE_SIZE)
 			.then((result) => {
 				setEvents(result.content);
 				setTotal(result.totalElements);
 			})
 			.catch((err) => setError(err instanceof ApiError ? err.message : "Failed to load sign-in activity"));
-	}, [page]);
+	}, [view, page]);
 
 	async function confirm() {
 		if (!pending) return;
@@ -79,31 +82,34 @@ export function SecuritySection() {
 
 	return (
 		<>
-			<Paper sx={{ p: 3 }}>
-				<Stack spacing={2}>
-					<Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-						<Typography variant="h6">Where you're signed in</Typography>
-						<Button size="small" color="error" disabled={!hasOthers} onClick={() => setPending({ kind: "others" })}>
-							Sign out of all other devices
-						</Button>
-					</Box>
-					{error && <Alert severity="error">{error}</Alert>}
-					<SessionsTable sessions={sessions} onRevoke={(session) => setPending({ kind: "revoke", session })} />
-				</Stack>
-			</Paper>
-
-			<Paper sx={{ p: 3 }}>
-				<Stack spacing={2}>
-					<Typography variant="h6">Recent sign-in activity</Typography>
-					<LoginHistoryTable
-						events={events}
-						page={page}
-						pageSize={HISTORY_PAGE_SIZE}
-						totalElements={total}
-						onPageChange={setPage}
-					/>
-				</Stack>
-			</Paper>
+			{view === "sessions" ? (
+				<Paper sx={{ p: 3 }}>
+					<Stack spacing={2}>
+						<Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+							<Typography variant="h6">Where you're signed in</Typography>
+							<Button size="small" color="error" disabled={!hasOthers} onClick={() => setPending({ kind: "others" })}>
+								Sign out of all other devices
+							</Button>
+						</Box>
+						{error && <Alert severity="error">{error}</Alert>}
+						<SessionsTable sessions={sessions} onRevoke={(session) => setPending({ kind: "revoke", session })} />
+					</Stack>
+				</Paper>
+			) : (
+				<Paper sx={{ p: 3 }}>
+					<Stack spacing={2}>
+						<Typography variant="h6">Recent sign-in activity</Typography>
+						{error && <Alert severity="error">{error}</Alert>}
+						<LoginHistoryTable
+							events={events}
+							page={page}
+							pageSize={HISTORY_PAGE_SIZE}
+							totalElements={total}
+							onPageChange={setPage}
+						/>
+					</Stack>
+				</Paper>
+			)}
 
 			<ConfirmDialog
 				open={pending !== null}

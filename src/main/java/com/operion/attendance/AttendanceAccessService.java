@@ -28,6 +28,10 @@ public class AttendanceAccessService {
 
 	/** schoolClassIds: the classes the OWN sections belong to, so a picker can narrow both dropdowns. */
 	public record MarkableSections(MarkScope scope, List<Long> sectionIds, List<Long> schoolClassIds) {
+
+		public boolean covers(Section section) {
+			return scope == MarkScope.ALL || (scope == MarkScope.OWN && sectionIds.contains(section.getId()));
+		}
 	}
 
 	private final PermissionChecker permissionChecker;
@@ -56,11 +60,7 @@ public class AttendanceAccessService {
 	}
 
 	public void requireCanMark(Long userId, Section section) {
-		MarkableSections markable = markableSections(userId);
-		if (markable.scope() == MarkScope.ALL) {
-			return;
-		}
-		if (markable.scope() == MarkScope.NONE || !markable.sectionIds().contains(section.getId())) {
+		if (!markableSections(userId).covers(section)) {
 			throw new AuthorizationDeniedException(
 					"Only the class teacher of this section (or a holder of " + MARK_ANY_SECTION + ") can mark its attendance");
 		}

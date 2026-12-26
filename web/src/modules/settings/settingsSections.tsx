@@ -30,6 +30,7 @@ import { AuditLogsPanel } from "./AuditLogsPanel";
 import { CertificateTypesPanel } from "./CertificateTypesPanel";
 import Stack from "@mui/material/Stack";
 import { BusinessSettingsPanel } from "./BusinessSettingsPanel";
+import { SectionBackContext } from "./PanelTitle";
 import { CampusesPanel } from "./CampusesPanel";
 import { CustomFieldsPanel } from "./CustomFieldsPanel";
 import { DepartmentsPanel } from "./DepartmentsPanel";
@@ -92,7 +93,10 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
 				panel: (
 					<Stack spacing={4}>
 						<OrganisationProfilePanel />
-						<BusinessSettingsPanel />
+						{/* Second panel on the page: the back arrow belongs only to the first title. */}
+						<SectionBackContext.Provider value={null}>
+							<BusinessSettingsPanel />
+						</SectionBackContext.Provider>
 					</Stack>
 				),
 				selfTitled: true,

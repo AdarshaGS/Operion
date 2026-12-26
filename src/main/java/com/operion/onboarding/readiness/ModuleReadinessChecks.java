@@ -9,6 +9,7 @@ import com.operion.examination.GradingScaleRepository;
 import com.operion.finance.FeeCategoryRepository;
 import com.operion.finance.FeeStructureRepository;
 import com.operion.hr.LeaveTypeRepository;
+import com.operion.hr.LeaveTypeStatus;
 import com.operion.hr.StaffProfileRepository;
 import com.operion.inventory.ItemCategoryRepository;
 import com.operion.library.BookRepository;
@@ -171,7 +172,7 @@ final class ModuleReadinessChecks {
 		public List<ReadinessFinding> check() {
 			return List.of(
 					ReadinessFinding.of(!none(staff.count()), ReadinessStage.DATA, ReadinessLevel.WARN, "Staff records are loaded", "No staff records yet", "/hr"),
-					ReadinessFinding.of(!none(leaveTypes.count()), ReadinessStage.CONFIGURATION, ReadinessLevel.WARN, "Leave types are set up",
+					ReadinessFinding.of(!leaveTypes.findByStatus(LeaveTypeStatus.ACTIVE).isEmpty(), ReadinessStage.CONFIGURATION, ReadinessLevel.WARN, "Leave types are set up",
 							"No leave types yet - leave cannot be requested", "/hr"));
 		}
 	}

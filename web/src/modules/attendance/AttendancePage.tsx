@@ -41,7 +41,7 @@ export function AttendancePage() {
 				{showClass && periodMode && <Tab value="period" label="Period attendance" icon={<ScheduleIcon fontSize="small" />} iconPosition="start" />}
 				{showStaff && <Tab value="staff" label="Staff attendance" icon={<GroupsIcon fontSize="small" />} iconPosition="start" />}
 			</Tabs>
-			{active === "overview" && <AttendanceOverviewPanel onOpenRegister={openRegister} onMarkAttendance={() => navigate("/attendance/mark")} />}
+			{active === "overview" && <AttendanceOverviewPanel onOpenRegister={openRegister} />}
 			{active === "period" && <PeriodAttendancePanel />}
 			{active === "staff" && <StaffAttendancePanel />}
 		</Stack>

@@ -37,8 +37,10 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.ObjectMapper;
 
 /**
@@ -114,6 +116,9 @@ class LeaveBalanceOverviewServiceTest {
 
 	@Autowired
 	private AuditLogRepository auditLogRepository;
+
+	@Autowired
+	private PlatformTransactionManager transactionManager;
 
 	@BeforeEach
 	void setUpHrService() {
@@ -232,5 +237,141 @@ class LeaveBalanceOverviewServiceTest {
 		assertThatThrownBy(() -> overviewService.bulkAllocate(List.of(f.staffProfile().getId(), second.getId()),
 				f.leaveType().getId(), f.academicYear().getId(), 1.25)).isInstanceOf(InvalidRequestException.class);
 		assertThat(hrService.getRemainingBalance(second, f.leaveType(), f.academicYear())).isEqualTo(10.0);
+	}
+
+	@Test
+	void applyDefaultsFillsOnlyWhatIsMissing() {
+		Fixture f = setUpFixture("lb-defaults");
+		LeaveType sick = hrService.createLeaveType("SICK", "Sick Leave", 6.0);
+		LeaveType noDefault = hrService.createLeaveType("LWP", "Leave without pay", null, true);
+		StaffProfile joiner = addStaff("EMP-005", "Nia", null, f);
+		hrService.allocateBalance(f.staffProfile(), f.leaveType(), f.academicYear(), 15.0);
+		hrService.allocateBalance(f.staffProfile(), sick, f.academicYear(), 0.0);
+
+		var result = overviewService.applyDefaults(List.of(f.staffProfile().getId(), joiner.getId()), f.academicYear().getId());
+
+		assertThat(result.staffUpdated()).isEqualTo(1);
+		assertThat(result.allocationsAdded()).isEqualTo(2);
+		assertThat(hrService.getRemainingBalance(f.staffProfile(), f.leaveType(), f.academicYear())).isEqualTo(15.0);
+		assertThat(hrService.getRemainingBalance(f.staffProfile(), sick, f.academicYear())).isZero();
+		assertThat(hrService.getRemainingBalance(joiner, f.leaveType(), f.academicYear())).isEqualTo(12.0);
+		assertThat(hrService.getRemainingBalance(joiner, sick, f.academicYear())).isEqualTo(6.0);
+		var joinerBalances = overviewService.forStaff(joiner.getId(), f.academicYear().getId()).staff().get(0).balances();
+		assertThat(joinerBalances).filteredOn(b -> b.leaveTypeId().equals(noDefault.getId())).extracting(b -> b.allocationSet()).containsExactly(false);
+		var zeroSick = overviewService.forStaff(f.staffProfile().getId(), f.academicYear().getId()).staff().get(0).balances();
+		assertThat(zeroSick).filteredOn(b -> b.leaveTypeId().equals(sick.getId())).extracting(b -> b.allocationSet()).containsExactly(true);
+
+		var again = overviewService.applyDefaults(List.of(joiner.getId()), f.academicYear().getId());
+		assertThat(again.allocationsAdded()).isZero();
+	}
+
+	@Test
+	void applyDefaultsIsAllOrNothingAndCannotReachAnotherOrganisation() {
+		Fixture other = setUpFixture("lb-defaults-other");
+		Fixture f = setUpFixture("lb-defaults-own");
+
+		// The service is built by hand here, so its @Transactional has no proxy: open the transaction the same way Spring would.
+		TransactionTemplate transaction = new TransactionTemplate(transactionManager);
+		assertThatThrownBy(() -> transaction.executeWithoutResult(
+				status -> overviewService.applyDefaults(List.of(f.staffProfile().getId(), Long.MAX_VALUE), f.academicYear().getId())))
+				.isInstanceOf(IllegalArgumentException.class);
+		assertThatThrownBy(() -> overviewService.applyDefaults(List.of(other.staffProfile().getId()), f.academicYear().getId()))
+				.isInstanceOf(IllegalArgumentException.class);
+		assertThat(leaveBalanceRepository.findByAcademicYearId(f.academicYear().getId())).isEmpty();
+	}
+
+	@Test
+	void applyDefaultsNeedsAnOpenYearAndADefault() {
+		Fixture f = setUpFixture("lb-defaults-guard");
+		hrService.updateLeaveType(f.leaveType(), "Casual Leave", null);
+		assertThatThrownBy(() -> overviewService.applyDefaults(List.of(f.staffProfile().getId()), f.academicYear().getId()))
+				.isInstanceOf(InvalidRequestException.class).hasMessageContaining("No leave type has default annual days");
+
+		f.academicYear().close();
+		academicYearRepository.save(f.academicYear());
+		assertThatThrownBy(() -> overviewService.applyDefaults(List.of(f.staffProfile().getId()), f.academicYear().getId()))
+				.hasMessageContaining("applying default leave days");
+	}
+
+	@Test
+	void everyAllocationChangeIsLoggedOnce() {
+		Fixture f = setUpFixture("lb-audit");
+		LeaveBalance balance = hrService.allocateBalance(f.staffProfile(), f.leaveType(), f.academicYear(), 10.0);
+		hrService.allocateBalance(f.staffProfile(), f.leaveType(), f.academicYear(), 10.0);
+		hrService.allocateBalance(f.staffProfile(), f.leaveType(), f.academicYear(), 14.0);
+
+		var logs = auditLogRepository.findAll().stream()
+				.filter(l -> "LeaveBalance".equals(l.getEntityType()) && balance.getId().equals(l.getEntityId())).toList();
+		assertThat(logs).hasSize(2);
+		assertThat(logs.get(0).getBeforeValue()).isNull();
+		assertThat(logs.get(1).getBeforeValue()).contains("10.0");
+		assertThat(logs.get(1).getAfterValue()).contains("14.0");
+	}
+
+	@Test
+	void deletingAnUnusedLeaveTypeRemovesIt() {
+		setUpFixture("lt-delete-unused");
+		LeaveType sick = hrService.createLeaveType("SICK", "Sick Leave", 6.0);
+
+		hrService.deleteLeaveType(sick);
+
+		assertThat(leaveTypeRepository.findById(sick.getId())).isEmpty();
+		assertThat(auditLogRepository.findAll()).anyMatch(l -> "LeaveType".equals(l.getEntityType()) && "DELETE".equals(l.getAction())
+				&& sick.getId().equals(l.getEntityId()));
+	}
+
+	@Test
+	void deletingAUsedLeaveTypeKeepsItsHistoryAndAddingTheCodeAgainRestoresIt() {
+		Fixture f = setUpFixture("lt-delete-used");
+		LeaveType sick = hrService.createLeaveType("SICK", "Sick Leave", 6.0);
+		hrService.allocateBalance(f.staffProfile(), sick, f.academicYear(), 6.0);
+		hrService.allocateBalance(f.staffProfile(), f.leaveType(), f.academicYear(), 12.0);
+		hrService.approve(hrService.raiseLeaveRequest(f.staffProfile(), f.leaveType(), f.academicYear(),
+				LocalDate.of(2026, 1, 5), LocalDate.of(2026, 1, 7), 3.0, null), 99L);
+
+		hrService.deleteLeaveType(sick);
+		hrService.deleteLeaveType(f.leaveType());
+
+		LeaveType casual = leaveTypeRepository.findById(f.leaveType().getId()).orElseThrow();
+		assertThat(casual.getStatus()).isEqualTo(LeaveTypeStatus.INACTIVE);
+		// Casual leave was taken this year so its column stays; sick leave was only allocated.
+		assertThat(overviewService.overview(f.academicYear().getId(), null).leaveTypes()).extracting(t -> t.code()).containsExactly("CASUAL");
+		assertThat(hrService.getRemainingBalance(f.staffProfile(), casual, f.academicYear())).isEqualTo(9.0);
+		assertThatThrownBy(() -> hrService.allocateBalance(f.staffProfile(), casual, f.academicYear(), 20.0))
+				.isInstanceOf(InvalidRequestException.class).hasMessageContaining("deleted");
+		AcademicYear next = academicYearRepository.save(new AcademicYear("2026-2027", LocalDate.of(2026, 6, 1), LocalDate.of(2027, 4, 30)));
+		new LeaveAllocationRollover(leaveBalanceRepository).run(f.academicYear(), next, null);
+		assertThat(leaveBalanceRepository.findByAcademicYearId(next.getId())).isEmpty();
+
+		LeaveType restored = hrService.createLeaveType("casual", "Casual", 10.0);
+		assertThat(restored.getId()).isEqualTo(casual.getId());
+		assertThat(restored.getStatus()).isEqualTo(LeaveTypeStatus.ACTIVE);
+		assertThat(restored.getName()).isEqualTo("Casual");
+	}
+
+	@Test
+	void aLeaveTypeWithPendingRequestsCannotBeDeleted() {
+		Fixture f = setUpFixture("lt-delete-pending");
+		hrService.raiseLeaveRequest(f.staffProfile(), f.leaveType(), f.academicYear(), LocalDate.of(2026, 2, 5), LocalDate.of(2026, 2, 5), 1.0, null);
+
+		assertThatThrownBy(() -> hrService.deleteLeaveType(f.leaveType()))
+				.isInstanceOf(InvalidRequestException.class).hasMessageContaining("1 pending");
+		assertThat(leaveTypeRepository.findById(f.leaveType().getId()).orElseThrow().getStatus()).isEqualTo(LeaveTypeStatus.ACTIVE);
+	}
+
+	@Test
+	void deletingALeaveTypeCannotReachAnotherOrganisation() {
+		Fixture other = setUpFixture("lt-delete-other");
+		setUpFixture("lt-delete-own");
+		var controller = new com.operion.hr.api.LeaveTypeController(hrService, leaveTypeRepository);
+
+		assertThatThrownBy(() -> controller.delete(other.leaveType().getId())).isInstanceOf(IllegalArgumentException.class);
+	}
+
+	@Test
+	void defaultDaysFollowTheAllocationLimits() {
+		Fixture f = setUpFixture("lb-default-limits");
+		assertThatThrownBy(() -> hrService.createLeaveType("ODD", "Odd", 1.25)).isInstanceOf(InvalidRequestException.class);
+		assertThatThrownBy(() -> hrService.updateLeaveType(f.leaveType(), "Casual Leave", 4000.0)).isInstanceOf(InvalidRequestException.class);
 	}
 }

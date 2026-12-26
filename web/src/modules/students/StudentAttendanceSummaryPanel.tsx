@@ -2,10 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Chip from "@mui/material/Chip";
-import MenuItem from "@mui/material/MenuItem";
 import Paper from "@mui/material/Paper";
 import Stack from "@mui/material/Stack";
-import TextField from "@mui/material/TextField";
 import ToggleButton from "@mui/material/ToggleButton";
 import ToggleButtonGroup from "@mui/material/ToggleButtonGroup";
 import Typography from "@mui/material/Typography";
@@ -19,6 +17,7 @@ import {
 	type MonthlyAttendanceSummaryResponse,
 	type StudentAttendanceResponse,
 } from "../../api/attendance";
+import { useSelectedDate } from "../../layout/selectedDate";
 import { colors } from "../../theme";
 
 const MONTH_NAMES = [
@@ -55,18 +54,20 @@ function buildDailyData(year: number, month: number, entries: StudentAttendanceR
 	});
 }
 
+/** One student's attendance for the month of the date picked in the top bar - that date is the only control, so
+ * the panel names the month it shows instead of offering its own month/year filters. */
 export function StudentAttendanceSummaryPanel({ enrollmentId }: { enrollmentId: number }) {
-	const now = new Date();
-	const [year, setYear] = useState(now.getFullYear());
-	const [month, setMonth] = useState(now.getMonth() + 1);
+	const [year, month] = useSelectedDate().split("-").map(Number);
 	const [summary, setSummary] = useState<MonthlyAttendanceSummaryResponse | null>(null);
 	const [error, setError] = useState<string | null>(null);
-	const [view, setView] = useState<"list" | "graph">("list");
+	const [view, setView] = useState<"list" | "graph">("graph");
 	const [history, setHistory] = useState<StudentAttendanceResponse[] | null>(null);
 	const [historyError, setHistoryError] = useState<string | null>(null);
 
 	useEffect(() => {
 		let cancelled = false;
+		// Cleared first, so last month's figures never sit under the new month's name while this loads.
+		setSummary(null);
 		setError(null);
 		getMonthlySummary(enrollmentId, year, month)
 			.then((result) => {
@@ -80,7 +81,7 @@ export function StudentAttendanceSummaryPanel({ enrollmentId }: { enrollmentId: 
 		};
 	}, [enrollmentId, year, month]);
 
-	// Per-day rows are only needed for the graph, so they are fetched lazily when it is opened.
+	// Per-day rows are only needed for the graph, so they are not fetched in the list view.
 	useEffect(() => {
 		if (view !== "graph") return;
 		let cancelled = false;
@@ -105,38 +106,26 @@ export function StudentAttendanceSummaryPanel({ enrollmentId }: { enrollmentId: 
 		<Paper sx={{ p: 3 }}>
 			<Stack spacing={2}>
 				<Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-					<Typography variant="subtitle1">Attendance</Typography>
-					<Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
-						<ToggleButtonGroup
-							exclusive
-							size="small"
-							value={view}
-							onChange={(_, next) => next && setView(next)}
-							aria-label="Attendance view"
-						>
-							<ToggleButton value="list" aria-label="List view">
-								<ViewListIcon fontSize="small" />
-							</ToggleButton>
-							<ToggleButton value="graph" aria-label="Graph view">
-								<BarChartIcon fontSize="small" />
-							</ToggleButton>
-						</ToggleButtonGroup>
-						<TextField select size="small" label="Month" value={month} onChange={(e) => setMonth(Number(e.target.value))}>
-							{MONTH_NAMES.map((name, index) => (
-								<MenuItem key={name} value={index + 1}>
-									{name}
-								</MenuItem>
-							))}
-						</TextField>
-						<TextField
-							size="small"
-							label="Year"
-							type="number"
-							value={year}
-							onChange={(e) => setYear(Number(e.target.value))}
-							sx={{ width: 100 }}
-						/>
-					</Stack>
+					<Box>
+						<Typography variant="subtitle1">Attendance</Typography>
+						<Typography variant="body2" color="text.secondary">
+							{MONTH_NAMES[month - 1]} {year}
+						</Typography>
+					</Box>
+					<ToggleButtonGroup
+						exclusive
+						size="small"
+						value={view}
+						onChange={(_, next) => next && setView(next)}
+						aria-label="Attendance view"
+					>
+						<ToggleButton value="list" aria-label="List view">
+							<ViewListIcon fontSize="small" />
+						</ToggleButton>
+						<ToggleButton value="graph" aria-label="Graph view">
+							<BarChartIcon fontSize="small" />
+						</ToggleButton>
+					</ToggleButtonGroup>
 				</Box>
 
 				{error && <Alert severity="error">{error}</Alert>}

@@ -57,3 +57,18 @@ export function lockSubmittedRegisters(date: string, campusId?: number | null, a
 		academicYearId: academicYearId ?? null,
 	});
 }
+
+export interface SubmitDraftRegistersResponse {
+	date: string;
+	submittedCount: number;
+	skippedCount: number;
+}
+
+/** Submits every marked DRAFT register of the day that the caller may mark. Classes nobody has marked stay pending. */
+export function submitDraftRegisters(date: string, campusId?: number | null, academicYearId?: number | null): Promise<SubmitDraftRegistersResponse> {
+	return api.post<SubmitDraftRegistersResponse>("/api/v1/attendance/registers/submit-drafts", {
+		date,
+		campusId: campusId ?? null,
+		academicYearId: academicYearId ?? null,
+	});
+}

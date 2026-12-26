@@ -117,6 +117,7 @@ export function JobApplicationsPanel({ onHired }: { onHired?: () => void }) {
 								<TableRow>
 									<TableCell>Applicant</TableCell>
 									<TableCell>Email</TableCell>
+									<TableCell>Mobile</TableCell>
 									<TableCell>Specialization</TableCell>
 									<TableCell>Experience</TableCell>
 									<TableCell />
@@ -127,6 +128,7 @@ export function JobApplicationsPanel({ onHired }: { onHired?: () => void }) {
 									<TableRow key={application.id}>
 										<TableCell>{application.applicantName}</TableCell>
 										<TableCell>{application.email}</TableCell>
+										<TableCell>{application.phone ?? "—"}</TableCell>
 										<TableCell>{application.specialization ?? "—"}</TableCell>
 										<TableCell>{application.yearsExperience ?? "—"}</TableCell>
 										<TableCell>

@@ -45,7 +45,7 @@ class PublicJobApplicationAbuseProtectionTest {
 	}
 
 	private static SubmitJobApplicationRequest application(String email) {
-		return new SubmitJobApplicationRequest("school", "Asha Teacher", email, "Maths", 3);
+		return new SubmitJobApplicationRequest("school", "Asha Teacher", email, "+91 98765 43210", "Maths", 3);
 	}
 
 	private static Set<String> invalidFields(SubmitJobApplicationRequest request) {
@@ -55,7 +55,7 @@ class PublicJobApplicationAbuseProtectionTest {
 
 	@Test
 	void aNewApplicationAndADuplicateGetTheIdenticalResponse() {
-		when(hrService.submitJobApplication(anyString(), anyString(), anyString(), any(), any())).thenReturn(true, false);
+		when(hrService.submitJobApplication(anyString(), anyString(), anyString(), anyString(), any(), any())).thenReturn(true, false);
 
 		PublicJobApplicationResponse fresh = controller.submit(application("asha@example.com"), from("1.1.1.1"));
 		PublicJobApplicationResponse duplicate = controller.submit(application("asha@example.com"), from("1.1.1.1"));
@@ -65,7 +65,7 @@ class PublicJobApplicationAbuseProtectionTest {
 
 	@Test
 	void submitIsRefusedWith429AfterTheThresholdPerAddress() {
-		when(hrService.submitJobApplication(anyString(), anyString(), anyString(), any(), any())).thenReturn(true);
+		when(hrService.submitJobApplication(anyString(), anyString(), anyString(), anyString(), any(), any())).thenReturn(true);
 
 		for (int i = 0; i < 30; i++) {
 			controller.submit(application("a" + i + "@example.com"), from("2.2.2.2"));
@@ -91,15 +91,19 @@ class PublicJobApplicationAbuseProtectionTest {
 		assertThat(invalidFields(application("asha@example.com"))).isEmpty();
 		assertThat(invalidFields(application("not-an-email"))).containsExactly("email");
 		assertThat(invalidFields(application("a".repeat(200) + "@example.com"))).containsExactly("email");
-		assertThat(invalidFields(new SubmitJobApplicationRequest("school", "n".repeat(201), "a@b.test", null, null)))
+		assertThat(invalidFields(new SubmitJobApplicationRequest("school", "n".repeat(201), "a@b.test", "9876543210", null, null)))
 				.containsExactly("applicantName");
-		assertThat(invalidFields(new SubmitJobApplicationRequest("school", "Asha", "a@b.test", "s".repeat(256), null)))
+		assertThat(invalidFields(new SubmitJobApplicationRequest("school", "Asha", "a@b.test", "9876543210", "s".repeat(256), null)))
 				.containsExactly("specialization");
-		assertThat(invalidFields(new SubmitJobApplicationRequest("school", "Asha", "a@b.test", null, -1)))
+		assertThat(invalidFields(new SubmitJobApplicationRequest("school", "Asha", "a@b.test", "9876543210", null, -1)))
 				.containsExactly("yearsExperience");
-		assertThat(invalidFields(new SubmitJobApplicationRequest("school", "Asha", "a@b.test", null, 500)))
+		assertThat(invalidFields(new SubmitJobApplicationRequest("school", "Asha", "a@b.test", "9876543210", null, 500)))
 				.containsExactly("yearsExperience");
-		assertThat(invalidFields(new SubmitJobApplicationRequest("", "Asha", "a@b.test", null, null)))
+		for (String phone : new String[] { null, "", "call me", "123", "9".repeat(21) }) {
+			assertThat(invalidFields(new SubmitJobApplicationRequest("school", "Asha", "a@b.test", phone, null, null)))
+					.containsOnly("phone");
+		}
+		assertThat(invalidFields(new SubmitJobApplicationRequest("", "Asha", "a@b.test", "9876543210", null, null)))
 				.contains("organisationSlug");
 	}
 }

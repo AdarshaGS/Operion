@@ -2,17 +2,20 @@ package com.operion.hr;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
 import com.operion.common.InvalidRequestException;
+import com.operion.hr.api.ApplyDefaultLeaveDaysResponse;
 import com.operion.hr.api.BulkAllocateLeaveBalanceResponse;
 import com.operion.hr.api.LeaveBalanceOverviewResponse;
 import com.operion.hr.api.LeaveBalanceOverviewResponse.Balance;
 import com.operion.hr.api.LeaveBalanceOverviewResponse.StaffLeaveBalancesResponse;
 import com.operion.hr.api.LeaveTypeResponse;
 import com.operion.organisation.AcademicYear;
+import com.operion.organisation.AcademicYearGuard;
 import com.operion.organisation.AcademicYearRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -78,20 +81,24 @@ public class LeaveBalanceOverviewService {
 	}
 
 	private LeaveBalanceOverviewResponse build(AcademicYear year, List<StaffProfile> staff) {
-		List<LeaveType> types = leaveTypeRepository.findAll().stream()
-				.sorted(java.util.Comparator.comparing(LeaveType::getName, String.CASE_INSENSITIVE_ORDER)).toList();
-
 		Map<String, Double> allocated = new HashMap<>();
 		for (LeaveBalance balance : leaveBalanceRepository.findByAcademicYearId(year.getId())) {
 			allocated.put(key(balance.getStaffProfile().getId(), balance.getLeaveType().getId()), balance.getAllocatedDays());
 		}
 		Map<String, Double> used = new HashMap<>();
 		Map<String, Double> pending = new HashMap<>();
+		Set<Long> typesWithLeave = new HashSet<>();
 		for (LeaveDaysTotal total : leaveRequestRepository.sumDaysByAcademicYearGrouped(year.getId(),
 				Set.of(LeaveRequestStatus.APPROVED, LeaveRequestStatus.PENDING))) {
 			(total.status() == LeaveRequestStatus.APPROVED ? used : pending)
 					.put(key(total.staffProfileId(), total.leaveTypeId()), total.days());
+			typesWithLeave.add(total.leaveTypeId());
 		}
+
+		// A deleted (retired) type stays visible only in years where leave of that type was taken.
+		List<LeaveType> types = leaveTypeRepository.findAll().stream()
+				.filter(t -> t.getStatus() == LeaveTypeStatus.ACTIVE || typesWithLeave.contains(t.getId()))
+				.sorted(java.util.Comparator.comparing(LeaveType::getName, String.CASE_INSENSITIVE_ORDER)).toList();
 
 		List<StaffLeaveBalancesResponse> rows = new ArrayList<>();
 		for (StaffProfile profile : staff) {
@@ -100,7 +107,8 @@ public class LeaveBalanceOverviewService {
 				String key = key(profile.getId(), type.getId());
 				double alloc = allocated.getOrDefault(key, 0.0);
 				double usedDays = used.getOrDefault(key, 0.0);
-				balances.add(new Balance(type.getId(), alloc, usedDays, pending.getOrDefault(key, 0.0), HrService.remainingDays(alloc, usedDays)));
+				balances.add(new Balance(type.getId(), alloc, usedDays, pending.getOrDefault(key, 0.0), HrService.remainingDays(alloc, usedDays),
+						allocated.containsKey(key)));
 			}
 			rows.add(new StaffLeaveBalancesResponse(profile.getId(),
 					profile.getPerson().getFirstName() + " " + profile.getPerson().getLastName(), profile.getEmployeeCode(),
@@ -136,6 +144,49 @@ public class LeaveBalanceOverviewService {
 			done.add(id);
 		}
 		return new BulkAllocateLeaveBalanceResponse(type.getId(), year.getId(), allocatedDays, done.size(), done);
+	}
+
+	/**
+	 * Gives each staff member the default annual days of every active leave type they have no allocation for. Existing
+	 * allocations, including an explicit 0, are never touched, and leave types without default days are skipped.
+	 * All-or-nothing, like {@link #bulkAllocate}.
+	 */
+	@Transactional
+	public ApplyDefaultLeaveDaysResponse applyDefaults(List<Long> staffProfileIds, Long academicYearId) {
+		if (staffProfileIds == null || staffProfileIds.isEmpty() || academicYearId == null) {
+			throw new InvalidRequestException("staffProfileIds and academicYearId are required");
+		}
+		AcademicYear year = academicYearRepository.findById(academicYearId)
+				.orElseThrow(() -> new IllegalArgumentException("No academic year with id " + academicYearId));
+		AcademicYearGuard.requireOpen(year, "applying default leave days");
+		List<LeaveType> types = leaveTypeRepository.findByStatus(LeaveTypeStatus.ACTIVE).stream()
+				.filter(t -> t.getDefaultAnnualDays() != null).toList();
+		if (types.isEmpty()) {
+			throw new InvalidRequestException("No leave type has default annual days yet - set them in HR settings first");
+		}
+		int staffUpdated = 0;
+		int added = 0;
+		// Always lock staff in id order, so two people applying defaults at once cannot deadlock each other.
+		for (Long id : staffProfileIds.stream().distinct().sorted().toList()) {
+			StaffProfile profile = staffProfileRepository.findById(id)
+					.orElseThrow(() -> new IllegalArgumentException("No staff profile with id " + id));
+			int addedForStaff = 0;
+			for (LeaveType type : types) {
+				try {
+					if (hrService.allocateIfMissing(profile, type, year, type.getDefaultAnnualDays())) {
+						addedForStaff++;
+					}
+				} catch (InvalidRequestException e) {
+					throw new InvalidRequestException(profile.getPerson().getFirstName() + " " + profile.getPerson().getLastName() + " ("
+							+ profile.getEmployeeCode() + "), " + type.getName() + ": " + e.getMessage() + ". Nothing was allocated.");
+				}
+			}
+			added += addedForStaff;
+			if (addedForStaff > 0) {
+				staffUpdated++;
+			}
+		}
+		return new ApplyDefaultLeaveDaysResponse(year.getId(), staffUpdated, added);
 	}
 
 	private static String key(Long staffProfileId, Long leaveTypeId) {

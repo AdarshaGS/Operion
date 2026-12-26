@@ -36,7 +36,7 @@ import {
 	type PayrollTotals,
 } from "../../api/payroll";
 import { useSuccessStamp } from "../../components/SuccessStampProvider";
-import { BulkSalaryStructureDialog } from "./BulkSalaryStructureDialog";
+import type { BulkSalaryStructureState } from "./BulkSalaryStructurePage";
 import { SkippedStaffList } from "./SkippedStaffList";
 import { PaymentDialog, type PaymentFormValue } from "./PaymentDialog";
 import { money, monthLabel, runStatusColor } from "./format";
@@ -69,7 +69,6 @@ export function PayrollRunDetailPage() {
 	const [dialog, setDialog] = useState<"return" | "approve" | null>(null);
 	const [dialogText, setDialogText] = useState("");
 	const [payDialogOpen, setPayDialogOpen] = useState(false);
-	const [bulkOpen, setBulkOpen] = useState(false);
 
 	useEffect(() => {
 		// A different run id must not keep showing the previous run (or its error) while loading.
@@ -144,6 +143,12 @@ export function PayrollRunDetailPage() {
 	// The submitter cannot approve their own run unless the second-approver requirement is switched off (then a plain confirm).
 	const selfApproving = run.submittedByCurrentUser;
 	const canReview = !selfApproving || run.selfApprovalAllowed;
+	const withoutStructure = run.skippedStaff.filter((s) => s.reason === "NO_SALARY_STRUCTURE").map((s) => s.staffProfileId);
+
+	function openBulkSetup() {
+		const state: BulkSalaryStructureState = { preselectedIds: withoutStructure, backTo: `/payroll/runs/${runId}` };
+		navigate("/payroll/salary-setup", { state });
+	}
 
 	return (
 		<Stack spacing={3}>
@@ -233,9 +238,9 @@ export function PayrollRunDetailPage() {
 						<Alert
 							severity="warning"
 							action={
-								run.skippedStaff.some((s) => s.reason === "NO_SALARY_STRUCTURE") ? (
+								withoutStructure.length > 0 ? (
 									<Can anyOf={["PAYROLL_MANAGE"]}>
-										<Button size="small" onClick={() => setBulkOpen(true)}>
+										<Button size="small" onClick={openBulkSetup}>
 											Set up salary structures
 										</Button>
 									</Can>
@@ -247,16 +252,6 @@ export function PayrollRunDetailPage() {
 							{run.status === "DRAFT" && run.supersedesRunId === null && "Add their salary structures, then Recalculate."}
 						</Alert>
 					)}
-					<BulkSalaryStructureDialog
-						open={bulkOpen}
-						onClose={() => setBulkOpen(false)}
-						preselectedIds={run.skippedStaff.filter((s) => s.reason === "NO_SALARY_STRUCTURE").map((s) => s.staffProfileId)}
-						onDone={() => {
-							getPayrollRun(Number(runId))
-								.then(setRun)
-								.catch((err) => setError(err instanceof ApiError ? err.message : "Failed to reload the payroll run"));
-						}}
-					/>
 					{run.status === "DRAFT" && run.returnNote && (
 						<Alert severity="warning">Returned for changes: {run.returnNote}</Alert>
 					)}

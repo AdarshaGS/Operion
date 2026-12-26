@@ -19,8 +19,10 @@ import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import { Can } from "../../auth/Can";
 import { ApiError } from "../../api/client";
+import { useSuccessStamp } from "../../components/SuccessStampProvider";
 import type { AcademicYearResponse } from "../../api/academicYears";
-import { allocateLeaveBalance, getStaffLeaveBalances, type LeaveBalanceOverview } from "../../api/leaveBalances";
+import { allocateLeaveBalance, applyDefaultLeaveDays, getStaffLeaveBalances, missingDefaults, type LeaveBalanceOverview } from "../../api/leaveBalances";
+import { LeaveCreditHistoryDialog } from "./LeaveCreditHistoryDialog";
 
 interface Props {
 	staffProfileId: number;
@@ -33,7 +35,10 @@ export function StaffLeaveBalanceCard({ staffProfileId, academicYears }: Props) 
 	const [data, setData] = useState<LeaveBalanceOverview | null>(null);
 	const [error, setError] = useState<string | null>(null);
 	const [editTypeId, setEditTypeId] = useState<number | null>(null);
+	const [historyType, setHistoryType] = useState<{ id: number; name: string } | null>(null);
 	const [days, setDays] = useState("");
+	const successStamp = useSuccessStamp();
+	const [applying, setApplying] = useState(false);
 	const [dialogError, setDialogError] = useState<string | null>(null);
 
 	// Default to the current academic year (else the first listed) once the years arrive.
@@ -66,11 +71,12 @@ export function StaffLeaveBalanceCard({ staffProfileId, academicYears }: Props) 
 	}, [load]);
 
 	const row = data?.staff[0];
+	const missing = row && data ? missingDefaults(data.leaveTypes, row) : [];
 	const editType = data?.leaveTypes.find((t) => t.id === editTypeId);
 
-	function openEdit(typeId: number, allocated: number) {
+	function openEdit(typeId: number, current: number | null) {
 		setEditTypeId(typeId);
-		setDays(allocated ? String(allocated) : "");
+		setDays(current === null ? "" : String(current));
 		setDialogError(null);
 	}
 
@@ -82,6 +88,20 @@ export function StaffLeaveBalanceCard({ staffProfileId, academicYears }: Props) 
 			await load();
 		} catch (err) {
 			setDialogError(err instanceof ApiError ? err.message : "Failed to allocate leave balance");
+		}
+	}
+
+	async function applyDefaults() {
+		if (!yearId || applying) return;
+		setApplying(true);
+		try {
+			await applyDefaultLeaveDays({ staffProfileIds: [staffProfileId], academicYearId: Number(yearId) });
+			successStamp.show("Default leave days applied");
+			await load();
+		} catch (err) {
+			setError(err instanceof ApiError ? err.message : "Failed to apply the default days");
+		} finally {
+			setApplying(false);
 		}
 	}
 
@@ -99,6 +119,20 @@ export function StaffLeaveBalanceCard({ staffProfileId, academicYears }: Props) 
 					</TextField>
 				</Stack>
 				{error && <Alert severity="error">{error}</Alert>}
+				{missing.length > 0 && row?.status !== "RESIGNED" && row?.status !== "TERMINATED" && (
+					<Can anyOf={["HR_LEAVE_MANAGE"]}>
+						<Alert
+							severity="info"
+							action={
+								<Button size="small" disabled={applying} onClick={applyDefaults}>
+									{applying ? "Applying..." : "Apply default days"}
+								</Button>
+							}
+						>
+							Not set yet: {missing.map((t) => `${t.name} (${t.defaultAnnualDays} days)`).join(", ")}
+						</Alert>
+					</Can>
+				)}
 				{data && data.leaveTypes.length === 0 && <Alert severity="info">No leave types are set up yet.</Alert>}
 				{row && data.leaveTypes.length > 0 && (
 					<TableContainer>
@@ -118,21 +152,28 @@ export function StaffLeaveBalanceCard({ staffProfileId, academicYears }: Props) 
 							<TableBody>
 								{data.leaveTypes.map((type) => {
 									const b = row.balances.find((x) => x.leaveTypeId === type.id);
-									const allocated = b?.allocatedDays ?? 0;
+									const isSet = b?.allocationSet ?? false;
 									return (
 										<TableRow key={type.id}>
 											<TableCell>
 												{type.name} {type.isUnpaid && <Chip size="small" label="Unpaid" sx={{ ml: 1 }} />}
+												{type.creditMethod === "MONTHLY" && (
+													<Button size="small" sx={{ ml: 1 }} aria-label={`${type.name} history`} onClick={() => setHistoryType(type)}>
+														History
+													</Button>
+												)}
 											</TableCell>
-											<TableCell align="right">{allocated}</TableCell>
+											<TableCell align="right">{isSet ? b?.allocatedDays : "Not set"}</TableCell>
 											<TableCell align="right">{b?.usedDays ?? 0}</TableCell>
 											<TableCell align="right">{b?.pendingDays ?? 0}</TableCell>
-											<TableCell align="right">{b?.remainingDays ?? 0}</TableCell>
+											<TableCell align="right">{isSet ? b?.remainingDays : "—"}</TableCell>
 											<Can anyOf={["HR_LEAVE_MANAGE"]}>
 												<TableCell align="right">
-													<Button size="small" onClick={() => openEdit(type.id, allocated)}>
-														{allocated > 0 ? "Adjust" : "Allocate"}
-													</Button>
+													{type.status === "ACTIVE" && (
+														<Button size="small" onClick={() => openEdit(type.id, isSet ? (b?.allocatedDays ?? 0) : type.defaultAnnualDays)}>
+															{isSet ? "Adjust" : "Allocate"}
+														</Button>
+													)}
 												</TableCell>
 											</Can>
 										</TableRow>
@@ -143,6 +184,9 @@ export function StaffLeaveBalanceCard({ staffProfileId, academicYears }: Props) 
 					</TableContainer>
 				)}
 			</Stack>
+			{historyType && yearId && (
+				<LeaveCreditHistoryDialog staffProfileId={staffProfileId} leaveType={historyType} academicYearId={Number(yearId)} onClose={() => setHistoryType(null)} />
+			)}
 			<Dialog open={editTypeId != null} onClose={() => setEditTypeId(null)} fullWidth maxWidth="xs">
 				<DialogTitle>Allocate {editType?.name} days</DialogTitle>
 				<DialogContent>

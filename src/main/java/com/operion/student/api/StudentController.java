@@ -8,6 +8,7 @@ import java.util.stream.Collectors;
 import com.operion.authorization.CampusScope;
 import com.operion.authorization.RequirePermission;
 import com.operion.common.InvalidRequestException;
+import com.operion.common.LikePattern;
 import com.operion.common.api.PageResponse;
 import com.operion.customfield.CustomFieldService;
 import com.operion.identity.Person;
@@ -106,7 +107,7 @@ public class StudentController {
 		if (admissionDateFrom != null && admissionDateTo != null && admissionDateFrom.isAfter(admissionDateTo)) {
 			throw new InvalidRequestException("The admitted-from date must not be after the admitted-to date");
 		}
-		String likeSearch = search != null && !search.isBlank() ? "%" + search.toLowerCase() + "%" : null;
+		String likeSearch = LikePattern.words(search);
 
 		Page<Student> page = studentRepository.search(
 				likeSearch, status, schoolClassId, sectionId, campusId, admissionDateFrom, admissionDateTo,

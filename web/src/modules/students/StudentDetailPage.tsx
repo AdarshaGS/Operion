@@ -46,8 +46,8 @@ import { AdmissionFeePreview } from "./AdmissionFeePreview";
 import { StudentAttendanceSummaryPanel } from "./StudentAttendanceSummaryPanel";
 import { StudentGuardiansPanel } from "./StudentGuardiansPanel";
 import { StudentSuspensionPanel } from "./StudentSuspensionPanel";
-import { AssetAvatar } from "../../components/AssetImage";
 import { suspensionLabel, type StudentSuspensionResponse } from "../../api/studentSuspensions";
+import { AssetAvatar } from "../../components/AssetImage";
 import { StudentRecordsDrawer } from "./StudentRecordsDrawer";
 import { isRecordsTab, useAvailableRecordsTabs, type RecordsTab } from "./studentRecordsTabs";
 

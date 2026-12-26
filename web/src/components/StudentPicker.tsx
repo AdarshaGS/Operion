@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
 import Autocomplete from "@mui/material/Autocomplete";
 import TextField from "@mui/material/TextField";
-import { searchStudents, type StudentListRowResponse } from "../api/students";
+import type { StudentListRowResponse } from "../api/students";
+import { useSelectedCampusId } from "../layout/selectedCampus";
+import { studentLabel, useStudentPickerSearch } from "../utils/studentSearch";
 
 interface StudentPickerProps {
 	value: number | "";
@@ -9,28 +11,17 @@ interface StudentPickerProps {
 	label?: string;
 	required?: boolean;
 	fullWidth?: boolean;
+	/** Ignore the top-bar campus. Needed to find students who have left: with no current class they belong to no campus. */
+	allCampuses?: boolean;
 }
 
-function studentLabel(student: StudentListRowResponse): string {
-	return `${student.firstName}${student.lastName ? " " + student.lastName : ""} (${student.studentId})`;
-}
-
-/** Reusable server-searched student picker (debounced, 300ms) - schools run 500-2,000+
- * students, so unlike CustomerPicker/department pickers this can't just fetch everything
- * up front. Renders name + system-generated student id to disambiguate common names. */
-export function StudentPicker({ value, onChange, label = "Student", required, fullWidth }: StudentPickerProps) {
-	const [inputValue, setInputValue] = useState("");
-	const [options, setOptions] = useState<StudentListRowResponse[]>([]);
+/** Reusable server-searched student picker - schools run 500-2,000+ students, so unlike
+ * CustomerPicker/department pickers this can't just fetch everything up front. Offers the
+ * top-bar campus's students. Renders name + system-generated student id to disambiguate common names. */
+export function StudentPicker({ value, onChange, label = "Student", required, fullWidth, allCampuses = false }: StudentPickerProps) {
+	const selectedCampusId = useSelectedCampusId();
+	const { inputValue, onInputChange, options, pending, error, retry } = useStudentPickerSearch(allCampuses ? null : selectedCampusId);
 	const [selected, setSelected] = useState<StudentListRowResponse | null>(null);
-
-	useEffect(() => {
-		const handle = setTimeout(() => {
-			searchStudents({ search: inputValue || null, size: 20 })
-				.then((page) => setOptions(page.content))
-				.catch(() => setOptions([]));
-		}, 300);
-		return () => clearTimeout(handle);
-	}, [inputValue]);
 
 	useEffect(() => {
 		if (value === "") setSelected(null);
@@ -45,10 +36,17 @@ export function StudentPicker({ value, onChange, label = "Student", required, fu
 				onChange(student ? student.id : "", student);
 			}}
 			inputValue={inputValue}
-			onInputChange={(_event, newInputValue) => setInputValue(newInputValue)}
-			getOptionLabel={(student) => studentLabel(student)}
+			onInputChange={(_event, text, reason) => onInputChange(text, reason)}
+			onOpen={() => {
+				if (error) retry();
+			}}
+			getOptionLabel={studentLabel}
 			isOptionEqualToValue={(option, val) => option.id === val.id}
-			renderInput={(params) => <TextField {...params} label={label} required={required} />}
+			filterOptions={(all) => all}
+			loading={pending}
+			loadingText="Searching…"
+			noOptionsText={error ? "Search failed" : "No students found"}
+			renderInput={(params) => <TextField {...params} label={label} required={required} error={error !== null} helperText={error ?? undefined} />}
 			fullWidth={fullWidth}
 		/>
 	);

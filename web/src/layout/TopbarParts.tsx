@@ -10,6 +10,7 @@ import Typography from "@mui/material/Typography";
 import KeyboardArrowDownIcon from "@mui/icons-material/KeyboardArrowDown";
 import SearchIcon from "@mui/icons-material/Search";
 import { colors } from "../theme";
+import { SEARCH_DEBOUNCE_MS, normaliseQuery } from "../utils/useOptimisticSearch";
 
 /** A bordered, rounded control used for the campus / year / date chips in the top bar. */
 export function TopbarPill({
@@ -20,7 +21,7 @@ export function TopbarPill({
 	hideLabelOnPhone = true,
 	chevron = true,
 }: {
-	icon: ReactNode;
+	icon?: ReactNode;
 	label: string;
 	ariaLabel?: string;
 	onClick?: (event: React.MouseEvent<HTMLElement>) => void;
@@ -66,21 +67,64 @@ export interface SearchOption {
 	group: string;
 }
 
+/** Something the shell already knows about and matches in the browser: a screen, a quick action, a settings page. */
+export interface SearchPage {
+	label: string;
+	path: string;
+	/** Heading it is listed under; "Go to" when left out. */
+	group?: string;
+	sublabel?: string;
+	/** Extra text to match on. Matches on the label come first. */
+	keywords?: string;
+}
+
+const GO_TO = "Go to";
+const MAX_PER_PAGE_GROUP = 5;
+
+/** The pages matching the query, at most five per group, each group in one run (Autocomplete's groupBy needs that). */
+function matchPages(pages: SearchPage[], query: string): SearchOption[] {
+	const byGroup = new Map<string, SearchOption[]>();
+	const byLabel = pages.filter((page) => page.label.toLowerCase().includes(query));
+	const byKeyword = pages.filter((page) => !byLabel.includes(page) && page.keywords?.toLowerCase().includes(query));
+	for (const { label, path, sublabel, group = GO_TO } of [...byLabel, ...byKeyword]) {
+		const matches = byGroup.get(group) ?? [];
+		if (matches.length < MAX_PER_PAGE_GROUP) matches.push({ label, path, sublabel, group });
+		byGroup.set(group, matches);
+	}
+	return [...byGroup.values()].flat();
+}
+
+type Lookup = (query: string) => Promise<SearchOption[]>;
+
+/** Whether a record already found also fits newer text, going by what its row shows ("10a" finds "10 - A"). */
+function matchesRecord(option: SearchOption, query: string): boolean {
+	const text = `${option.label} ${option.sublabel ?? ""}`.toLowerCase();
+	const wanted = query.toLowerCase();
+	return wanted.split(" ").every((word) => text.includes(word)) || text.replace(/[\s-]/g, "").includes(wanted.replace(/[\s-]/g, ""));
+}
+
 interface GlobalSearchProps {
 	placeholder?: string;
-	/** Screens the caller can open - matched locally by label. */
-	pages: { label: string; path: string }[];
+	/** Screens the caller can open - matched locally. */
+	pages: SearchPage[];
 	/** Optional remote lookups (students, organisations...) merged in under their own group. */
-	lookup?: (query: string) => Promise<SearchOption[]>;
+	lookup?: Lookup;
 }
 
 /** Top-bar search: jumps to a screen by name, plus whatever record lookup the shell supplies.
  * Cmd/Ctrl+K focuses it from anywhere. */
-export function GlobalSearch({ placeholder = "Search students, staff, classes, anything...", pages, lookup }: GlobalSearchProps) {
+export function GlobalSearch({ placeholder = "Search students, guardians, staff, classes, settings...", pages, lookup }: GlobalSearchProps) {
 	const navigate = useNavigate();
 	const inputRef = useRef<HTMLInputElement | null>(null);
 	const [input, setInput] = useState("");
-	const [remote, setRemote] = useState<SearchOption[]>([]);
+	/** The latest records found, and the search they answer - while a newer lookup runs, those that still match stay listed. */
+	const [answer, setAnswer] = useState<{ lookup: Lookup; query: string; options: SearchOption[] } | null>(null);
+	const [failed, setFailed] = useState<{ lookup: Lookup; query: string } | null>(null);
+	const [attempt, setAttempt] = useState(0);
+	const query = normaliseQuery(input);
+	const searchable = lookup !== undefined && query.length >= 2;
+	const answered = searchable && answer?.lookup === lookup && answer.query === query;
+	const lookupFailed = searchable && failed?.lookup === lookup && failed.query === query;
 	// Collapsed to a single icon by default so the bar keeps its room; opens on click or Cmd/Ctrl+K.
 	const [expanded, setExpanded] = useState(false);
 	const isMac = typeof navigator !== "undefined" && /mac/i.test(navigator.platform);
@@ -103,43 +147,45 @@ export function GlobalSearch({ placeholder = "Search students, staff, classes, a
 	}, [expanded]);
 
 	useEffect(() => {
-		const query = input.trim();
 		if (!lookup || query.length < 2) {
-			setRemote([]);
+			setAnswer(null);
 			return undefined;
 		}
 		let cancelled = false;
 		const timer = setTimeout(() => {
+			setFailed(null);
 			lookup(query)
 				.then((results) => {
-					if (!cancelled) setRemote(results);
+					if (cancelled) return;
+					setAnswer({ lookup, query, options: results });
 				})
 				.catch(() => {
-					if (!cancelled) setRemote([]);
+					if (!cancelled) setFailed({ lookup, query });
 				});
-		}, 250);
+		}, SEARCH_DEBOUNCE_MS);
 		return () => {
 			cancelled = true;
 			clearTimeout(timer);
 		};
-	}, [input, lookup]);
+	}, [query, lookup, attempt]);
 
-	const options = useMemo<SearchOption[]>(() => {
+	const remote = useMemo(() => {
+		if (!searchable || !answer || answer.lookup !== lookup) return [];
+		return answer.query === query ? answer.options : answer.options.filter((option) => matchesRecord(option, query));
+	}, [answer, lookup, query, searchable]);
+	const matchedPages = useMemo(() => {
 		const query = input.trim().toLowerCase();
-		if (!query) return [];
-		const matchedPages = pages
-			.filter((page) => page.label.toLowerCase().includes(query))
-			.slice(0, 5)
-			.map((page) => ({ label: page.label, path: page.path, group: "Go to" }));
-		return [...matchedPages, ...remote];
-	}, [input, pages, remote]);
+		return query ? matchPages(pages, query) : [];
+	}, [input, pages]);
+	const options = useMemo(() => (input.trim() ? [...matchedPages, ...remote] : []), [input, matchedPages, remote]);
 
 	function go(option: SearchOption | string | null) {
-		const target = typeof option === "string" ? options[0] : option;
+		// Enter without picking a row takes the first one, but never a record found for text typed earlier.
+		const target = typeof option === "string" ? (matchedPages[0] ?? (answered ? remote[0] : undefined)) : option;
 		if (!target) return;
 		navigate(target.path);
 		setInput("");
-		setRemote([]);
+		setAnswer(null);
 		inputRef.current?.blur();
 		setExpanded(false);
 	}
@@ -179,6 +225,8 @@ export function GlobalSearch({ placeholder = "Search students, staff, classes, a
 			clearOnBlur={false}
 			options={options}
 			filterOptions={(all) => all}
+			loading={searchable && !answered && !lookupFailed}
+			loadingText="Searching…"
 			groupBy={(option) => option.group}
 			getOptionLabel={(option) => (typeof option === "string" ? option : option.label)}
 			inputValue={input}
@@ -191,7 +239,7 @@ export function GlobalSearch({ placeholder = "Search students, staff, classes, a
 			onKeyDown={(event) => {
 				if (event.key === "Escape") {
 					setInput("");
-					setRemote([]);
+					setAnswer(null);
 					setExpanded(false);
 				}
 			}}
@@ -201,9 +249,10 @@ export function GlobalSearch({ placeholder = "Search students, staff, classes, a
 			// grows leftwards from the icon's spot and the trailing chips, bell and avatar stay on the right edge.
 			sx={{ maxWidth: 560, flexGrow: 1, minWidth: 0, ml: "auto" }}
 			renderOption={(props, option) => {
-				const { key, ...rest } = props as typeof props & { key: string };
+				// The default key is the label, and two people or classes can share one.
+				const { key: _labelKey, ...rest } = props as typeof props & { key: string };
 				return (
-					<Box component="li" key={key} {...rest}>
+					<Box component="li" key={`${option.group}|${option.path}|${option.label}`} {...rest}>
 						<Box sx={{ minWidth: 0 }}>
 							<Typography variant="body2" sx={{ fontWeight: 600 }} noWrap>
 								{option.label}
@@ -249,6 +298,18 @@ export function GlobalSearch({ placeholder = "Search students, staff, classes, a
 						placeholder={placeholder}
 						sx={{ flexGrow: 1, fontSize: "0.9rem", minWidth: 0 }}
 					/>
+					{lookupFailed && (
+						<ButtonBase
+							onMouseDown={(event) => event.preventDefault()}
+							onClick={() => {
+								setFailed(null);
+								setAttempt((n) => n + 1);
+							}}
+							sx={{ flexShrink: 0, color: "error.main", fontSize: "0.75rem", fontWeight: 600 }}
+						>
+							Search failed. Retry
+						</ButtonBase>
+					)}
 					<Typography
 						variant="caption"
 						sx={{

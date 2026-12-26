@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as AuthContext from "../../auth/AuthContext";
@@ -16,6 +16,12 @@ vi.mock("./LeaveRequestsInboxPanel", async () => {
 		},
 	};
 });
+
+vi.mock("../../api/departments", () => ({ listDepartments: vi.fn().mockResolvedValue([]) }));
+vi.mock("../../api/leaveBalances", async (orig) => ({
+	...(await orig<typeof import("../../api/leaveBalances")>()),
+	getLeaveBalanceOverview: vi.fn().mockResolvedValue({ academicYearId: 2, leaveTypes: [], staff: [] }),
+}));
 
 function grant(...codes: string[]) {
 	vi.spyOn(AuthContext, "useAuth").mockReturnValue({
@@ -54,6 +60,19 @@ describe("HrPage tabs", () => {
 		expect(screen.getByText("leave-panel")).toBeVisible();
 		expect(screen.queryByText("staff-panel")).not.toBeInTheDocument();
 		expect(screen.getByRole("tab", { name: "Leave requests (3 pending)" })).toBeInTheDocument();
+	});
+
+	it("shows search, filters and the menu on the tab row only while Leave balances is open", async () => {
+		grant("HR_VIEW", "HR_LEAVE_MANAGE");
+		renderAt("/hr?tab=balances");
+		const tabRow = within(screen.getByRole("tablist").closest(".MuiTabs-root")!.parentElement!);
+		expect(await tabRow.findByRole("button", { name: "Search name or code" })).toBeInTheDocument();
+		expect(tabRow.getByRole("button", { name: "Filters" })).toBeInTheDocument();
+		expect(tabRow.getByRole("button", { name: "Leave balance actions" })).toBeInTheDocument();
+		expect(await screen.findByText("No staff to show.")).toBeInTheDocument();
+		expect(screen.queryByRole("heading", { name: "Leave balances" })).not.toBeInTheDocument();
+		fireEvent.click(screen.getByRole("tab", { name: "Staff" }));
+		expect(screen.queryByRole("button", { name: "Leave balance actions" })).not.toBeInTheDocument();
 	});
 
 	it("keeps the selected tab in the URL", () => {

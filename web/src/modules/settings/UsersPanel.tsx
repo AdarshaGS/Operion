@@ -267,7 +267,6 @@ export function UsersPanel() {
 							<TableHead>
 								<TableRow>
 									<TableCell>Person</TableCell>
-									<TableCell>Contact</TableCell>
 									<TableCell>Role</TableCell>
 									<TableCell>Campus</TableCell>
 									<TableCell>Status</TableCell>
@@ -323,12 +322,6 @@ export function UsersPanel() {
 												)}
 											</TableCell>
 											<TableCell>
-												<Typography variant="body2">{row.email}</Typography>
-												<Typography variant="caption" color="text.secondary">
-													{row.phone ?? "No phone on file"}
-												</Typography>
-											</TableCell>
-											<TableCell>
 												<Stack direction="row" spacing={0.5} sx={{ flexWrap: "wrap" }}>
 													{visibleRoles.map((m) => (
 														<Chip key={m.id} label={m.roleName} size="small" />
@@ -359,7 +352,7 @@ export function UsersPanel() {
 								})}
 								{filteredMembers.length === 0 && (
 									<TableRow>
-										<TableCell colSpan={7}>
+										<TableCell colSpan={6}>
 											<Typography variant="body2" color="text.secondary" sx={{ py: 2, textAlign: "center" }}>
 												No members match these filters.
 											</Typography>

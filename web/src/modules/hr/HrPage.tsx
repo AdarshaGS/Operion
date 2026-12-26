@@ -25,6 +25,7 @@ export function HrPage() {
 	// Approving an application hires the applicant, so the staff roster has to reload.
 	const [staffVersion, setStaffVersion] = useState(0);
 	const [pendingLeave, setPendingLeave] = useState(0);
+	const [toolbarContainer, setToolbarContainer] = useState<HTMLElement | null>(null);
 	const [copied, setCopied] = useState(false);
 	// Staff, leave and HR settings are all served under HR_VIEW (which the page itself needs); the applications list needs HR_RECRUITMENT_MANAGE.
 	const canRecruit = useCan("HR_RECRUITMENT_MANAGE");
@@ -41,28 +42,32 @@ export function HrPage() {
 
 	return (
 		<Stack spacing={2}>
-			<Tabs value={tab} onChange={(_event, value: HrTab) => setSearchParams(value === "staff" ? {} : { tab: value })}>
-				<Tab value="staff" label="Staff" />
-				<Tab
-					value="leave"
-					label={
-						<Badge color="primary" badgeContent={pendingLeave} sx={{ "& .MuiBadge-badge": { right: -14 } }}>
-							Leave requests
-						</Badge>
-					}
-					aria-label={pendingLeave > 0 ? `Leave requests (${pendingLeave} pending)` : "Leave requests"}
-				/>
-				<Tab value="balances" label="Leave balances" />
-				{canRecruit && <Tab value="recruitment" label="Recruitment" />}
-				<Tab value="settings" label="HR settings" />
-			</Tabs>
+			<Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 1 }}>
+				<Tabs value={tab} onChange={(_event, value: HrTab) => setSearchParams(value === "staff" ? {} : { tab: value })}>
+					<Tab value="staff" label="Staff" />
+					<Tab
+						value="leave"
+						label={
+							<Badge color="primary" badgeContent={pendingLeave} sx={{ "& .MuiBadge-badge": { right: -14 } }}>
+								Leave requests
+							</Badge>
+						}
+						aria-label={pendingLeave > 0 ? `Leave requests (${pendingLeave} pending)` : "Leave requests"}
+					/>
+					<Tab value="balances" label="Leave balances" />
+					{canRecruit && <Tab value="recruitment" label="Recruitment" />}
+					<Tab value="settings" label="HR settings" />
+				</Tabs>
+				{/* The open tab's search, filters and menu go here, at the right end of the tab row. */}
+				<Box ref={setToolbarContainer} sx={{ ml: "auto" }} />
+			</Box>
 
-			{tab === "staff" && <StaffProfilesPanel key={staffVersion} />}
+			{tab === "staff" && <StaffProfilesPanel key={staffVersion} toolbarContainer={toolbarContainer} />}
 			{/* Kept mounted so the badge count stays current while another tab is open. */}
 			<Box sx={{ display: tab === "leave" ? "block" : "none" }}>
 				<LeaveRequestsInboxPanel onPendingCount={setPendingLeave} />
 			</Box>
-			{tab === "balances" && <LeaveBalancesPanel />}
+			{tab === "balances" && <LeaveBalancesPanel toolbarContainer={toolbarContainer} />}
 			{tab === "recruitment" && canRecruit && (
 				<Stack spacing={2}>
 					<Box sx={{ display: "flex", alignItems: "center", gap: 1, flexWrap: "wrap" }}>

@@ -73,11 +73,11 @@ class HrRequestValidationTest {
 
 	@Test
 	void leaveTypeCodeAndNameAreBounded() {
-		assertThat(invalidFields(new CreateLeaveTypeRequest(text(30), text(100), 12.0, null))).isEmpty();
-		assertThat(invalidFields(new CreateLeaveTypeRequest(text(31), text(100), 12.0, null))).containsExactly("code");
-		assertThat(invalidFields(new CreateLeaveTypeRequest(text(30), text(101), 12.0, null))).containsExactly("name");
-		assertThat(invalidFields(new UpdateLeaveTypeRequest(text(100), 12.0, null))).isEmpty();
-		assertThat(invalidFields(new UpdateLeaveTypeRequest(text(101), 12.0, null))).containsExactly("name");
+		assertThat(invalidFields(new CreateLeaveTypeRequest(text(30), text(100), 12.0, null, null, null, null, null))).isEmpty();
+		assertThat(invalidFields(new CreateLeaveTypeRequest(text(31), text(100), 12.0, null, null, null, null, null))).containsExactly("code");
+		assertThat(invalidFields(new CreateLeaveTypeRequest(text(30), text(101), 12.0, null, null, null, null, null))).containsExactly("name");
+		assertThat(invalidFields(new UpdateLeaveTypeRequest(text(100), 12.0, null, null, null, null, null))).isEmpty();
+		assertThat(invalidFields(new UpdateLeaveTypeRequest(text(101), 12.0, null, null, null, null, null))).containsExactly("name");
 	}
 
 	@Test

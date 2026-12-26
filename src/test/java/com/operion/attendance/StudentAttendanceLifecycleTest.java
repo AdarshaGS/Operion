@@ -6,6 +6,8 @@ import com.operion.attendance.api.AttendanceOverviewResponse;
 import com.operion.attendance.api.LockSubmittedRegistersRequest;
 import com.operion.attendance.api.LockSubmittedRegistersResponse;
 import com.operion.attendance.api.StudentAttendanceController;
+import com.operion.attendance.api.SubmitDraftRegistersRequest;
+import com.operion.attendance.api.SubmitDraftRegistersResponse;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -399,5 +401,59 @@ class StudentAttendanceLifecycleTest {
 				.isEqualTo(ClassAttendanceRegisterStatus.SUBMITTED);
 		assertThat(classAttendanceRegisterRepository.findById(closedYearRegister.getId()).orElseThrow().getRegisterStatus())
 				.isEqualTo(ClassAttendanceRegisterStatus.SUBMITTED);
+	}
+
+	@Test
+	void bulkSubmitCoversOnlyMarkedDraftsTheCallerMayMarkAndSkipsClosedYears() {
+		Fixture fixture = setUpFixture("attendance-bulk-submit-school", "ADM-140");
+		LocalDate date = LocalDate.of(2025, 7, 3);
+		Campus campus = fixture.section().getSchoolClass().getCampus();
+		Campus otherCampus = campusRepository.save(new Campus("North Campus", "NORTH"));
+		AcademicYear closingYear = academicYearRepository.save(new AcademicYear("2023-2024", LocalDate.of(2023, 6, 1), LocalDate.of(2024, 4, 30)));
+		Section notMine = sectionInCampusAndYear(campus, fixture.academicYear(), "Grade 6", 6, "ADM-141");
+		Section otherCampusSection = sectionInCampusAndYear(otherCampus, fixture.academicYear(), "Grade 7", 7, "ADM-142");
+		Section closedYearSection = sectionInCampusAndYear(campus, closingYear, "Grade 8", 8, "ADM-143");
+		Section unmarkedSection = sectionInCampusAndYear(campus, fixture.academicYear(), "Grade 9", 9, "ADM-144");
+
+		ClassAttendanceRegister mine = markAllPresent(fixture.academicYear(), fixture.section(), date);
+		ClassAttendanceRegister notMineRegister = markAllPresent(fixture.academicYear(), notMine, date);
+		ClassAttendanceRegister otherCampusRegister = markAllPresent(fixture.academicYear(), otherCampusSection, date);
+		ClassAttendanceRegister closedYearRegister = markAllPresent(closingYear, closedYearSection, date);
+		ClassAttendanceRegister unmarkedRegister = attendanceService.markDailyAttendance(fixture.academicYear(), unmarkedSection, date, List.of());
+		closingYear.close();
+		academicYearRepository.save(closingYear);
+
+		AttendanceAccessService accessService = org.mockito.Mockito.mock(AttendanceAccessService.class);
+		StudentAttendanceController controller = new StudentAttendanceController(attendanceService, null, null, null,
+				classAttendanceRegisterRepository, studentAttendanceRepository, null, null, accessService, null);
+
+		// A class teacher: own sections only, and the section they may not mark is in neither count.
+		org.mockito.Mockito.when(accessService.markableSections(org.mockito.ArgumentMatchers.any())).thenReturn(
+				new AttendanceAccessService.MarkableSections(AttendanceAccessService.MarkScope.OWN,
+						List.of(fixture.section().getId(), closedYearSection.getId(), unmarkedSection.getId()), List.of()));
+		SubmitDraftRegistersResponse own = controller.submitDrafts(new SubmitDraftRegistersRequest(date, campus.getId(), null));
+		assertThat(own.submittedCount()).isEqualTo(1);
+		assertThat(own.skippedCount()).isEqualTo(2);
+		assertThat(statusOf(mine)).isEqualTo(ClassAttendanceRegisterStatus.SUBMITTED);
+		assertThat(statusOf(notMineRegister)).isEqualTo(ClassAttendanceRegisterStatus.DRAFT);
+		assertThat(statusOf(closedYearRegister)).isEqualTo(ClassAttendanceRegisterStatus.DRAFT);
+		assertThat(statusOf(unmarkedRegister)).isEqualTo(ClassAttendanceRegisterStatus.DRAFT);
+
+		// Any-section scope takes the rest of the campus, never another campus.
+		org.mockito.Mockito.when(accessService.markableSections(org.mockito.ArgumentMatchers.any())).thenReturn(
+				new AttendanceAccessService.MarkableSections(AttendanceAccessService.MarkScope.ALL, List.of(), List.of()));
+		assertThat(controller.submitDrafts(new SubmitDraftRegistersRequest(date, campus.getId(), null)).submittedCount()).isEqualTo(1);
+		assertThat(statusOf(notMineRegister)).isEqualTo(ClassAttendanceRegisterStatus.SUBMITTED);
+		assertThat(statusOf(otherCampusRegister)).isEqualTo(ClassAttendanceRegisterStatus.DRAFT);
+	}
+
+	private ClassAttendanceRegister markAllPresent(AcademicYear year, Section section, LocalDate date) {
+		return attendanceService.markDailyAttendance(year, section, date,
+				studentEnrollmentRepository.findBySectionIdAndCurrentTrue(section.getId()).stream()
+						.map(enrollment -> new StudentAttendanceMark(enrollment, AttendanceStatus.PRESENT, false, null)).toList());
+	}
+
+	private ClassAttendanceRegisterStatus statusOf(ClassAttendanceRegister register) {
+		return classAttendanceRegisterRepository.findById(register.getId()).orElseThrow().getRegisterStatus();
 	}
 }

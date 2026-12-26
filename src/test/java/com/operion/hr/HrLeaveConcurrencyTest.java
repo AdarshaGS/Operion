@@ -74,6 +74,7 @@ class HrLeaveConcurrencyTest {
 	@Autowired private StaffProfileRepository staffProfileRepository;
 	@Autowired private LeaveTypeRepository leaveTypeRepository;
 	@Autowired private LeaveBalanceRepository leaveBalanceRepository;
+	@Autowired private LeaveCreditRepository leaveCreditRepository;
 	@Autowired private LeaveRequestRepository leaveRequestRepository;
 	@Autowired private StaffDocumentRepository staffDocumentRepository;
 	@Autowired private JobApplicationRepository jobApplicationRepository;
@@ -85,6 +86,7 @@ class HrLeaveConcurrencyTest {
 	@Autowired private PlatformTransactionManager transactionManager;
 
 	private HrService hrService;
+	private LeaveCreditService creditService;
 	private Long organisationId;
 
 	@AfterEach
@@ -95,6 +97,14 @@ class HrLeaveConcurrencyTest {
 	private record Fixture(StaffProfile staffProfile, LeaveType leaveType, AcademicYear academicYear) {
 	}
 
+	@SuppressWarnings("unchecked")
+	private <T> T transactional(T target) {
+		ProxyFactory proxyFactory = new ProxyFactory(target);
+		proxyFactory.setProxyTargetClass(true);
+		proxyFactory.addAdvice(new TransactionInterceptor(transactionManager, new AnnotationTransactionAttributeSource()));
+		return (T) proxyFactory.getProxy();
+	}
+
 	private Fixture setUpFixture(String slug) {
 		HrService target = new HrService(staffProfileRepository, leaveTypeRepository, leaveBalanceRepository, leaveRequestRepository,
 				staffDocumentRepository, jobApplicationRepository, organisationRepository, staffAssignmentRepository,
@@ -102,10 +112,9 @@ class HrLeaveConcurrencyTest {
 				new WorkingDayService(workingCalendarEntryRepository, organisationConfigurationRepository),
 				new AuditLogService(auditLogRepository, new ObjectMapper()));
 		// The staff lock is a PESSIMISTIC_WRITE read and needs a real transaction, as it has in the running application.
-		ProxyFactory proxyFactory = new ProxyFactory(target);
-		proxyFactory.setProxyTargetClass(true);
-		proxyFactory.addAdvice(new TransactionInterceptor(transactionManager, new AnnotationTransactionAttributeSource()));
-		hrService = (HrService) proxyFactory.getProxy();
+		hrService = transactional(target);
+		creditService = transactional(new LeaveCreditService(hrService, staffProfileRepository, leaveTypeRepository, leaveBalanceRepository,
+				leaveCreditRepository, academicYearRepository));
 
 		Organisation organisation = organisationRepository.save(new Organisation("Test School", "Test School Trust", slug));
 		organisationId = organisation.getId();
@@ -214,5 +223,49 @@ class HrLeaveConcurrencyTest {
 				fixture.staffProfile().getId(), fixture.leaveType().getId(), fixture.academicYear().getId()).orElseThrow().getAllocatedDays();
 		boolean approved = leaveRequestRepository.findById(request.getId()).orElseThrow().getStatus() == LeaveRequestStatus.APPROVED;
 		assertThat(!approved || allocated >= 2.0).as("approved=%s allocated=%s outcomes=%s", approved, allocated, outcomes).isTrue();
+	}
+
+	private LeaveType earnedLeave() {
+		return hrService.createLeaveType("EL", "Earned Leave", null, false,
+				new LeaveCreditSettings(LeaveCreditMethod.MONTHLY, 2.0, LocalDate.now().withDayOfMonth(1), null));
+	}
+
+	@Test
+	void theCreditJobRunningTwiceAtOnceCreditsEachMonthOnce() throws Exception {
+		Fixture f = setUpFixture("hr-concurrent-credit");
+		LeaveType earned = earnedLeave();
+		LocalDate june = LocalDate.of(2025, 6, 1);
+
+		List<Throwable> outcomes = runTogether(java.util.stream.IntStream.range(0, THREADS)
+				.<Callable<Object>>mapToObj(i -> () -> creditService.creditMonth(f.staffProfile().getId(), earned.getId(),
+						f.academicYear().getId(), june.plusMonths(i % 2)))
+				.toList());
+
+		assertThat(outcomes).containsOnlyNulls();
+		var history = creditService.history(f.staffProfile().getId(), earned.getId(), f.academicYear().getId());
+		assertThat(history.credits()).hasSize(2);
+		assertThat(history.allocatedDays()).isEqualTo(4.0);
+	}
+
+	@Test
+	void aCreditRacingHrAndAnApprovalLosesNothing() throws Exception {
+		Fixture f = setUpFixture("hr-concurrent-credit-vs-hr");
+		LeaveType earned = earnedLeave();
+		hrService.allocateBalance(f.staffProfile(), earned, f.academicYear(), 3.0);
+		LeaveRequest request = hrService.raiseLeaveRequest(f.staffProfile(), earned, f.academicYear(),
+				LocalDate.of(2026, 1, 5), LocalDate.of(2026, 1, 6), 2.0, null);
+
+		List<Callable<Object>> tasks = List.of(
+				() -> creditService.creditMonth(f.staffProfile().getId(), earned.getId(), f.academicYear().getId(), LocalDate.of(2025, 6, 1)),
+				() -> hrService.approve(request, 99L),
+				() -> hrService.allocateBalance(f.staffProfile(), earned, f.academicYear(), 10.0));
+		List<Throwable> outcomes = runTogether(tasks);
+
+		assertThat(outcomes).containsOnlyNulls();
+		var history = creditService.history(f.staffProfile().getId(), earned.getId(), f.academicYear().getId());
+		assertThat(history.credits()).hasSize(1);
+		// HR sets an absolute figure: 12 when the credit came after it, 10 when HR had the last word.
+		assertThat(history.allocatedDays()).isIn(10.0, 12.0);
+		assertThat(hrService.getRemainingBalance(f.staffProfile(), earned, f.academicYear())).isEqualTo(history.allocatedDays() - 2.0);
 	}
 }

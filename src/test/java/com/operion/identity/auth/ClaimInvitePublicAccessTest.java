@@ -75,7 +75,7 @@ class ClaimInvitePublicAccessTest {
 		// of being rejected by the interceptor before the controller is ever invoked.
 		mockMvc.perform(post("/api/v1/job-applications")
 						.contentType(MediaType.APPLICATION_JSON)
-						.content("{\"organisationSlug\":\"no-such-org\",\"applicantName\":\"Test\",\"email\":\"test@example.com\"}"))
+						.content("{\"organisationSlug\":\"no-such-org\",\"applicantName\":\"Test\",\"email\":\"test@example.com\",\"phone\":\"9876543210\"}"))
 				.andExpect(status().isNotFound());
 	}
 

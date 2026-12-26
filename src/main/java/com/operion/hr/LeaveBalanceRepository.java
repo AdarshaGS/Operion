@@ -11,5 +11,7 @@ public interface LeaveBalanceRepository extends JpaRepository<LeaveBalance, Long
 
 	List<LeaveBalance> findByStaffProfileIdAndAcademicYearId(Long staffProfileId, Long academicYearId);
 
+	boolean existsByLeaveTypeId(Long leaveTypeId);
+
 	List<LeaveBalance> findByAcademicYearId(Long academicYearId);
 }

@@ -50,13 +50,14 @@ class HrServicePublicJobApplicationDedupeTest {
 		Organisation organisation = organisationRepository.save(new Organisation("School", "School Trust", "dedupe-" + System.nanoTime()));
 		HrService service = hrService();
 
-		boolean first = service.submitJobApplication(organisation.getSlug(), "Asha", "asha@example.com", "Maths", 3);
+		boolean first = service.submitJobApplication(organisation.getSlug(), "Asha", "asha@example.com", " +91 98765 43210 ", "Maths", 3);
 		TenantContext.clear();
-		boolean second = service.submitJobApplication(organisation.getSlug(), "Asha Again", "ASHA@example.com", "Maths", 3);
+		boolean second = service.submitJobApplication(organisation.getSlug(), "Asha Again", "ASHA@example.com", "9876543210", "Maths", 3);
 
 		assertThat(first).isTrue();
 		assertThat(second).isFalse();
 		TenantContext.set(organisation.getId(), null);
-		assertThat(jobApplicationRepository.findAll()).hasSize(1);
+		assertThat(jobApplicationRepository.findAll()).singleElement()
+				.satisfies(saved -> assertThat(saved.getPhone()).isEqualTo("+91 98765 43210"));
 	}
 }

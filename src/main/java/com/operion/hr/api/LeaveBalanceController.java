@@ -6,6 +6,7 @@ import com.operion.hr.HrService;
 import com.operion.hr.LeaveBalance;
 import com.operion.hr.LeaveBalanceOverviewService;
 import com.operion.hr.LeaveBalanceRepository;
+import com.operion.hr.LeaveCreditService;
 import com.operion.hr.LeaveType;
 import com.operion.hr.LeaveTypeRepository;
 import com.operion.hr.StaffProfile;
@@ -32,17 +33,19 @@ public class LeaveBalanceController {
 	private final LeaveTypeRepository leaveTypeRepository;
 	private final AcademicYearRepository academicYearRepository;
 	private final LeaveBalanceOverviewService overviewService;
+	private final LeaveCreditService leaveCreditService;
 
 	public LeaveBalanceController(HrService hrService, LeaveBalanceRepository leaveBalanceRepository,
 			StaffProfileRepository staffProfileRepository, LeaveTypeRepository leaveTypeRepository,
 			AcademicYearRepository academicYearRepository,
-			LeaveBalanceOverviewService overviewService) {
+			LeaveBalanceOverviewService overviewService, LeaveCreditService leaveCreditService) {
 		this.hrService = hrService;
 		this.leaveBalanceRepository = leaveBalanceRepository;
 		this.staffProfileRepository = staffProfileRepository;
 		this.leaveTypeRepository = leaveTypeRepository;
 		this.academicYearRepository = academicYearRepository;
 		this.overviewService = overviewService;
+		this.leaveCreditService = leaveCreditService;
 	}
 
 	@PostMapping
@@ -74,10 +77,23 @@ public class LeaveBalanceController {
 		return overviewService.forStaff(staffProfileId, academicYearId);
 	}
 
+	/** The monthly credits behind one staff member's balance of a leave type. */
+	@GetMapping("/staff/{staffProfileId}/credits")
+	public LeaveCreditHistoryResponse credits(@PathVariable Long staffProfileId, @RequestParam Long leaveTypeId, @RequestParam Long academicYearId) {
+		return leaveCreditService.history(staffProfileId, leaveTypeId, academicYearId);
+	}
+
 	@PostMapping("/bulk")
 	@RequirePermission("HR_LEAVE_MANAGE")
 	public BulkAllocateLeaveBalanceResponse bulkAllocate(@Valid @RequestBody BulkAllocateLeaveBalanceRequest request) {
 		return overviewService.bulkAllocate(request.staffProfileIds(), request.leaveTypeId(), request.academicYearId(), request.allocatedDays());
+	}
+
+	/** Fills in the default annual days wherever a staff member has no allocation yet; existing allocations stay as they are. */
+	@PostMapping("/apply-defaults")
+	@RequirePermission("HR_LEAVE_MANAGE")
+	public ApplyDefaultLeaveDaysResponse applyDefaults(@Valid @RequestBody ApplyDefaultLeaveDaysRequest request) {
+		return overviewService.applyDefaults(request.staffProfileIds(), request.academicYearId());
 	}
 
 	@GetMapping

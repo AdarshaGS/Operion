@@ -30,6 +30,10 @@ public class JobApplication extends TenantScopedEntity {
 	@Column(nullable = false)
 	private String email;
 
+	/** Nullable - applications received before the form asked for it have none. */
+	@Column(length = 30)
+	private String phone;
+
 	/** Nullable - free text, e.g. "Mathematics, Physics" or "Payroll, Compliance". */
 	private String specialization;
 
@@ -51,9 +55,10 @@ public class JobApplication extends TenantScopedEntity {
 	@Column(name = "decided_at")
 	private Instant decidedAt;
 
-	public JobApplication(String applicantName, String email, String specialization, Integer yearsExperience) {
+	public JobApplication(String applicantName, String email, String phone, String specialization, Integer yearsExperience) {
 		this.applicantName = applicantName;
 		this.email = email;
+		this.phone = phone;
 		this.specialization = specialization;
 		this.yearsExperience = yearsExperience;
 		this.status = JobApplicationStatus.PENDING;

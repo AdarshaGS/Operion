@@ -237,6 +237,154 @@ Branch `feature/two-database-split`, nothing committed. Payroll is owned by anot
 
 ---
 
+## Fifth session, 2026-12-26: Students toolbar, attendance panel, global search, full-name search fix
+
+Branch `feature/two-database-split`, nothing committed. Other sessions were active in the same tree.
+
+**Correction to the sections above:** at the start of this session the work of the four earlier sessions was already committed (HEAD `555fd58`), so their "nothing committed" lines are out of date. Some fourth-session review findings are also fixed (`reject`/`startReview` transaction, backup decrypt failure); the rest were not re-checked.
+
+### Decisions made
+
+- Students page: search, filter and a ⋮ menu sit on the Students | Admissions tabs row, right side. The student count is gone. Both tabs work the same way.
+- One date control: the student Attendance panel follows the top-bar date, with no Month/Year filters of its own, and opens on the graph. Keep separate dates only where they mean something else (report or fee due ranges).
+- Global search, first set: students, guardians, staff, classes/sections, settings pages, quick actions. It covers every campus the caller may see, whatever campus is picked in the top bar.
+- Never in global search: salaries/payslips/bank/tax, medical notes, suspensions, marks, messages, support tickets, leave reasons, audit logs, login history, keys. Later: applicants, receipts/invoices, then exams, books, transport, inventory, announcements.
+- Recommended against a stored full-name column (user asked; no reply yet). If search gets slow, use a generated column on `persons` plus a full-text index.
+
+### What was built
+
+- **Student search bug:** "Kiara " and "Kiara Sharma" found nothing because the text was matched against first name, last name and admission number separately. `StudentRepository.MATCHES_SEARCH` now matches the whole name in either order; new `common/LikePattern` splits the words and escapes wildcards; `StudentController` uses it.
+- **Backend search:** new `com.operion.search` package, `GET /api/v1/search?q=&academicYearId=`. The endpoint itself is ungated; each kind of result is checked for permission and module. Max 5 per kind. Guardian phone shows the last 4 digits and the row opens the child. Added to `CORE_PACKAGES` in `ModuleCoverageTest`. No migration.
+- **Frontend:** `api/globalSearch.ts`, `AppLayout.tsx` (quick actions, settings, record lookup), `TopbarParts.tsx` (groups, unique keys, Enter never opens a stale result), `StudentAttendanceSummaryPanel.tsx`, `StudentListPage.tsx`, `AdmissionsPage.tsx`.
+- **Tests:** new `GlobalSearchServiceTest`, `GlobalSearch.test.tsx`, `AppLayout.search.test.tsx`, `StudentAttendanceSummaryPanel.test.tsx`, `StudentListPage.menu.test.tsx`; updated `StudentSearchTest`, the Admissions filter/rbac tests and the e2e `StudentListPage.ts` helper.
+
+### Verified
+
+- Backend: 43 tests pass (search, student search, campus scope, architecture, module coverage), on H2.
+- Frontend: `tsc -b` clean, lint exit 0, layout 39 tests, students + platform 167 tests, admissions + CompactFilterBar 46 tests.
+- The name-matching rule was compared with read-only SQL on local MySQL `operion_school`: "Kiara Sharma" 0 before, 7 now.
+
+### Not done
+
+- The other session restarted :8080 at 23:54 with its own build (`operion-leave-2.jar`). Checked inside the jar: it has the student list fix and the first version of global search, but not the later global search change (names typed surname first, or partial words like "kia sha"). Not tried with a signed-in user. V98-V100 are already applied to `operion_school`.
+- The global search queries have not run on MySQL. No browser check, no e2e run, no full backend or frontend suite, no commit.
+- Search text (including phone numbers) is in the URL, so it can reach server logs. Not addressed.
+- The aidlc-security skill's `references/` files are missing on this machine; only its summary page was followed.
+
+### Gotchas
+
+- `StudentRepository`, `StudentController`, `AdmissionsPage.tsx` and `TopbarParts.tsx` also hold other sessions' uncommitted edits: stage only this work's lines. This work also depends on uncommitted files from others: `CampusScope`/`CampusGrant` and the `iconOnly` mode of `CompactFilterBar`.
+- A private Gradle build directory must be named `build`. Under any other name `ArchitectureBoundaryTest` counts test classes and reports hundreds of false violations.
+- `@testing-library/user-event` is not installed; use `fireEvent`.
+
+### Next step
+
+1. Rebuild and restart :8080 for the last global search change, once the user agrees (another session owns that process).
+2. Try "Kiara Sharma" in the student list and the top bar, then one search of each kind on MySQL.
+3. Run the e2e specs that use the Students page.
+4. Commit only this session's lines through a temporary index, when the user asks.
+
+---
+
+## Sixth session, 2026-12-26/27: Merge readiness for `main` + four product bug fixes
+
+Branch `feature/two-database-split`. `origin/main` has nothing this branch lacks (0 commits behind, 36 ahead at `555fd58`), so the merge has no conflicts.
+
+### Decisions made (user)
+
+- Failing e2e tests are updated to the latest features, not the other way round.
+- Teachers may open and list students they don't teach. Accepted behaviour, not a bug; two playbook tests now assert it.
+- Fix the other four product bugs, then commit and push once all tests pass.
+
+### What was built
+
+- **Walk-in applicants:** staff can enter a guardian when adding an applicant, or later through `PUT /api/v1/applicants/{id}/guardian-contact` (open applications only; clears verification).
+- **Cover lists:** `UncoveredPeriodsPanel` and `SubstitutionsPanel` ignore answers that arrive late for an older filter.
+- **Uploads (SEC-M5):** `/uploads/**` needs a login and serves a file only to the organisation that owns it (`TenantAssetStorageService`, `AssetDownloadController`, `V99__asset_objects.sql` with backfill). The web app loads files through `useAssetUrl`, `AssetImage`, `AssetLink`. Report card logo, stamp and signature now display; before, their references were never turned into links.
+- **Campus limits:** `CampusScope`, `StudentCampusAccess`, `CampusScopeInterceptor`. Staff whose memberships are all tied to campuses see only those campuses' students, classes and sections, in single reads, lists, exports, enrolment, promotion and transfer requests. A hidden record gives the same 404 as a missing one. The class/section and enrolment imports are refused (403) for them.
+- **e2e:** suites updated to the current screens.
+
+### Verified
+
+- Full working tree, copied at 23:26 on 2026-12-26: backend 1,918 tests, 1,917 passed; the last one needed a web file missing from the copy and passed when rerun. API playbook 209/209.
+- V98 and V99 on MySQL over a V97 database: all 21 uploaded files got the right owner; a file used by two schools got none; no login gives 401.
+- Clean clone holding only this session's changes: compiles, installs on empty databases, API playbook 209/209.
+- One independent code review. Its High finding (`/students/0x10` got past the campus check) is fixed and tested.
+
+### Not done / still running when this was written
+
+- **Not committed or pushed.** Waiting on the clean clone's backend, web, browser and security (`blk`) suites.
+- Browser suite on the full tree: 144 passed, 5 failed, 6 did not run. All 5 failures were "Tearing down context exceeded the test timeout" at a machine load of 99. Cause not confirmed; needs a rerun.
+- Campus limits do not cover lists and query-parameter endpoints in attendance, fees, exams, transport, library, inventory, HR, payroll, reports, dashboard, applicants and messaging.
+- Inside one organisation, any signed-in user who has a file's link can open it.
+- No human security review yet. The aidlc-security `references/` files are missing on this machine.
+
+### Gotchas
+
+- **Migration order:** V99 (this work) sits between V98 and V100 (other sessions, uncommitted). Flyway runs with `outOfOrder=false`, so a database that gets V99 without V98 will refuse V98 later. Commit V98 before deploying this anywhere.
+- After V99, a file that no record refers to, or that two schools share, is no longer served.
+- Staff with a campus on their membership may lose sight of other campuses. Fix: make that membership organisation-wide.
+- `build/` is shared: another session's build breaks a running test suite with `NoClassDefFoundError`. Test from a clone.
+- Shared files with other sessions' lines: `StudentRepository`, `StudentController`, `AdmissionsPage.tsx`, `StudentDetailPage.tsx`, and e2e `FeesPage.ts`, `ExaminationsPage.ts`, `fee-setup.spec.ts`, `institution-owner-flow.spec.ts`. The live e2e versions match uncommitted screens; the commit needs versions that match the committed screens.
+
+### Next step
+
+1. Finish the four suites on the clean clone, then commit only this session's changes and push.
+2. Commit V98 (fees session) before any deployment.
+3. User decides whether to extend campus limits to the remaining areas.
+
+---
+
+## Seventh session, 2026-12-26/27: Fees module simplified
+
+Branch `feature/two-database-split`. Code is in the fees commit (V98 included).
+
+### Decisions made (user)
+
+- A fee is applied in one of three ways: everyone, a class, or chosen students.
+- Collecting and recording a payment open as pages, not popups. After recording, a success stamp shows and the page returns to the student's fees.
+- Less-used actions sit behind a ⋮ menu. Lists open by clicking the row.
+- Every list, picker and total follows the campus chosen in the top bar.
+- Filters are applied silently: no "Status: ..." tags on any page.
+- The fee ledger shows unpaid students by default. "With dues" was merged into "Unpaid", which means anything still owed, including part-paid and overdue.
+
+### What was built
+
+- **Applying fees:** `FeeApplyService`, `FeeApplyClassWorker`, `V98__fee_structure_applies_to.sql`, `AddFeeDialog` (preview, then apply exactly what was previewed). Limits: 24 instalments, 500 chosen students.
+- **Pages:** fee collection, record payment, bulk collection, bulk refund and bulk cancellation (`BulkReversePage`), fees setup.
+- **Fee categories:** edit, and delete while no class uses the category.
+- **Review fixes:** refund, cancel and bounce lock the payment, then its invoices (`FeeService.lockPaymentAndInvoices`). Reducing an invoice through a refund also needs `FEE_ADJUSTMENT_MANAGE`. Category edits reload the row under a lock.
+
+### Verified
+
+- Finance backend tests pass, including three overlap tests that confirm the second change waits on the lock (H2).
+- Fees on top of `550f6e3`: 804 web tests passed; two test files could not load because `web/src/utils/studentSearch.ts` was not in that commit. It must be committed with or before the fees code.
+- Two rounds of independent code and security review. The second round found the locking and permission fixes clean.
+
+### Not done / known gaps
+
+- Browser (Playwright) tests were not run on the fees screens, and the locking was not tested on MySQL.
+- No human security review. The aidlc-security `references/` files are missing, so there is no risk report.
+- The person requesting a refund can name themselves as approver.
+- Re-applying a fee charges a student again if their earlier assignment was deliberately cancelled.
+- A student who enrols at the moment a fee is applied can be missed; applying again picks them up.
+- Staff with `FEE_VIEW` can see every campus's fees: the campus is a filter, not an access limit.
+- The audit entry for applying a fee records counts, not student ids.
+
+### Gotchas
+
+- Flyway runs with `outOfOrder=false`: V98 must reach a database before V99.
+- In `lockPaymentAndInvoices`, the locks must stay the first reads in the transaction, or MySQL can use stale refund totals.
+- The full backend suite runs out of memory with two test processes at 2 GB unless they restart regularly (`forkEvery = 30`).
+
+### Next step
+
+1. User decides: self-approval of refunds, re-charging cancelled assignments, and a default amount on fee categories.
+2. Run the browser suite on the fees screens.
+3. Check campus filtering on exam details, year results, transport, class sections and student search.
+
+---
+
 ### Fold-back checklist (before clearing this file)
 
 - [ ] Any new standing principle or correction → fold into `project-state.md`'s relevant section, or into this repo's CLAUDE.md if it's a durable workflow rule.

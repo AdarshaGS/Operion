@@ -22,6 +22,12 @@ public interface StudentRepository extends JpaRepository<Student, Long> {
 			+ "NOT EXISTS (SELECT 1 FROM StudentEnrollment e WHERE e.student = s) "
 			+ "OR EXISTS (SELECT 1 FROM StudentEnrollment e WHERE e.student = s AND e.section.schoolClass.campus.id IN :campusIds))))";
 
+	/** {@code search} is a LikePattern: matched against the whole name (either way round), not each part on its own, so
+	 * "Kiara Sharma" and "Sharma Kiara" both find the student; or against the admission number. */
+	String MATCHES_SEARCH = "LOWER(CONCAT(p.firstName, ' ', COALESCE(p.lastName, ''))) LIKE :search ESCAPE '!' "
+			+ "OR LOWER(CONCAT(COALESCE(p.lastName, ''), ' ', p.firstName)) LIKE :search ESCAPE '!' "
+			+ "OR LOWER(s.admissionNumber) LIKE :search ESCAPE '!'";
+
 	Optional<Student> findByPersonId(Long personId);
 
 	List<Student> findByPersonIdIn(Collection<Long> personIds);
@@ -41,7 +47,7 @@ public interface StudentRepository extends JpaRepository<Student, Long> {
 			+ "LEFT JOIN StudentEnrollment se ON se.student = s AND se.current = true "
 			+ "LEFT JOIN se.section sec "
 			+ "LEFT JOIN sec.schoolClass sc "
-			+ "WHERE (:search IS NULL OR LOWER(p.firstName) LIKE :search OR LOWER(p.lastName) LIKE :search OR LOWER(s.admissionNumber) LIKE :search) "
+			+ "WHERE (:search IS NULL OR " + MATCHES_SEARCH + ") "
 			+ "AND (:status IS NULL OR s.status = :status) "
 			+ "AND (:schoolClassId IS NULL OR sec.schoolClass.id = :schoolClassId) "
 			+ "AND (:sectionId IS NULL OR sec.id = :sectionId) "
@@ -53,7 +59,7 @@ public interface StudentRepository extends JpaRepository<Student, Long> {
 					+ "LEFT JOIN StudentEnrollment se ON se.student = s AND se.current = true "
 					+ "LEFT JOIN se.section sec "
 					+ "LEFT JOIN sec.schoolClass sc "
-					+ "WHERE (:search IS NULL OR LOWER(p.firstName) LIKE :search OR LOWER(p.lastName) LIKE :search OR LOWER(s.admissionNumber) LIKE :search) "
+					+ "WHERE (:search IS NULL OR " + MATCHES_SEARCH + ") "
 					+ "AND (:status IS NULL OR s.status = :status) "
 					+ "AND (:schoolClassId IS NULL OR sec.schoolClass.id = :schoolClassId) "
 					+ "AND (:sectionId IS NULL OR sec.id = :sectionId) "

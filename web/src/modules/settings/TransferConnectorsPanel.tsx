@@ -259,7 +259,7 @@ function PrepareDialog({ onClose, onPrepared }: { onClose: () => void; onPrepare
 			<DialogContent>
 				<Stack spacing={2} sx={{ mt: 1 }}>
 					{error && <Alert severity="error">{error}</Alert>}
-					<StudentPicker value={studentId} onChange={(id) => setStudentId(id)} required fullWidth />
+					<StudentPicker value={studentId} onChange={(id) => setStudentId(id)} allCampuses required fullWidth />
 					<TextField
 						select
 						label="Transfer"

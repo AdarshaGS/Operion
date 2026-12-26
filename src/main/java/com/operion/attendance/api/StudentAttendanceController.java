@@ -126,6 +126,32 @@ public class StudentAttendanceController {
 		return toRegisterResponse(attendanceService.submitRegister(register));
 	}
 
+	/** Submits every DRAFT register of a day that the caller may mark (optionally within one campus / academic year).
+	 * Never creates marks: a section nobody has marked has no register and stays pending. */
+	@PostMapping("/registers/submit-drafts")
+	@RequirePermission(anyOf = { "ATTENDANCE_MARK", "ATTENDANCE_MARK_ANY_SECTION" })
+	public SubmitDraftRegistersResponse submitDrafts(@Valid @RequestBody SubmitDraftRegistersRequest request) {
+		AttendanceAccessService.MarkableSections markable =
+				attendanceAccessService.markableSections(TenantContext.getActorId());
+		int submitted = 0;
+		int skipped = 0;
+		for (ClassAttendanceRegister register : classAttendanceRegisterRepository.findByDateAndStatusInScope(
+				request.date(), ClassAttendanceRegisterStatus.DRAFT, request.campusId(), request.academicYearId())) {
+			if (!markable.covers(register.getSection())) {
+				continue;
+			}
+			if ((register.getAcademicYear() != null && register.getAcademicYear().isClosed())
+					|| studentAttendanceRepository
+							.findBySectionIdAndAttendanceDate(register.getSection().getId(), request.date()).isEmpty()) {
+				skipped++;
+				continue;
+			}
+			attendanceService.submitRegister(register);
+			submitted++;
+		}
+		return new SubmitDraftRegistersResponse(request.date(), submitted, skipped);
+	}
+
 	@PostMapping("/register/{registerId}/lock")
 	@RequirePermission("ATTENDANCE_LOCK")
 	public AttendanceRegisterResponse lock(@PathVariable Long registerId) {

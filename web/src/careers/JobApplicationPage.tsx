@@ -24,6 +24,7 @@ export function JobApplicationPage() {
 	const [organisationSlug, setOrganisationSlug] = useState(searchParams.get("org") ?? "");
 	const [applicantName, setApplicantName] = useState("");
 	const [email, setEmail] = useState("");
+	const [phone, setPhone] = useState("");
 	const [specialization, setSpecialization] = useState("");
 	const [subjects, setSubjects] = useState<PublicSubjectResponse[]>([]);
 	const [yearsExperience, setYearsExperience] = useState("");
@@ -50,6 +51,7 @@ export function JobApplicationPage() {
 				organisationSlug: organisationSlug.trim(),
 				applicantName,
 				email,
+				phone: phone.trim(),
 				specialization: specialization || null,
 				yearsExperience: yearsExperience ? Number(yearsExperience) : null,
 			});
@@ -97,6 +99,17 @@ export function JobApplicationPage() {
 							/>
 							<TextField label="Full name" value={applicantName} onChange={(e) => setApplicantName(e.target.value)} required />
 							<TextField label="Email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
+							<TextField
+								label="Mobile number"
+								type="tel"
+								autoComplete="tel"
+								value={phone}
+								onChange={(e) => setPhone(e.target.value)}
+								required
+								slotProps={{
+									htmlInput: { maxLength: 20, pattern: "\\s*\\+?[0-9][0-9 \\(\\)\\-]{5,19}", title: "Enter a phone number, for example +91 98765 43210" },
+								}}
+							/>
 							<Autocomplete
 								freeSolo
 								options={subjects.map((s) => s.name)}

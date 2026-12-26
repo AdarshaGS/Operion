@@ -62,9 +62,26 @@ function renderPage() {
 	);
 }
 
-async function pick(label: RegExp | string) {
-	fireEvent.click(screen.getByRole("button", { name: "Filter applicants" }));
-	fireEvent.click(await screen.findByRole("menuitem", { name: label }));
+async function openFilters() {
+	fireEvent.click(screen.getByRole("button", { name: /^Filters/ }));
+	return screen.findByRole("dialog", { name: "Filters" });
+}
+
+async function closeFilters(dialog: HTMLElement) {
+	fireEvent.keyDown(dialog, { key: "Escape" });
+	await waitFor(() => expect(screen.queryByRole("dialog", { name: "Filters" })).not.toBeInTheDocument());
+}
+
+async function pickStatus(label: RegExp | string) {
+	const dialog = await openFilters();
+	fireEvent.mouseDown(within(dialog).getByRole("combobox", { name: "Status" }));
+	fireEvent.click(await screen.findByRole("option", { name: label }));
+	await closeFilters(dialog);
+}
+
+function search(value: string) {
+	if (!screen.queryByRole("textbox", { name: "Search applicants" })) fireEvent.click(screen.getByRole("button", { name: "Search applicants" }));
+	fireEvent.change(screen.getByRole("textbox", { name: "Search applicants" }), { target: { value } });
 }
 
 beforeEach(() => {
@@ -76,15 +93,16 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 describe("AdmissionsPage status filter", () => {
-	it("has no tabs and opens the filter menu with counts", async () => {
+	it("has no tabs and opens the filters with counts", async () => {
 		grant("STUDENT_VIEW");
 		renderPage();
 
 		expect(await screen.findByText("Enquiry Kid")).toBeInTheDocument();
 		expect(screen.queryByRole("tab")).not.toBeInTheDocument();
-		fireEvent.click(screen.getByRole("button", { name: "Filter applicants" }));
-		expect(await screen.findByRole("menuitem", { name: "Waitlisted (2)" })).toBeInTheDocument();
-		expect(screen.getByRole("menuitem", { name: "Follow-up due" })).toBeInTheDocument();
+		const dialog = await openFilters();
+		expect(within(dialog).getByRole("checkbox", { name: "Follow-up due" })).not.toBeChecked();
+		fireEvent.mouseDown(within(dialog).getByRole("combobox", { name: "Status" }));
+		expect(await screen.findByRole("option", { name: "Waitlisted (2)" })).toBeInTheDocument();
 	});
 
 	it("Waitlisted shows only waitlisted rows in position order with a Position column", async () => {
@@ -92,33 +110,33 @@ describe("AdmissionsPage status filter", () => {
 		renderPage();
 		await screen.findByText("Enquiry Kid");
 
-		await pick(/^Waitlisted/);
+		await pickStatus(/^Waitlisted/);
 
 		await waitFor(() => expect(screen.queryByText("Enquiry Kid")).not.toBeInTheDocument());
 		expect(screen.getByRole("columnheader", { name: "Position" })).toBeInTheDocument();
 		const rows = screen.getAllByRole("row");
 		expect(rows[1]).toHaveTextContent("First Wait");
 		expect(rows[2]).toHaveTextContent("Second Wait");
-		expect(screen.getByText("Status: Waitlisted")).toBeInTheDocument();
+		expect(screen.getByRole("button", { name: "Filters, 1 active" })).toBeInTheDocument();
 	});
 
-	it("search applies within the selected filter and clearing the chip resets", async () => {
+	it("search applies within the selected filter and Clear all resets", async () => {
 		grant("STUDENT_VIEW");
 		renderPage();
 		await screen.findByText("Enquiry Kid");
-		await pick(/^Waitlisted/);
+		await pickStatus(/^Waitlisted/);
 		await waitFor(() => expect(screen.queryByText("Enquiry Kid")).not.toBeInTheDocument());
 
-		fireEvent.change(screen.getByLabelText("Search applicants"), { target: { value: "second" } });
+		search("second");
 		await waitFor(() => expect(screen.queryByText("First Wait")).not.toBeInTheDocument());
 		expect(screen.getByText("Second Wait")).toBeInTheDocument();
 
-		fireEvent.change(screen.getByLabelText("Search applicants"), { target: { value: "kid" } });
+		search("kid");
 		expect(await screen.findByText(/No applicants marked Waitlisted match/)).toBeInTheDocument();
 
-		fireEvent.click(within(screen.getByText("Status: Waitlisted").closest(".MuiChip-root") as HTMLElement).getByTestId("CancelIcon"));
+		fireEvent.click(screen.getByRole("button", { name: "Clear all" }));
 		expect(await screen.findByText("Enquiry Kid")).toBeInTheDocument();
-		expect(screen.queryByText("Status: Waitlisted")).not.toBeInTheDocument();
+		expect(screen.getByRole("button", { name: "Filters" })).toBeInTheDocument();
 	});
 
 	it("Follow-up due toggle lists due applicants and flags overdue ones", async () => {
@@ -129,11 +147,13 @@ describe("AdmissionsPage status filter", () => {
 		await screen.findByText("Enquiry Kid");
 		expect(screen.queryByTestId("follow-up-overdue")).not.toBeInTheDocument();
 
-		await pick("Follow-up due");
+		const dialog = await openFilters();
+		fireEvent.click(within(dialog).getByRole("checkbox", { name: "Follow-up due" }));
+		await closeFilters(dialog);
 
 		await waitFor(() => expect(screen.queryByText("Second Wait")).not.toBeInTheDocument());
 		expect(screen.getByTestId("follow-up-overdue")).toHaveTextContent("Follow-up due 2000-01-01");
-		expect(screen.getByText("Follow-up due", { selector: ".MuiChip-label" })).toBeInTheDocument();
+		expect(screen.getByRole("button", { name: "Filters, 1 active" })).toBeInTheDocument();
 	});
 
 	it("changes a waitlist position through the row menu for STUDENT_MANAGE", async () => {
@@ -141,7 +161,7 @@ describe("AdmissionsPage status filter", () => {
 		vi.mocked(setWaitlistPosition).mockResolvedValue(ALL_ROWS[1]);
 		renderPage();
 		await screen.findByText("Enquiry Kid");
-		await pick(/^Waitlisted/);
+		await pickStatus(/^Waitlisted/);
 
 		fireEvent.click(await screen.findByRole("button", { name: "Actions for Second Wait" }));
 		fireEvent.click(screen.getByRole("menuitem", { name: "Change position" }));
@@ -157,10 +177,23 @@ describe("AdmissionsPage status filter", () => {
 		grant("STUDENT_VIEW");
 		renderPage();
 		await screen.findByText("Enquiry Kid");
-		await pick(/^Waitlisted/);
+		await pickStatus(/^Waitlisted/);
 
 		await screen.findByText("First Wait");
 		expect(screen.queryByRole("button", { name: /Actions for/ })).not.toBeInTheDocument();
+	});
+
+	it("Clear all drops the search and every filter", async () => {
+		grant("STUDENT_VIEW");
+		renderPage();
+		await screen.findByText("Enquiry Kid");
+		await pickStatus(/^Waitlisted/);
+		await waitFor(() => expect(screen.queryByText("Enquiry Kid")).not.toBeInTheDocument());
+		search("second");
+
+		fireEvent.click(screen.getByRole("button", { name: "Clear all" }));
+		expect(await screen.findByText("Enquiry Kid")).toBeInTheDocument();
+		expect(screen.getByText("First Wait")).toBeInTheDocument();
 	});
 
 	it("shows a caption when a search covers only part of the matching rows", async () => {
@@ -168,7 +201,7 @@ describe("AdmissionsPage status filter", () => {
 		vi.mocked(listAdmissionApplicants).mockImplementation(async () => ({ ...page(ALL_ROWS), totalElements: 150 }));
 		renderPage();
 		await screen.findByText("Enquiry Kid");
-		fireEvent.change(screen.getByLabelText("Search applicants"), { target: { value: "Kid" } });
+		search("Kid");
 
 		expect(await screen.findByText(/Showing the first 3 of 150 applicants/)).toBeInTheDocument();
 		await waitFor(() => expect(listAdmissionApplicants).toHaveBeenLastCalledWith("ALL", 0, 100));
@@ -179,7 +212,7 @@ describe("AdmissionsPage status filter", () => {
 		vi.mocked(setWaitlistPosition).mockRejectedValue(new ApiError(400, "Position must be between 1 and 2"));
 		renderPage();
 		await screen.findByText("Enquiry Kid");
-		await pick(/^Waitlisted/);
+		await pickStatus(/^Waitlisted/);
 		fireEvent.click(await screen.findByRole("button", { name: "Actions for Second Wait" }));
 		fireEvent.click(screen.getByRole("menuitem", { name: "Change position" }));
 		fireEvent.change(screen.getByLabelText(/New position/), { target: { value: "9" } });

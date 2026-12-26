@@ -45,10 +45,21 @@ public class LeaveAllocationRollover implements RolloverContributor {
 	public RolloverStep run(AcademicYear source, AcademicYear target, RolloverOptions options) {
 		Tally allocations = new Tally("Leave allocations");
 		int left = 0;
+		int retired = 0;
+		int monthly = 0;
 		for (LeaveBalance balance : balanceRepository.findByAcademicYearId(source.getId())) {
 			StaffProfileStatus status = balance.getStaffProfile().getStatus();
 			if (status == StaffProfileStatus.RESIGNED || status == StaffProfileStatus.TERMINATED) {
 				left++;
+				continue;
+			}
+			if (balance.getLeaveType().getStatus() != LeaveTypeStatus.ACTIVE) {
+				retired++;
+				continue;
+			}
+			// The new year fills up month by month instead.
+			if (balance.getLeaveType().isCreditedMonthly()) {
+				monthly++;
 				continue;
 			}
 			if (balanceRepository.findByStaffProfileIdAndLeaveTypeIdAndAcademicYearId(
@@ -62,6 +73,12 @@ public class LeaveAllocationRollover implements RolloverContributor {
 		List<String> notes = new ArrayList<>();
 		if (left > 0) {
 			notes.add(left + " allocation(s) left out: the staff member has resigned or been terminated");
+		}
+		if (monthly > 0) {
+			notes.add(monthly + " allocation(s) left out: the leave type is credited every month");
+		}
+		if (retired > 0) {
+			notes.add(retired + " allocation(s) left out: the leave type has been deleted");
 		}
 		return RolloverStep.of(this, List.of(allocations), notes);
 	}
