@@ -10,7 +10,7 @@ import Typography from "@mui/material/Typography";
 import { dayLabel, slotKey, timeLabel, type TimetableViewProps } from "./timetableViewShared";
 
 /** Classic weekly table: periods down, weekdays across. */
-export function TimetableTableView({ periods, entries, days, renderEntry, onCellClick }: TimetableViewProps) {
+export function TimetableTableView({ periods, entries, days, renderEntry, onCellClick, dayOffs }: TimetableViewProps) {
 	const bySlot = new Map(entries.map((entry) => [slotKey(entry.dayOfWeek, entry.periodId), entry]));
 
 	return (
@@ -20,7 +20,14 @@ export function TimetableTableView({ periods, entries, days, renderEntry, onCell
 					<TableRow>
 						<TableCell sx={{ width: 120 }}>Period</TableCell>
 						{days.map((day) => (
-							<TableCell key={day}>{dayLabel(day)}</TableCell>
+							<TableCell key={day} sx={dayOffs?.[day] ? { bgcolor: "action.hover", color: "text.disabled" } : undefined}>
+								{dayLabel(day)}
+								{dayOffs?.[day] && (
+									<Typography variant="caption" component="div">
+										{dayOffs[day]}
+									</Typography>
+								)}
+							</TableCell>
 						))}
 					</TableRow>
 				</TableHead>
@@ -42,6 +49,9 @@ export function TimetableTableView({ periods, entries, days, renderEntry, onCell
 							) : (
 								days.map((day) => {
 									const entry = bySlot.get(slotKey(day, period.id));
+									if (dayOffs?.[day] && !entry) {
+										return <TableCell key={day} sx={{ bgcolor: "action.hover", color: "text.disabled" }} />;
+									}
 									return (
 										<TableCell
 											key={day}

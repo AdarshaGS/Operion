@@ -3,12 +3,15 @@ import { useLocation, useNavigate } from "react-router-dom";
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
+import IconButton from "@mui/material/IconButton";
 import Paper from "@mui/material/Paper";
 import Stack from "@mui/material/Stack";
 import Step from "@mui/material/Step";
 import StepButton from "@mui/material/StepButton";
 import Stepper from "@mui/material/Stepper";
+import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
+import ArrowBackIcon from "@mui/icons-material/ArrowBack";
 import CheckCircleIcon from "@mui/icons-material/CheckCircle";
 import RadioButtonUncheckedIcon from "@mui/icons-material/RadioButtonUnchecked";
 import { getAcademicSetupStatus } from "../../api/academicSetupStatus";
@@ -16,6 +19,7 @@ import { listAcademicYears } from "../../api/academicYears";
 import { listGradeLevels } from "../../api/gradeLevels";
 import { listSubjects } from "../../api/subjects";
 import { colors } from "../../theme";
+import { useBackTarget } from "../../utils/useBackTarget";
 import { AcademicYearsPanel } from "../settings/AcademicYearsPanel";
 import { SchoolTemplatePanel } from "../settings/SchoolTemplatePanel";
 import { GradeLevelsPanel } from "./GradeLevelsPanel";
@@ -52,8 +56,7 @@ interface ReviewStatus {
 	classesAndSectionsReady: boolean;
 }
 
-function ReviewStep({ status }: { status: ReviewStatus | null }) {
-	const navigate = useNavigate();
+function ReviewStep({ status, onFinish }: { status: ReviewStatus | null; onFinish: () => void }) {
 	const rows = status
 		? [
 				{ label: "Academic year marked current", done: status.academicYearCurrent },
@@ -84,7 +87,7 @@ function ReviewStep({ status }: { status: ReviewStatus | null }) {
 					))}
 				</Stack>
 				<Box sx={{ display: "flex", justifyContent: "flex-end" }}>
-					<Button variant="contained" onClick={() => navigate("/dashboard")}>
+					<Button variant="contained" onClick={onFinish}>
 						Finish setup
 					</Button>
 				</Box>
@@ -100,6 +103,9 @@ function ReviewStep({ status }: { status: ReviewStatus | null }) {
  * point stays in sync, same pattern as StructureSetupPage. */
 export function AcademicSetupPage() {
 	const navigate = useNavigate();
+	// Returns to where setup was opened from (dashboard card, new-year dialog, admission redirect); /academics otherwise.
+	const back = useBackTarget("/academics");
+	const backLabel = back.fromDashboard ? "Back to dashboard" : back.path === "/academics" ? "Back to academics" : "Back to previous page";
 	// Set when a screen (e.g. student admission) redirects here because academic setup
 	// isn't done yet - see StudentCreatePage's prerequisite check.
 	const blockedMessage = (useLocation().state as { blockedMessage?: string } | null)?.blockedMessage;
@@ -177,9 +183,16 @@ export function AcademicSetupPage() {
 		<Stack spacing={3}>
 			{blockedMessage && <Alert severity="warning">{blockedMessage}</Alert>}
 			<Box>
-				<Typography variant="h4" sx={{ color: colors.ink }}>
-					Academic setup
-				</Typography>
+				<Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
+					<Tooltip title={backLabel}>
+						<IconButton onClick={() => navigate(back.path)} aria-label={backLabel} sx={{ ml: -1 }}>
+							<ArrowBackIcon />
+						</IconButton>
+					</Tooltip>
+					<Typography variant="h4" component="h1" sx={{ color: colors.ink }}>
+						Academic setup
+					</Typography>
+				</Stack>
 				<Typography variant="body1" sx={{ color: colors.inkSoft, mt: 0.5 }}>
 					Set up your academic year, then apply the school setup template (grade levels, classes, sections, subjects, departments, designations and more) or add grade levels, subjects and classes by hand - one guided flow, in the right order.
 				</Typography>
@@ -214,12 +227,12 @@ export function AcademicSetupPage() {
 			</Paper>
 
 			<Box onClickCapture={scheduleProgressRefresh} onKeyDownCapture={(event) => event.key === "Enter" && scheduleProgressRefresh()}>
-				{isReviewStep ? <ReviewStep status={reviewStatus} /> : STEPS[activeStep].render()}
+				{isReviewStep ? <ReviewStep status={reviewStatus} onFinish={() => navigate(back.path)} /> : STEPS[activeStep].render()}
 			</Box>
 
 			<Stack direction="row" spacing={1.5} sx={{ justifyContent: "space-between" }}>
-				<Button onClick={() => navigate("/dashboard")} sx={{ color: colors.inkSoft }}>
-					Exit to dashboard
+				<Button onClick={() => navigate(back.path)} sx={{ color: colors.inkSoft }}>
+					{back.fromDashboard ? "Exit to dashboard" : "Exit setup"}
 				</Button>
 				<Stack direction="row" spacing={1.5}>
 					<Button disabled={activeStep === 0} onClick={() => setActiveStep((step) => step - 1)}>

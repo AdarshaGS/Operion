@@ -19,6 +19,7 @@ export interface SchoolTemplatePreviewResponse {
 	sections: SchoolTemplateCategoryStatus[];
 	subjects: SchoolTemplateCategoryStatus[];
 	certificateTypes: SchoolTemplateCategoryStatus[];
+	holidays: SchoolTemplateCategoryStatus[];
 	gradingScaleExists: boolean;
 }
 
@@ -49,6 +50,8 @@ export interface SchoolTemplateApplyResponse {
 	subjectsSkipped: string[];
 	certificateTypesCreated: string[];
 	certificateTypesSkipped: string[];
+	holidaysCreated: string[];
+	holidaysSkipped: string[];
 	/** Why no classes could be created (no academic year to put them in / no active campus); null otherwise. */
 	classesNote: string | null;
 	gradingScaleCreated: boolean;

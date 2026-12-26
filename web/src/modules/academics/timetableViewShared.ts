@@ -10,6 +10,8 @@ export interface TimetableViewProps {
 	days: string[];
 	renderEntry: (entry: TimetableEntryResponse) => ReactNode;
 	onCellClick?: (day: string, period: PeriodResponse, entry: TimetableEntryResponse | undefined) => void;
+	/** Weekday (MONDAY...) to its day-off label, e.g. "Republic Day - holiday"; the table view greys those columns. */
+	dayOffs?: Record<string, string>;
 }
 
 export function dayLabel(day: string): string {

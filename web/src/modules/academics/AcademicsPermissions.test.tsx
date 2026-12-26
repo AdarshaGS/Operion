@@ -31,7 +31,7 @@ vi.mock("../../api/schoolClasses", () => ({
 vi.mock("../../api/academicYears", () => ({ listAcademicYears: vi.fn(async () => []) }));
 vi.mock("../../api/campuses", () => ({ listCampuses: vi.fn(async () => []) }));
 vi.mock("../../api/classSubjects", () => ({
-	listClassSubjects: vi.fn(async () => [{ id: 1, schoolClassId: 1, subjectId: 1, mandatory: true, weeklyPeriods: 5, status: "ACTIVE" }]),
+	listClassSubjects: vi.fn(async () => [{ id: 1, schoolClassId: 1, subjectId: 1, weeklyPeriods: 5, status: "ACTIVE" }]),
 	assignSubjectToClass: vi.fn(),
 	changeClassSubjectStatus: vi.fn(),
 	updateClassSubject: vi.fn(),

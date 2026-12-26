@@ -93,7 +93,7 @@ public class ClassStructureRollover implements RolloverContributor {
 				if (subjectsInTarget.contains(classSubject.getSubject().getId())) {
 					subjects.alreadyThere();
 				} else {
-					classSubjectRepository.save(new ClassSubject(targetClass, classSubject.getSubject(), classSubject.isMandatory()));
+					classSubjectRepository.save(new ClassSubject(targetClass, classSubject.getSubject()));
 					subjects.copied();
 				}
 			}

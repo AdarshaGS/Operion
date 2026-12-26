@@ -76,7 +76,7 @@ export function SectionScopedPicker({
 				{classId === undefined && (
 					<TextField select label="Class" value={schoolClassId} onChange={(e) => setSchoolClassId(e.target.value)} sx={{ minWidth: 220 }}>
 						{schoolClasses.map((schoolClass) => (
-							<MenuItem key={schoolClass.id} value={schoolClass.id}>
+							<MenuItem key={schoolClass.id} value={String(schoolClass.id)}>
 								{classLabel(schoolClass)}
 							</MenuItem>
 						))}
@@ -84,7 +84,7 @@ export function SectionScopedPicker({
 				)}
 				<TextField select label="Section" value={sectionId} onChange={(e) => setSectionId(e.target.value)} disabled={!schoolClassId} sx={{ minWidth: 160 }}>
 					{sections.map((section) => (
-						<MenuItem key={section.id} value={section.id}>
+						<MenuItem key={section.id} value={String(section.id)}>
 							{section.name}
 						</MenuItem>
 					))}

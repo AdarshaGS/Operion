@@ -6,6 +6,7 @@ const TAB_GROUPS: Record<string, AcademicsGroup> = {
 	classes: "classes",
 	timetable: "timetable",
 	cover: "timetable",
+	conflicts: "timetable",
 	gradeLevels: "more",
 	subjects: "more",
 	periods: "more",

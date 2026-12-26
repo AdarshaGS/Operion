@@ -5,6 +5,8 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 
+import com.operion.hr.StaffProfileRepository;
+import com.operion.hr.StaffProfileStatus;
 import com.operion.identity.Person;
 import com.operion.common.InvalidRequestException;
 import com.operion.organisation.AcademicYear;
@@ -28,16 +30,19 @@ public class AcademicService {
 	private final SectionRepository sectionRepository;
 	private final ClassSubjectRepository classSubjectRepository;
 	private final TeacherAssignmentRepository teacherAssignmentRepository;
+	private final StaffProfileRepository staffProfileRepository;
 
 	public AcademicService(GradeLevelRepository gradeLevelRepository, SubjectRepository subjectRepository,
 			SchoolClassRepository schoolClassRepository, SectionRepository sectionRepository,
-			ClassSubjectRepository classSubjectRepository, TeacherAssignmentRepository teacherAssignmentRepository) {
+			ClassSubjectRepository classSubjectRepository, TeacherAssignmentRepository teacherAssignmentRepository,
+			StaffProfileRepository staffProfileRepository) {
 		this.gradeLevelRepository = gradeLevelRepository;
 		this.subjectRepository = subjectRepository;
 		this.schoolClassRepository = schoolClassRepository;
 		this.sectionRepository = sectionRepository;
 		this.classSubjectRepository = classSubjectRepository;
 		this.teacherAssignmentRepository = teacherAssignmentRepository;
+		this.staffProfileRepository = staffProfileRepository;
 	}
 
 	/** Stages a grade level can be grouped under, compared ignoring case, spaces, hyphens and underscores
@@ -123,17 +128,17 @@ public class AcademicService {
 		return sectionRepository.save(section);
 	}
 
-	public ClassSubject assignSubjectToClass(SchoolClass schoolClass, Subject subject, boolean mandatory) {
+	public ClassSubject assignSubjectToClass(SchoolClass schoolClass, Subject subject) {
 		AcademicStructureYearGuard.requireOpen(schoolClass, "adding a subject to a class");
 		if (subject.getStatus() != SubjectStatus.ACTIVE) {
 			throw new IllegalStateException("Subject " + subject.getName() + " is not active and cannot be added to a class");
 		}
-		return classSubjectRepository.save(new ClassSubject(schoolClass, subject, mandatory));
+		return classSubjectRepository.save(new ClassSubject(schoolClass, subject));
 	}
 
-	public ClassSubject assignSubjectToClass(SchoolClass schoolClass, Subject subject, boolean mandatory, Integer weeklyPeriods) {
+	public ClassSubject assignSubjectToClass(SchoolClass schoolClass, Subject subject, Integer weeklyPeriods) {
 		AcademicStructureYearGuard.requireOpen(schoolClass, "adding a subject to a class");
-		ClassSubject classSubject = assignSubjectToClass(schoolClass, subject, mandatory);
+		ClassSubject classSubject = assignSubjectToClass(schoolClass, subject);
 		if (weeklyPeriods != null) {
 			classSubject.updateWeeklyPeriods(weeklyPeriods);
 			return classSubjectRepository.save(classSubject);
@@ -141,9 +146,8 @@ public class AcademicService {
 		return classSubject;
 	}
 
-	public ClassSubject updateClassSubject(ClassSubject classSubject, boolean mandatory, Integer weeklyPeriods) {
+	public ClassSubject updateClassSubject(ClassSubject classSubject, Integer weeklyPeriods) {
 		AcademicStructureYearGuard.requireOpen(classSubject, "editing a class subject");
-		classSubject.updateMandatory(mandatory);
 		if (weeklyPeriods != null) {
 			classSubject.updateWeeklyPeriods(weeklyPeriods);
 		}
@@ -153,12 +157,6 @@ public class AcademicService {
 	public ClassSubject changeClassSubjectStatus(ClassSubject classSubject, ClassSubjectStatus status) {
 		AcademicStructureYearGuard.requireOpen(classSubject, "changing a class subject's status");
 		classSubject.changeStatus(status);
-		return classSubjectRepository.save(classSubject);
-	}
-
-	public ClassSubject updateClassSubjectMandatory(ClassSubject classSubject, boolean mandatory) {
-		AcademicStructureYearGuard.requireOpen(classSubject, "editing a class subject");
-		classSubject.updateMandatory(mandatory);
 		return classSubjectRepository.save(classSubject);
 	}
 
@@ -178,7 +176,25 @@ public class AcademicService {
 				: teacherAssignmentRepository.findBySectionIdAndSubjectIdAndAssignmentTypeAndStatus(
 						section.getId(), subject.getId(), assignmentType, TeacherAssignmentStatus.ACTIVE);
 
-		existing.ifPresent(assignment -> assignment.end(startDate));
+		boolean activeStaff = staffProfileRepository.findByPersonId(teacherPerson.getId())
+				.map(staff -> staff.getStatus() == StaffProfileStatus.ACTIVE).orElse(false);
+		if (!activeStaff) {
+			throw new InvalidRequestException("Only staff members can be assigned to teach");
+		}
+		if (existing.isPresent()) {
+			TeacherAssignment current = existing.get();
+			boolean sameTeacher = current.getTeacherPerson().getId().equals(teacherPerson.getId());
+			if (assignmentType == TeacherAssignmentType.HOMEROOM) {
+				throw new IllegalStateException(sameTeacher
+						? "This teacher is already the class teacher of this section"
+						: "This section already has a class teacher (" + current.getTeacherPerson().getFirstName() + " "
+								+ current.getTeacherPerson().getLastName() + ") - end that assignment first");
+			}
+			if (sameTeacher) {
+				throw new IllegalStateException("This teacher is already assigned to this subject in this section");
+			}
+			current.end(startDate);
+		}
 
 		AcademicYear academicYear = section.getSchoolClass().getAcademicYear();
 		return teacherAssignmentRepository.save(

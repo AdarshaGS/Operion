@@ -134,23 +134,23 @@ test.describe("Subjects mapped to classes, and teacher assignment", () => {
 		expect(s.status).toBe(200);
 		expect((await post("/api/v1/subjects", w.ownerToken, { name: `Other ${code}`, code })).status).toBe(409);
 		const { klass } = await newClass();
-		const map = await post(`/api/v1/school-classes/${klass.id}/subjects`, w.ownerToken, { subjectId: s.body.id, mandatory: true, weeklyPeriods: 5 });
+		const map = await post(`/api/v1/school-classes/${klass.id}/subjects`, w.ownerToken, { subjectId: s.body.id, weeklyPeriods: 5 });
 		expect(map.status).toBe(200);
-		expect(map.body).toMatchObject({ subjectId: s.body.id, mandatory: true, weeklyPeriods: 5, status: "ACTIVE" });
-		const again = await post(`/api/v1/school-classes/${klass.id}/subjects`, w.ownerToken, { subjectId: s.body.id, mandatory: true, weeklyPeriods: 5 });
+		expect(map.body).toMatchObject({ subjectId: s.body.id, weeklyPeriods: 5, status: "ACTIVE" });
+		const again = await post(`/api/v1/school-classes/${klass.id}/subjects`, w.ownerToken, { subjectId: s.body.id, weeklyPeriods: 5 });
 		expect(again.status).toBe(409);
 		const list = await get(`/api/v1/school-classes/${klass.id}/subjects`, w.ownerToken);
 		expect(list.body.map((x: any) => x.subjectId)).toContain(s.body.id);
 	});
 
-	test("a subject can be mapped as elective, edited and switched off for a class", async () => {
-		const s = await must(post("/api/v1/subjects", w.ownerToken, { name: `El ${uid("")}`, code: uid("el").toUpperCase() }), "subject");
+	test("a subject can be mapped, edited and switched off for a class", async () => {
+		const s = await must(post("/api/v1/subjects", w.ownerToken, { name: `Sub ${uid("")}`, code: uid("sb").toUpperCase() }), "subject");
 		const { klass } = await newClass();
-		const map = await must(post(`/api/v1/school-classes/${klass.id}/subjects`, w.ownerToken, { subjectId: s.id, mandatory: false, weeklyPeriods: 2 }), "map");
-		expect(map.mandatory).toBe(false);
-		const upd = await patch(`/api/v1/school-classes/${klass.id}/subjects/${map.id}`, w.ownerToken, { mandatory: true, weeklyPeriods: 4 });
+		const map = await must(post(`/api/v1/school-classes/${klass.id}/subjects`, w.ownerToken, { subjectId: s.id, weeklyPeriods: 2 }), "map");
+		expect(map.weeklyPeriods).toBe(2);
+		const upd = await patch(`/api/v1/school-classes/${klass.id}/subjects/${map.id}`, w.ownerToken, { weeklyPeriods: 4 });
 		expect(upd.status).toBe(200);
-		expect(upd.body).toMatchObject({ mandatory: true, weeklyPeriods: 4 });
+		expect(upd.body).toMatchObject({ weeklyPeriods: 4 });
 		const off = await post(`/api/v1/school-classes/${klass.id}/subjects/${map.id}/status`, w.ownerToken, { status: "INACTIVE" });
 		expect(off.status).toBe(200);
 	});

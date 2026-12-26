@@ -41,11 +41,9 @@ export function ClassSubjectsPanel({ classId }: { classId: number }) {
 
 	const [assignDialogOpen, setAssignDialogOpen] = useState(false);
 	const [subjectId, setSubjectId] = useState("");
-	const [mandatory, setMandatory] = useState(true);
 	const [weeklyPeriods, setWeeklyPeriods] = useState("");
 
 	const [editTarget, setEditTarget] = useState<ClassSubjectResponse | null>(null);
-	const [editMandatory, setEditMandatory] = useState(true);
 	const [editWeeklyPeriods, setEditWeeklyPeriods] = useState("");
 
 	function refresh() {
@@ -70,9 +68,8 @@ export function ClassSubjectsPanel({ classId }: { classId: number }) {
 		event.preventDefault();
 		setSubmitting(true);
 		try {
-			await assignSubjectToClass(classId, { subjectId: Number(subjectId), mandatory, weeklyPeriods: weeklyPeriods ? Number(weeklyPeriods) : null });
+			await assignSubjectToClass(classId, { subjectId: Number(subjectId), weeklyPeriods: weeklyPeriods ? Number(weeklyPeriods) : null });
 			setSubjectId("");
-			setMandatory(true);
 			setWeeklyPeriods("");
 			setAssignDialogOpen(false);
 			refresh();
@@ -94,7 +91,6 @@ export function ClassSubjectsPanel({ classId }: { classId: number }) {
 
 	function openEdit(classSubject: ClassSubjectResponse) {
 		setEditTarget(classSubject);
-		setEditMandatory(classSubject.mandatory);
 		setEditWeeklyPeriods(classSubject.weeklyPeriods === null ? "" : String(classSubject.weeklyPeriods));
 	}
 
@@ -105,7 +101,7 @@ export function ClassSubjectsPanel({ classId }: { classId: number }) {
 		try {
 			// Blank clears an existing quota (0); with none set there is nothing to send.
 			const quota = editWeeklyPeriods ? Number(editWeeklyPeriods) : editTarget.weeklyPeriods === null ? undefined : 0;
-			await updateClassSubject(classId, editTarget.id, editMandatory, quota);
+			await updateClassSubject(classId, editTarget.id, quota);
 			setEditTarget(null);
 			refresh();
 		} catch (err) {
@@ -137,7 +133,6 @@ export function ClassSubjectsPanel({ classId }: { classId: number }) {
 							<TableHead>
 								<TableRow>
 									<TableCell>Subject</TableCell>
-									<TableCell>Mandatory</TableCell>
 									<TableCell>Periods / week</TableCell>
 									<TableCell>Status</TableCell>
 									<TableCell />
@@ -147,7 +142,6 @@ export function ClassSubjectsPanel({ classId }: { classId: number }) {
 								{classSubjects.map((classSubject) => (
 									<TableRow key={classSubject.id}>
 										<TableCell>{subjects.find((s) => s.id === classSubject.subjectId)?.name ?? `Subject #${classSubject.subjectId}`}</TableCell>
-										<TableCell>{classSubject.mandatory ? "Yes" : "No"}</TableCell>
 										<TableCell>{classSubject.weeklyPeriods ?? "—"}</TableCell>
 										<TableCell>
 											<Chip label={classSubject.status} size="small" />
@@ -181,10 +175,6 @@ export function ClassSubjectsPanel({ classId }: { classId: number }) {
 								</MenuItem>
 							))}
 						</TextField>
-						<TextField select label="Mandatory" value={mandatory ? "yes" : "no"} onChange={(e) => setMandatory(e.target.value === "yes")} fullWidth>
-							<MenuItem value="yes">Yes</MenuItem>
-							<MenuItem value="no">No (elective)</MenuItem>
-						</TextField>
 						<TextField
 							label="Periods per week"
 							type="number"
@@ -208,16 +198,6 @@ export function ClassSubjectsPanel({ classId }: { classId: number }) {
 				<DialogTitle>Edit class subject</DialogTitle>
 				<DialogContent>
 					<Stack spacing={2} sx={{ mt: 1 }}>
-						<TextField
-							select
-							label="Mandatory"
-							value={editMandatory ? "yes" : "no"}
-							onChange={(e) => setEditMandatory(e.target.value === "yes")}
-							fullWidth
-						>
-							<MenuItem value="yes">Yes</MenuItem>
-							<MenuItem value="no">No (elective)</MenuItem>
-						</TextField>
 						<TextField
 							label="Periods per week"
 							type="number"

@@ -27,4 +27,7 @@ public interface SectionRepository extends JpaRepository<Section, Long> {
 	@Lock(LockModeType.PESSIMISTIC_WRITE)
 	@Query("select s from Section s where s.id = :id")
 	Optional<Section> findByIdForUpdate(@Param("id") Long id);
+
+	/** Seat information for the admissions waitlist: every section of a grade in an academic year. */
+	List<Section> findBySchoolClassGradeLevelIdAndSchoolClassAcademicYearId(Long gradeLevelId, Long academicYearId);
 }

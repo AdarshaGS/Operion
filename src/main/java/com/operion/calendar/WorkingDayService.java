@@ -66,6 +66,12 @@ public class WorkingDayService {
 		return result;
 	}
 
+	/** Whether the organisation's weekly pattern (ignoring dated holidays/special days) has classes on this weekday. */
+	public boolean isWeeklyWorkingDay(DayOfWeek day) {
+		int mask = configuration().map(OrganisationConfiguration::getWorkingDaysMask).orElse(DEFAULT_MASK);
+		return (mask & (1 << day.ordinal())) != 0;
+	}
+
 	public boolean isWorkingDay(LocalDate date, Long campusId) {
 		return !nonWorkingDays(date, date, campusId).containsKey(date);
 	}

@@ -8,6 +8,8 @@ import com.operion.academic.WorkingCalendarEntryType;
 import com.operion.authorization.RequirePermission;
 import com.operion.common.EnumParam;
 import com.operion.common.InvalidRequestException;
+import com.operion.common.TenantContext;
+import com.operion.timetable.TimetableSubstitutionRepository;
 import jakarta.validation.Valid;
 import com.operion.organisation.AcademicYear;
 import com.operion.organisation.AcademicYearRepository;
@@ -36,12 +38,15 @@ public class WorkingCalendarController {
 	private final WorkingCalendarEntryRepository entryRepository;
 	private final AcademicYearRepository academicYearRepository;
 	private final CampusRepository campusRepository;
+	private final TimetableSubstitutionRepository substitutionRepository;
 
 	public WorkingCalendarController(WorkingCalendarEntryRepository entryRepository,
-			AcademicYearRepository academicYearRepository, CampusRepository campusRepository) {
+			AcademicYearRepository academicYearRepository, CampusRepository campusRepository,
+			TimetableSubstitutionRepository substitutionRepository) {
 		this.entryRepository = entryRepository;
 		this.academicYearRepository = academicYearRepository;
 		this.campusRepository = campusRepository;
+		this.substitutionRepository = substitutionRepository;
 	}
 
 	@GetMapping
@@ -69,6 +74,15 @@ public class WorkingCalendarController {
 				: entryRepository.existsByAcademicYearIdAndDateAndCampusId(academicYear.getId(), request.date(), campus.getId());
 		if (taken) {
 			throw new IllegalStateException("A working calendar rule already exists for " + request.date());
+		}
+		if (type == WorkingCalendarEntryType.HOLIDAY) {
+			long booked = substitutionRepository.findByOrganisationIdAndDate(TenantContext.getOrganisationId(), request.date()).stream()
+					.filter(sub -> campus == null || campus.getId().equals(sub.getEntry().getSection().getSchoolClass().getCampus().getId()))
+					.count();
+			if (booked > 0) {
+				throw new IllegalStateException(booked + " substitution(s) are already booked on " + request.date()
+						+ " - remove them before marking it a holiday");
+			}
 		}
 		WorkingCalendarEntry entry = new WorkingCalendarEntry(academicYear, campus, request.date(), request.label(), type);
 		return WorkingCalendarEntryResponse.from(entryRepository.save(entry));

@@ -12,7 +12,9 @@ function isoDate(date: Date): string {
 
 /** The next few weeks' holidays, so staff can tell at a glance which days are leave and which
  * are already days off. Weekly offs are left out - they're the normal week, not news. */
-export function UpcomingDaysOff({ campusId, days = 60 }: { campusId?: number | null; days?: number }) {
+/** `variant="list"` shows one row per holiday (date, then name) for a full-width panel; the default
+ * chips suit a narrow dashboard card. */
+export function UpcomingDaysOff({ campusId, days = 60, variant = "chips" }: { campusId?: number | null; days?: number; variant?: "chips" | "list" }) {
 	const [holidays, setHolidays] = useState<CalendarNonWorkingDay[] | null>(null);
 
 	useEffect(() => {
@@ -27,13 +29,28 @@ export function UpcomingDaysOff({ campusId, days = 60 }: { campusId?: number | n
 	if (!holidays) return null;
 	return (
 		<Box>
-			<Typography variant="subtitle2" gutterBottom>
+			<Typography variant={variant === "list" ? "subtitle1" : "subtitle2"} sx={{ fontWeight: 600 }} gutterBottom>
 				Upcoming holidays (next {days} days)
 			</Typography>
 			{holidays.length === 0 ? (
 				<Typography variant="body2" color="text.secondary">
 					No holidays declared in this period.
 				</Typography>
+			) : variant === "list" ? (
+				<Box component="ul" sx={{ listStyle: "none", m: 0, p: 0 }}>
+					{holidays.map((day) => (
+						<Box
+							component="li"
+							key={day.date}
+							sx={{ display: "flex", gap: 3, py: 1, borderBottom: 1, borderColor: "divider", "&:last-of-type": { borderBottom: 0 } }}
+						>
+							<Typography variant="body2" sx={{ minWidth: 110, color: "text.secondary" }}>
+								{formatCalendarDate(day.date)}
+							</Typography>
+							<Typography variant="body2">{day.label}</Typography>
+						</Box>
+					))}
+				</Box>
 			) : (
 				<Box sx={{ display: "flex", flexWrap: "wrap", gap: 1 }}>
 					{holidays.map((day) => (

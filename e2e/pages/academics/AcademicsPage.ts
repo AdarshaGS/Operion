@@ -49,12 +49,11 @@ export class AcademicsPage {
 		await this.classRow(name).click();
 	}
 
-	async addSubject(input: { name: string; code: string; elective?: boolean }) {
+	async addSubject(input: { name: string; code: string }) {
 		await this.openMore("Subject catalogue");
 		await this.page.getByRole("button", { name: "Add subject" }).click();
 		await this.page.getByLabel("Name").fill(input.name);
 		await this.page.getByLabel("Code").fill(input.code);
-		if (input.elective) await this.page.getByRole("checkbox", { name: "Elective" }).check();
 		await this.page.getByRole("button", { name: "Add", exact: true }).click();
 	}
 

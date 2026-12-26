@@ -10,9 +10,8 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
-/** Catalog of subjects a school teaches, org-scoped, not year-scoped. Mandatory/elective
- * is a per-class fact (see {@link ClassSubject#isMandatory()}), not a catalog one - a
- * subject can be mandatory in one grade and elective in another - so it doesn't live here. */
+/** Catalog of subjects a school teaches, org-scoped, not year-scoped. Which classes
+ * teach a subject is a per-class fact (see {@link ClassSubject}), not a catalog one. */
 @Getter
 @Entity
 @Table(name = "subjects")

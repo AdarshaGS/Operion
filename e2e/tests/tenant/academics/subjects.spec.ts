@@ -6,7 +6,7 @@ test("creating a subject and toggling its status through the real UI", async ({ 
 	const academics = new AcademicsPage(page);
 	await academics.open();
 
-	await academics.addSubject({ name, code: `UIS${Date.now() % 100000}`, elective: true });
+	await academics.addSubject({ name, code: `UIS${Date.now() % 100000}` });
 	await expect(academics.subjectRow(name)).toBeVisible();
 	await expect(academics.subjectRow(name)).toContainText("ACTIVE");
 

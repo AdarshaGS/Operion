@@ -7,6 +7,7 @@ import com.operion.common.imports.ImportRowResult;
 import com.operion.common.imports.ImportRowStatus;
 import com.operion.organisation.AcademicYear;
 import com.operion.organisation.AcademicYearRepository;
+import com.operion.student.AdmissionEnrollmentPort;
 import com.operion.student.Student;
 import com.operion.student.StudentEnrollment;
 import com.operion.student.StudentEnrollmentRepository;
@@ -31,16 +32,19 @@ public class StudentEnrolmentRowImportService {
 	private final SectionRepository sectionRepository;
 	private final StudentEnrollmentRepository studentEnrollmentRepository;
 	private final StudentService studentService;
+	private final AdmissionEnrollmentPort admissionEnrollmentPort;
 
 	public StudentEnrolmentRowImportService(StudentRepository studentRepository, AcademicYearRepository academicYearRepository,
 			SchoolClassRepository schoolClassRepository, SectionRepository sectionRepository,
-			StudentEnrollmentRepository studentEnrollmentRepository, StudentService studentService) {
+			StudentEnrollmentRepository studentEnrollmentRepository, StudentService studentService,
+			AdmissionEnrollmentPort admissionEnrollmentPort) {
 		this.studentRepository = studentRepository;
 		this.academicYearRepository = academicYearRepository;
 		this.schoolClassRepository = schoolClassRepository;
 		this.sectionRepository = sectionRepository;
 		this.studentEnrollmentRepository = studentEnrollmentRepository;
 		this.studentService = studentService;
+		this.admissionEnrollmentPort = admissionEnrollmentPort;
 	}
 
 	@Transactional(propagation = Propagation.REQUIRES_NEW)
@@ -74,6 +78,7 @@ public class StudentEnrolmentRowImportService {
 		}
 
 		StudentEnrollment enrollment = studentService.enroll(student, academicYear, section, rollNumber, enrolledDate);
+		admissionEnrollmentPort.applyClassFees(enrollment);
 		return new ImportRowResult(rowNumber, ImportRowStatus.IMPORTED, "Enrolled", enrollment.getId());
 	}
 

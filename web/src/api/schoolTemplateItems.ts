@@ -14,7 +14,8 @@ export type SchoolTemplateItemCategory =
 	| "SECTION"
 	| "SUBJECT"
 	| "GRADING_BAND"
-	| "CERTIFICATE_TYPE";
+	| "CERTIFICATE_TYPE"
+	| "HOLIDAY";
 
 export interface SchoolTemplateItemResponse {
 	id: number;

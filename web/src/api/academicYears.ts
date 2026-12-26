@@ -31,6 +31,34 @@ export function closeAcademicYear(id: number): Promise<AcademicYearResponse> {
 	return api.post<AcademicYearResponse>(`/api/v1/academic-years/${id}/close`);
 }
 
+export interface AcademicTermRequest {
+	name: string;
+	sequenceNo: number;
+	startDate: string;
+	endDate: string;
+}
+
+export interface AcademicTermResponse extends AcademicTermRequest {
+	id: number;
+	academicYearId: number;
+}
+
+export function listAcademicTerms(yearId: number): Promise<AcademicTermResponse[]> {
+	return api.get<AcademicTermResponse[]>(`/api/v1/academic-years/${yearId}/terms`);
+}
+
+export function createAcademicTerm(yearId: number, request: AcademicTermRequest): Promise<AcademicTermResponse> {
+	return api.post<AcademicTermResponse>(`/api/v1/academic-years/${yearId}/terms`, request);
+}
+
+export function updateAcademicTerm(yearId: number, termId: number, request: AcademicTermRequest): Promise<AcademicTermResponse> {
+	return api.put<AcademicTermResponse>(`/api/v1/academic-years/${yearId}/terms/${termId}`, request);
+}
+
+export function deleteAcademicTerm(yearId: number, termId: number): Promise<void> {
+	return api.delete<void>(`/api/v1/academic-years/${yearId}/terms/${termId}`);
+}
+
 export interface RolloverStepOption {
 	key: string;
 	label: string;

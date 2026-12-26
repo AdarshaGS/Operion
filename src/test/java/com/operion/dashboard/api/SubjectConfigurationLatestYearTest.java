@@ -92,7 +92,7 @@ class SubjectConfigurationLatestYearTest {
 	private SchoolClass classIn(AcademicYear year, boolean withSubject) {
 		SchoolClass schoolClass = schoolClassRepository.save(new SchoolClass(year, campus, grade, null));
 		if (withSubject) {
-			classSubjectRepository.save(new ClassSubject(schoolClass, subject, true));
+			classSubjectRepository.save(new ClassSubject(schoolClass, subject));
 		}
 		return schoolClass;
 	}

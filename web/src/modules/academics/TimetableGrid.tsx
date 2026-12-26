@@ -37,19 +37,21 @@ interface TimetableGridProps {
 	onCellClick?: (day: string, period: PeriodResponse, entry: TimetableEntryResponse | undefined) => void;
 	/** Forces the Sunday column on - the builder needs it to place the first Sunday slot. */
 	showSunday?: boolean;
+	/** Weekday to day-off label; read-only portal views grey that column. */
+	dayOffs?: Record<string, string>;
 }
 
 /** Shared weekly timetable behind the section timetable (#213/#214) and teacher timetable
  * (#215) - and the portal tiles that reuse it later. The viewer picks the layout (table,
  * week calendar, single day, or list) and the choice is remembered per browser. Every layout
  * honours onCellClick, so the builder works in all of them. */
-export function TimetableGrid({ periods, entries, renderEntry, onCellClick, showSunday }: TimetableGridProps) {
+export function TimetableGrid({ periods, entries, renderEntry, onCellClick, showSunday, dayOffs }: TimetableGridProps) {
 	const [mode, setMode] = useState<ViewMode>(loadViewMode);
 	const days = showSunday || entries.some((entry) => entry.dayOfWeek === "SUNDAY") ? [...BASE_DAYS, "SUNDAY"] : BASE_DAYS;
 	// One school day reads in ordinal order; periods drawn from several school days (a teacher who teaches two class groups) read by the clock.
 	const mixedDays = new Set(periods.map((p) => p.templateId)).size > 1;
 	const ordered = [...periods].sort((a, b) => (mixedDays ? a.startTime.localeCompare(b.startTime) || a.ordinal - b.ordinal : a.ordinal - b.ordinal));
-	const viewProps = { periods: ordered, entries, days, renderEntry, onCellClick };
+	const viewProps = { periods: ordered, entries, days, renderEntry, onCellClick, dayOffs };
 
 	function handleModeChange(next: ViewMode | null) {
 		if (!next) return;

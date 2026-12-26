@@ -10,6 +10,7 @@ import { listUncoveredSlots } from "../../api/timetable";
 import { useCan } from "../../auth/useCan";
 import { useSelectedCampusId } from "../../layout/selectedCampus";
 import { resolveTab, type AcademicsGroup } from "./academicsTabs";
+import { ConflictsPanel } from "./ConflictsPanel";
 import { GradeLevelsPanel } from "./GradeLevelsPanel";
 import { PeriodsPanel } from "./PeriodsPanel";
 import { RoomsPanel } from "./RoomsPanel";
@@ -94,11 +95,14 @@ export function AcademicsPage() {
 					>
 						<ToggleButton value="timetable">Timetable</ToggleButton>
 						<ToggleButton value="cover">Cover</ToggleButton>
+						{canViewTimetable && <ToggleButton value="conflicts">Conflicts</ToggleButton>}
 					</ToggleButtonGroup>
 
 					{tab === "timetable" && (
 						<SectionScopedPicker noun="its timetable" render={(sectionId, classId) => <SectionTimetablePanel sectionId={sectionId} classId={classId} />} />
 					)}
+
+					{tab === "conflicts" && canViewTimetable && <ConflictsPanel />}
 
 					{tab === "cover" && (
 						<Stack spacing={2}>
