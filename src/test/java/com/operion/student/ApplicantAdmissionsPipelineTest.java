@@ -29,6 +29,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.ObjectMapper;
@@ -39,6 +41,16 @@ import tools.jackson.databind.ObjectMapper;
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 class ApplicantAdmissionsPipelineTest {
 
+	@Autowired
+	private com.operion.organisation.AcademicYearRepository academicYearRepository;
+	@Autowired
+	private com.operion.academic.SectionRepository sectionRepository;
+	@Autowired
+	private StudentEnrollmentRepository enrollmentRepository;
+	@Autowired
+	private ApplicantAssessmentRepository assessmentRepository;
+	@Autowired
+	private AdmissionSettingsRepository settingsRepository;
 	@Autowired
 	private OrganisationRepository organisationRepository;
 	@Autowired
@@ -52,14 +64,22 @@ class ApplicantAdmissionsPipelineTest {
 	@Autowired
 	private AuditLogRepository auditLogRepository;
 
+	@Autowired
+	private ApplicantStageHistoryRepository historyRepository;
+	@Autowired
+	private PlatformTransactionManager transactionManager;
+
+	private TransactionTemplate tx;
 	private ApplicantService applicantService;
 	private ApplicantInquiryService inquiryService;
 	private PublicAdmissionInquiryController controller;
 
 	@BeforeEach
 	void setUp() {
-		applicantService = new ApplicantService(applicantRepository, null, applicantDocumentRepository,
-				new AuditLogService(auditLogRepository, new ObjectMapper()));
+		applicantService = ApplicantServiceTestFactory.buildTransactional(applicantRepository, null, applicantDocumentRepository,
+				new AuditLogService(auditLogRepository, new ObjectMapper()), null, historyRepository,
+				academicYearRepository, sectionRepository, enrollmentRepository, assessmentRepository, settingsRepository, transactionManager);
+		tx = new TransactionTemplate(transactionManager);
 		inquiryService = new ApplicantInquiryService(personRepository, applicantRepository, gradeLevelRepository);
 		controller = new PublicAdmissionInquiryController(organisationRepository, gradeLevelRepository, inquiryService,
 				new InquiryRateLimiter(), new ClientIpResolver(""));
@@ -80,6 +100,18 @@ class ApplicantAdmissionsPipelineTest {
 		return inquiryService.submit("Asha", "Rao", LocalDate.of(2018, 4, 2), "F", null, "Mr Rao", "9999999999", null, null);
 	}
 
+	private Applicant start(Applicant a) {
+		return tx.execute(s -> applicantService.startReview(a));
+	}
+
+	private Applicant rej(Applicant a, String reason) {
+		return tx.execute(s -> applicantService.reject(a, reason));
+	}
+
+	private Applicant move(Applicant a, ApplicantStatus to, String reason) {
+		return tx.execute(s -> applicantService.transition(a, to, reason, "n"));
+	}
+
 	private ApplicantStatus statusOf(Applicant applicant) {
 		return applicantRepository.findById(applicant.getId()).orElseThrow().getStatus();
 	}
@@ -88,16 +120,16 @@ class ApplicantAdmissionsPipelineTest {
 	void legalTransitionsPersist() {
 		org("pipe-legal");
 		Applicant a = newApplicant();
-		applicantService.startReview(a);
-		assertThat(statusOf(a)).isEqualTo(ApplicantStatus.UNDER_REVIEW);
-		applicantService.reject(a, "No seats");
+		start(a);
+		assertThat(statusOf(a)).isEqualTo(ApplicantStatus.APPLICATION);
+		rej(a, "No seats");
 		Applicant reloaded = applicantRepository.findById(a.getId()).orElseThrow();
 		assertThat(reloaded.getStatus()).isEqualTo(ApplicantStatus.REJECTED);
 		assertThat(reloaded.getRejectionReason()).isEqualTo("No seats");
 		assertThat(reloaded.getReviewedAt()).isNotNull();
 
 		Applicant direct = newApplicant();
-		applicantService.reject(direct, "Out of catchment");
+		rej(direct, "Out of catchment");
 		assertThat(statusOf(direct)).isEqualTo(ApplicantStatus.REJECTED);
 	}
 
@@ -105,16 +137,16 @@ class ApplicantAdmissionsPipelineTest {
 	void illegalTransitionsAreRejected() {
 		org("pipe-illegal");
 		Applicant reviewing = newApplicant();
-		applicantService.startReview(reviewing);
-		assertThatThrownBy(() -> applicantService.startReview(reviewing)).isInstanceOf(IllegalStateException.class);
-		assertThat(statusOf(reviewing)).isEqualTo(ApplicantStatus.UNDER_REVIEW);
+		start(reviewing);
+		assertThatThrownBy(() -> start(reviewing)).isInstanceOf(IllegalStateException.class);
+		assertThat(statusOf(reviewing)).isEqualTo(ApplicantStatus.APPLICATION);
 
 		Applicant rejected = newApplicant();
-		assertThatThrownBy(() -> applicantService.reject(rejected, " ")).isInstanceOf(IllegalStateException.class);
-		assertThat(statusOf(rejected)).isEqualTo(ApplicantStatus.INQUIRY);
-		applicantService.reject(rejected, "reason");
-		assertThatThrownBy(() -> applicantService.startReview(rejected)).isInstanceOf(IllegalStateException.class);
-		assertThatThrownBy(() -> applicantService.reject(rejected, "again")).isInstanceOf(IllegalStateException.class);
+		assertThatThrownBy(() -> rej(rejected, " ")).isInstanceOf(IllegalStateException.class);
+		assertThat(statusOf(rejected)).isEqualTo(ApplicantStatus.ENQUIRY);
+		rej(rejected, "reason");
+		assertThatThrownBy(() -> start(rejected)).isInstanceOf(IllegalStateException.class);
+		assertThatThrownBy(() -> rej(rejected, "again")).isInstanceOf(IllegalStateException.class);
 		assertThat(statusOf(rejected)).isEqualTo(ApplicantStatus.REJECTED);
 	}
 
@@ -136,7 +168,7 @@ class ApplicantAdmissionsPipelineTest {
 		TenantContext.set(a.getId(), null);
 		assertThat(applicantRepository.count()).isEqualTo(1);
 		Applicant stored = applicantRepository.findById(created.get("id")).orElseThrow();
-		assertThat(stored.getStatus()).isEqualTo(ApplicantStatus.INQUIRY);
+		assertThat(stored.getStatus()).isEqualTo(ApplicantStatus.ENQUIRY);
 		assertThat(stored.getOrganisationId()).isEqualTo(a.getId());
 		assertThat(stored.getDesiredGrade().getName()).isEqualTo("Grade 1");
 		assertThat(stored.getGuardianName()).isEqualTo("Mr Rao");
@@ -181,11 +213,11 @@ class ApplicantAdmissionsPipelineTest {
 		Applicant one = newApplicant();
 		Applicant two = newApplicant();
 		newApplicant();
-		applicantService.startReview(one);
-		applicantService.reject(two, "x");
+		start(one);
+		rej(two, "x");
 
-		assertThat(applicantService.statusCounts()).containsEntry("ALL", 3L).containsEntry("INQUIRY", 1L)
-				.containsEntry("UNDER_REVIEW", 1L).containsEntry("CONVERTED", 0L).containsEntry("REJECTED", 1L);
+		assertThat(applicantService.statusCounts()).containsEntry("ALL", 3L).containsEntry("ENQUIRY", 1L)
+				.containsEntry("APPLICATION", 1L).containsEntry("CONVERTED", 0L).containsEntry("REJECTED", 1L);
 
 		assertThat(applicantService.documents(one.getId())).hasSize(5).containsEntry("PHOTO", false);
 		applicantService.updateDocuments(one, Map.of("PHOTO", true, "ADDRESS_PROOF", true));
@@ -195,5 +227,93 @@ class ApplicantAdmissionsPipelineTest {
 		assertThat(applicantDocumentRepository.findByApplicantId(one.getId())).hasSize(2);
 		assertThatThrownBy(() -> applicantService.updateDocuments(one, Map.of("BOGUS", true)))
 				.isInstanceOf(InvalidRequestException.class);
+	}
+
+	@Test
+	void documentChecklistIsRefusedOnClosedApplicantsAndKeepsConcurrentStatusChange() {
+		org("pipe-doc-lock");
+		Applicant closed = newApplicant();
+		rej(closed, "x");
+		assertThatThrownBy(() -> tx.execute(s -> applicantService.updateDocuments(closed, Map.of("PHOTO", true))))
+				.isInstanceOf(IllegalStateException.class);
+
+		Applicant stale = newApplicant();
+		start(stale);
+		// The stale snapshot still says APPLICATION; the row has since moved on.
+		move(stale, ApplicantStatus.WAITLISTED, "full");
+		tx.execute(s -> applicantService.updateDocuments(stale, Map.of("PHOTO", true)));
+		assertThat(statusOf(stale)).isEqualTo(ApplicantStatus.WAITLISTED);
+		assertThat(applicantService.documents(stale.getId())).containsEntry("PHOTO", true);
+	}
+
+	@Test
+	void allowedMovesSucceedAndWriteHistoryAndAudit() {
+		org("pipe-moves");
+		Applicant a = newApplicant();
+		move(a, ApplicantStatus.APPLICATION, null);
+		move(a, ApplicantStatus.ASSESSMENT, null);
+		move(a, ApplicantStatus.OFFERED, null);
+		move(a, ApplicantStatus.WAITLISTED, "full");
+		move(a, ApplicantStatus.OFFERED, null);
+		move(a, ApplicantStatus.WITHDRAWN, "moved city");
+		assertThat(statusOf(a)).isEqualTo(ApplicantStatus.WITHDRAWN);
+		var history = applicantService.history(a.getId());
+		assertThat(history).hasSize(6);
+		assertThat(history.get(0).getFromStatus()).isEqualTo(ApplicantStatus.ENQUIRY);
+		assertThat(history.get(5).getToStatus()).isEqualTo(ApplicantStatus.WITHDRAWN);
+		assertThat(history.get(5).getReason()).isEqualTo("moved city");
+		assertThat(auditLogRepository.findAll()).filteredOn(l -> "APPLICANT_STAGE_CHANGED".equals(l.getAction())
+				&& "Applicant".equals(l.getEntityType()) && a.getId().equals(l.getEntityId())).hasSize(6);
+
+		Applicant direct = newApplicant();
+		move(direct, ApplicantStatus.APPLICATION, null);
+		move(direct, ApplicantStatus.OFFERED, null);
+		assertThat(statusOf(direct)).isEqualTo(ApplicantStatus.OFFERED);
+	}
+
+	@Test
+	void disallowedMovesAreRejected() {
+		org("pipe-bad-moves");
+		Applicant a = newApplicant();
+		assertThatThrownBy(() -> move(a, ApplicantStatus.OFFERED, null)).isInstanceOf(IllegalStateException.class);
+		assertThatThrownBy(() -> move(a, ApplicantStatus.CONVERTED, null)).isInstanceOf(IllegalStateException.class);
+		assertThatThrownBy(() -> move(a, ApplicantStatus.ASSESSMENT, null)).isInstanceOf(IllegalStateException.class);
+		move(a, ApplicantStatus.APPLICATION, null);
+		assertThatThrownBy(() -> move(a, ApplicantStatus.ENQUIRY, null)).isInstanceOf(IllegalStateException.class);
+		move(a, ApplicantStatus.WAITLISTED, null);
+		assertThatThrownBy(() -> move(a, ApplicantStatus.APPLICATION, null)).isInstanceOf(IllegalStateException.class);
+		assertThat(applicantService.history(a.getId())).hasSize(2);
+	}
+
+	@Test
+	void rejectAndWithdrawNeedAReason() {
+		org("pipe-reason");
+		Applicant a = newApplicant();
+		assertThatThrownBy(() -> move(a, ApplicantStatus.REJECTED, " ")).isInstanceOf(IllegalStateException.class);
+		assertThatThrownBy(() -> move(a, ApplicantStatus.WITHDRAWN, null)).isInstanceOf(IllegalStateException.class);
+		assertThat(statusOf(a)).isEqualTo(ApplicantStatus.ENQUIRY);
+		assertThat(applicantService.history(a.getId())).isEmpty();
+		move(a, ApplicantStatus.REJECTED, "no seats");
+		assertThatThrownBy(() -> move(a, ApplicantStatus.WAITLISTED, null)).isInstanceOf(IllegalStateException.class);
+	}
+
+	@Test
+	void convertRequiresOffered() {
+		org("pipe-convert");
+		Applicant a = newApplicant();
+		assertThatThrownBy(() -> applicantService.convert(a, "ADM-1", LocalDate.now(), null, null, null, null, null, null,
+				null, null, null, null, null)).isInstanceOf(IllegalStateException.class);
+		assertThat(statusOf(a)).isEqualTo(ApplicantStatus.ENQUIRY);
+	}
+
+	@Test
+	void aliasesMapToTransitions() {
+		org("pipe-alias");
+		Applicant a = newApplicant();
+		start(a);
+		assertThat(applicantService.history(a.getId())).extracting(h -> h.getToStatus()).containsExactly(ApplicantStatus.APPLICATION);
+		rej(a, "nope");
+		assertThat(applicantService.history(a.getId())).hasSize(2);
+		assertThat(newApplicant().getStatus()).isEqualTo(ApplicantStatus.ENQUIRY);
 	}
 }

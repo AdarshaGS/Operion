@@ -1,7 +1,7 @@
 // Playbook demo story 1: "New student joins" - enquiry -> convert to student -> student
 // record -> guardians & documents. Also the Admissions / Student module claims.
 import { test, expect } from "@playwright/test";
-import { addStudent, createWorld, get, makeUser, must, patch, post, put, uid, type World } from "../../../api/pb-helpers";
+import { addStudent, createWorld, get, makeUser, must, patch, post, put, uid, uploadAsset, type World } from "../../../api/pb-helpers";
 import { createPerson } from "../../../api/organisations";
 
 let w: World;
@@ -19,25 +19,80 @@ async function newApplicant(label = "Enq") {
 	return { person, applicant };
 }
 
+/** Finds a freshly submitted ENQUIRY applicant by first name. The list is newest-first and the backend clamps size
+ * to 100, so page through (bounded) rather than asking for a huge page. */
+async function findEnquiryByFirstName(first: string) {
+	for (let page = 0; page < 5; page++) {
+		const list = await get(`/api/v1/applicants?status=ENQUIRY&size=100&page=${page}`, w.ownerToken);
+		expect(list.status).toBe(200);
+		const row = list.body.content.find((a: any) => a.firstName === first);
+		if (row) return row;
+		if (page + 1 >= list.body.totalPages) break;
+	}
+	return undefined;
+}
+
+/** Public enquiry form is the only way guardian name/phone get onto an applicant (CreateApplicantRequest has no
+ * guardian fields), and it is rate-limited to 10 per client+slug per hour - use it only where guardians matter. */
+async function publicApplicant(label = "Pub") {
+	const first = `${label}${uid("")}`;
+	const submit = await post(`/api/v1/public/orgs/${w.slug}/admission-inquiries`, undefined, {
+		firstName: first,
+		lastName: "Parent",
+		dateOfBirth: "2017-03-03",
+		gender: "FEMALE",
+		guardianName: "Pat Parent",
+		guardianPhone: "9876543210",
+		guardianEmail: "pat@example.org",
+		website: "",
+	});
+	expect(submit.status).toBeLessThan(300);
+	const row = await findEnquiryByFirstName(first);
+	expect(row).toBeTruthy();
+	return row;
+}
+
+async function moveTo(id: number, toStatus: string) {
+	return must(post(`/api/v1/applicants/${id}/transitions`, w.ownerToken, { toStatus }), `transition to ${toStatus}`);
+}
+
+async function uploadAndVerifyDocs(id: number, types = ["BIRTH_CERTIFICATE", "ADDRESS_PROOF", "PHOTO"]) {
+	for (const docType of types) {
+		const fileReference = await uploadAsset(w.ownerToken, `${docType.toLowerCase()}.png`);
+		const doc = await must(
+			post(`/api/v1/applicants/${id}/documents`, w.ownerToken, { docType, fileReference, fileName: `${docType.toLowerCase()}.png`, mimeType: "image/png" }),
+			`upload ${docType}`,
+		);
+		await must(patch(`/api/v1/applicants/${id}/documents/${doc.id}/verify`, w.ownerToken, { verificationStatus: "VERIFIED" }), `verify ${docType}`);
+	}
+}
+
+/** Walks a public-form applicant ENQUIRY -> APPLICATION -> OFFERED and verifies it, ready to convert. */
+async function readyToConvert() {
+	const applicant = await publicApplicant("Cnv");
+	await moveTo(applicant.id, "APPLICATION");
+	await moveTo(applicant.id, "OFFERED");
+	await uploadAndVerifyDocs(applicant.id);
+	await must(post(`/api/v1/applicants/${applicant.id}/verify`, w.ownerToken, { notes: "pb" }), "verify applicant");
+	return applicant;
+}
+
+const convertBody = () => ({ admissionNumber: `ADM-${uid("")}`.toUpperCase(), admissionDate: "2026-06-01" });
+
 test.describe("Story 1: new student joins", () => {
 	test("enquiry is recorded and listed with status counts", async () => {
 		const { applicant } = await newApplicant();
-		expect(applicant.status).toBe("INQUIRY");
-		const list = await get(`/api/v1/applicants?status=INQUIRY&size=100`, w.ownerToken);
+		expect(applicant.status).toBe("ENQUIRY");
+		const list = await get(`/api/v1/applicants?status=ENQUIRY&size=100`, w.ownerToken);
 		expect(list.status).toBe(200);
 		expect(list.body.content.some((a: any) => a.id === applicant.id)).toBe(true);
 		const counts = await get("/api/v1/applicants/status-counts", w.ownerToken);
 		expect(counts.status).toBe(200);
 	});
 
-	test("enquiry -> review -> convert creates a student record linked back to the applicant", async () => {
-		const { applicant } = await newApplicant();
-		const review = await post(`/api/v1/applicants/${applicant.id}/start-review`, w.ownerToken);
-		expect(review.status).toBe(200);
-		const convert = await post(`/api/v1/applicants/${applicant.id}/convert`, w.ownerToken, {
-			admissionNumber: `ADM-${uid("")}`.toUpperCase(),
-			admissionDate: "2026-06-01",
-		});
+	test("enquiry -> application -> offered -> verified -> convert creates a student linked back to the applicant", async () => {
+		const applicant = await readyToConvert();
+		const convert = await post(`/api/v1/applicants/${applicant.id}/convert`, w.ownerToken, convertBody());
 		expect(convert.status).toBe(200);
 		const studentId = convert.body.id;
 		expect(studentId).toBeTruthy();
@@ -52,11 +107,119 @@ test.describe("Story 1: new student joins", () => {
 		expect(student.body.personId ?? student.body.person?.id).toBe(applicant.personId);
 	});
 
-	test("an applicant cannot be converted twice", async () => {
+	test("convert before the applicant is OFFERED and verified is refused", async () => {
 		const { applicant } = await newApplicant();
-		const body = { admissionNumber: `ADM-${uid("")}`.toUpperCase(), admissionDate: "2026-06-01" };
-		expect((await post(`/api/v1/applicants/${applicant.id}/convert`, w.ownerToken, body)).status).toBe(200);
-		const again = await post(`/api/v1/applicants/${applicant.id}/convert`, w.ownerToken, { ...body, admissionNumber: `ADM-${uid("")}`.toUpperCase() });
+		const early = await post(`/api/v1/applicants/${applicant.id}/convert`, w.ownerToken, convertBody());
+		expect(early.status).toBeGreaterThanOrEqual(400);
+		expect(early.status).toBeLessThan(500);
+
+		const { applicant: pub } = await newApplicant("Unv");
+		await moveTo(pub.id, "APPLICATION");
+		await moveTo(pub.id, "OFFERED");
+		const unverified = await post(`/api/v1/applicants/${pub.id}/convert`, w.ownerToken, convertBody());
+		expect(unverified.status).toBeGreaterThanOrEqual(400);
+		expect(unverified.status).toBeLessThan(500);
+	});
+
+	test("verify fails with 409 until the checklist passes, then the checklist reports verified", async () => {
+		const { applicant } = await newApplicant("Vfy");
+		await moveTo(applicant.id, "APPLICATION");
+		const failed = await post(`/api/v1/applicants/${applicant.id}/verify`, w.ownerToken, {});
+		expect(failed.status).toBe(409);
+		const before = await get(`/api/v1/applicants/${applicant.id}/verification`, w.ownerToken);
+		expect(before.status).toBe(200);
+		expect(before.body.allPassed).toBe(false);
+		expect(before.body.verified).toBe(false);
+
+		await uploadAndVerifyDocs(applicant.id);
+		const ok = await post(`/api/v1/applicants/${applicant.id}/verify`, w.ownerToken, { notes: "all sighted" });
+		expect(ok.status).toBe(200);
+		expect(ok.body.verified).toBe(true);
+		const after = await get(`/api/v1/applicants/${applicant.id}/verification`, w.ownerToken);
+		expect(after.body.allPassed).toBe(true);
+		expect(after.body.verified).toBe(true);
+	});
+
+	test("a pending (unverified) document file keeps the checklist failing", async () => {
+		const { applicant } = await newApplicant("Pen");
+		await uploadAndVerifyDocs(applicant.id, ["BIRTH_CERTIFICATE", "ADDRESS_PROOF"]);
+		const fileReference = await uploadAsset(w.ownerToken, "photo.png");
+		const doc = await post(`/api/v1/applicants/${applicant.id}/documents`, w.ownerToken, { docType: "PHOTO", fileReference, fileName: "photo.png", mimeType: "image/png" });
+		expect(doc.status).toBe(200);
+		expect((await post(`/api/v1/applicants/${applicant.id}/verify`, w.ownerToken, {})).status).toBe(409);
+		const files = await get(`/api/v1/applicants/${applicant.id}/documents/files`, w.ownerToken);
+		expect(files.status).toBe(200);
+		expect(files.body.length).toBe(3);
+	});
+
+	test("stage history has one row per move", async () => {
+		const { applicant } = await newApplicant("Hst");
+		await moveTo(applicant.id, "APPLICATION");
+		await moveTo(applicant.id, "ASSESSMENT");
+		await moveTo(applicant.id, "OFFERED");
+		const history = await get(`/api/v1/applicants/${applicant.id}/history`, w.ownerToken);
+		expect(history.status).toBe(200);
+		const moves = history.body.filter((h: any) => h.fromStatus != null).map((h: any) => `${h.fromStatus}>${h.toStatus}`);
+		expect(moves).toEqual(["ENQUIRY>APPLICATION", "APPLICATION>ASSESSMENT", "ASSESSMENT>OFFERED"]);
+	});
+
+	test("an illegal stage jump is refused", async () => {
+		const { applicant } = await newApplicant();
+		const jump = await post(`/api/v1/applicants/${applicant.id}/transitions`, w.ownerToken, { toStatus: "OFFERED" });
+		expect(jump.status).toBeGreaterThanOrEqual(400);
+		expect(jump.status).toBeLessThan(500);
+	});
+
+	test("assessment can be recorded and read back", async () => {
+		const { applicant } = await newApplicant("Asm");
+		await moveTo(applicant.id, "APPLICATION");
+		await moveTo(applicant.id, "ASSESSMENT");
+		const saved = await put(`/api/v1/applicants/${applicant.id}/assessment`, w.ownerToken, {
+			assessedOn: "2026-05-25",
+			outcome: "PASS",
+			remarks: "good",
+			components: [
+				{ name: "Maths", score: 40, maxScore: 50 },
+				{ name: "English", score: 35, maxScore: 50 },
+			],
+		});
+		expect(saved.status).toBe(200);
+		const read = await get(`/api/v1/applicants/${applicant.id}/assessment`, w.ownerToken);
+		expect(read.status).toBe(200);
+		expect(JSON.stringify(read.body)).toContain("PASS");
+	});
+
+	test("admission fee is informational: recorded, but conversion works without it", async () => {
+		const withFee = await readyToConvert();
+		const fee = await put(`/api/v1/applicants/${withFee.id}/admission-fee`, w.ownerToken, { amount: 500, mode: "CASH", reference: "RCPT-1", paidOn: "2026-05-28" });
+		expect(fee.status).toBe(200);
+		// recording the fee must not undo verification; convert without having recorded any fee on a second applicant
+		const noFee = await readyToConvert();
+		expect((await post(`/api/v1/applicants/${noFee.id}/convert`, w.ownerToken, convertBody())).status).toBe(200);
+	});
+
+	test("follow-ups can be logged and show in the due list", async () => {
+		const { applicant } = await newApplicant("Fup");
+		const log = await post(`/api/v1/applicants/${applicant.id}/follow-ups`, w.ownerToken, {
+			followUpDate: "2026-05-21",
+			channel: "CALL",
+			notes: "called parent",
+			outcome: "will visit",
+			nextFollowUpDate: "2026-05-22",
+		});
+		expect(log.status).toBe(200);
+		const list = await get(`/api/v1/applicants/${applicant.id}/follow-ups`, w.ownerToken);
+		expect(list.status).toBe(200);
+		expect(list.body).toHaveLength(1);
+		const due = await get("/api/v1/applicants/follow-ups/due?asOf=2026-06-01", w.ownerToken);
+		expect(due.status).toBe(200);
+		expect(due.body.some((a: any) => a.id === applicant.id)).toBe(true);
+	});
+
+	test("an applicant cannot be converted twice", async () => {
+		const applicant = await readyToConvert();
+		expect((await post(`/api/v1/applicants/${applicant.id}/convert`, w.ownerToken, convertBody())).status).toBe(200);
+		const again = await post(`/api/v1/applicants/${applicant.id}/convert`, w.ownerToken, convertBody());
 		expect(again.status).toBeGreaterThanOrEqual(400);
 		expect(again.status).toBeLessThan(500);
 	});
@@ -98,8 +261,7 @@ test.describe("Story 1: new student joins", () => {
 			website: "",
 		});
 		expect(submit.status).toBeLessThan(300);
-		const list = await get("/api/v1/applicants?size=200", w.ownerToken);
-		expect(list.body.content.some((a: any) => a.firstName === first)).toBe(true);
+		expect(await findEnquiryByFirstName(first)).toBeTruthy();
 	});
 
 	test("student record can be fetched, searched and patched", async () => {

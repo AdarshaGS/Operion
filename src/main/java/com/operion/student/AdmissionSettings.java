@@ -28,6 +28,10 @@ public class AdmissionSettings extends TenantScopedEntity {
 	@Column(name = "fee_clearance_mode", nullable = false, length = 20)
 	private AdmissionFeeClearanceMode feeClearanceMode;
 
+	/** When true, an offer can only be made to an applicant whose entrance assessment outcome is PASS. */
+	@Column(name = "assessment_required", nullable = false)
+	private boolean assessmentRequired;
+
 	public AdmissionSettings() {
 		this.feeClearanceMode = DEFAULT_FEE_CLEARANCE_MODE;
 	}

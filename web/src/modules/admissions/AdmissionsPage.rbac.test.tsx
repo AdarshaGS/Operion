@@ -9,8 +9,7 @@ vi.mock("../../api/admissions", async (importOriginal) => ({
 	listAdmissionApplicants: vi.fn(),
 	getApplicantDocuments: vi.fn(),
 	saveApplicantDocuments: vi.fn(),
-	startApplicantReview: vi.fn(),
-	rejectApplicantWithReason: vi.fn(),
+	transitionApplicant: vi.fn(),
 }));
 vi.mock("../../api/applicants", () => ({ convertApplicant: vi.fn(), inquireApplicant: vi.fn() }));
 vi.mock("../../api/persons", async (importOriginal) => ({
@@ -38,7 +37,7 @@ function renderPage() {
 
 beforeEach(() => {
 	vi.clearAllMocks();
-	vi.mocked(getAdmissionStatusCounts).mockResolvedValue({ ALL: 1, INQUIRY: 1, UNDER_REVIEW: 0, CONVERTED: 0, REJECTED: 0 });
+	vi.mocked(getAdmissionStatusCounts).mockResolvedValue({ ALL: 1, ENQUIRY: 1, APPLICATION: 0, ASSESSMENT: 0, OFFERED: 0, WAITLISTED: 0, CONVERTED: 0, REJECTED: 0, WITHDRAWN: 0 });
 	vi.mocked(listAdmissionApplicants).mockResolvedValue({
 		content: [
 			{
@@ -49,7 +48,7 @@ beforeEach(() => {
 				guardianName: "Ravi Nair",
 				guardianPhone: null,
 				guardianEmail: null,
-				status: "INQUIRY",
+				status: "ENQUIRY",
 				inquiryDate: "2026-02-01",
 				rejectionReason: null,
 			},
@@ -63,15 +62,13 @@ beforeEach(() => {
 });
 
 describe("AdmissionsPage RBAC", () => {
-	it("shows Add applicant, Start review, Approve and Reject with STUDENT_MANAGE", async () => {
+	it("shows Add applicant and Move to with STUDENT_MANAGE", async () => {
 		grant("STUDENT_VIEW", "STUDENT_MANAGE");
 		renderPage();
 
 		expect(await screen.findByText("Meera Nair")).toBeInTheDocument();
 		expect(screen.getByRole("button", { name: /add applicant/i })).toBeInTheDocument();
-		expect(screen.getByRole("button", { name: /start review/i })).toBeInTheDocument();
-		expect(screen.getByRole("button", { name: /^approve$/i })).toBeInTheDocument();
-		expect(screen.getByRole("button", { name: /^reject$/i })).toBeInTheDocument();
+		expect(screen.getByRole("button", { name: /move to/i })).toBeInTheDocument();
 	});
 
 	it("hides the mutating row actions with STUDENT_VIEW only, keeping the read-only Documents button", async () => {
@@ -81,9 +78,8 @@ describe("AdmissionsPage RBAC", () => {
 		expect(await screen.findByText("Meera Nair")).toBeInTheDocument();
 		expect(screen.getByRole("button", { name: /^documents$/i })).toBeInTheDocument();
 		expect(screen.queryByRole("button", { name: /add applicant/i })).not.toBeInTheDocument();
-		expect(screen.queryByRole("button", { name: /start review/i })).not.toBeInTheDocument();
-		expect(screen.queryByRole("button", { name: /^approve$/i })).not.toBeInTheDocument();
-		expect(screen.queryByRole("button", { name: /^reject$/i })).not.toBeInTheDocument();
+		expect(screen.queryByRole("button", { name: /move to/i })).not.toBeInTheDocument();
+		expect(screen.queryByRole("button", { name: /^admit$/i })).not.toBeInTheDocument();
 	});
 
 	it("opens the documents checklist read-only (no Save, checkboxes disabled) with STUDENT_VIEW only", async () => {

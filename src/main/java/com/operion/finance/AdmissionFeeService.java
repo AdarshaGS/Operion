@@ -21,6 +21,8 @@ import com.operion.student.FeeClearanceStatus;
 import com.operion.student.Student;
 import com.operion.student.StudentEnrollment;
 import com.operion.student.StudentService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -40,6 +42,8 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Service
 public class AdmissionFeeService implements AdmissionEnrollmentPort {
+
+	private static final Logger log = LoggerFactory.getLogger(AdmissionFeeService.class);
 
 	private final StudentService studentService;
 	private final FeeService feeService;
@@ -81,6 +85,44 @@ public class AdmissionFeeService implements AdmissionEnrollmentPort {
 		}
 		clearanceService.applyAtEnrollment(enrollment);
 		return enrollment;
+	}
+
+	/**
+	 * Assign-only: every active required, non-transport structure of the enrolment's class and year that is not
+	 * already active on it. No invoice, no clearance change - used by promotion and CSV import. A structure that
+	 * cannot be assigned is skipped and logged so a bulk run never fails because of one fee.
+	 */
+	@Override
+	@Transactional
+	public void applyClassFees(StudentEnrollment enrollment) {
+		if (!moduleAccessService.isEnabled(TenantContext.getOrganisationId(), AppModule.FEES)) {
+			return;
+		}
+		if (enrollment.getAcademicYear().isClosed()) {
+			log.warn("Class fees not applied to enrollment {}: academic year is closed", enrollment.getId());
+			return;
+		}
+		List<Long> alreadyAssigned = studentFeeAssignmentRepository
+				.findByStudentEnrollmentIdAndStatus(enrollment.getId(), StudentFeeAssignmentStatus.ACTIVE).stream()
+				.map(a -> a.getFeeStructure().getId()).toList();
+		for (FeeStructure structure : requiredStructures(enrollment.getAcademicYear(), enrollment.getSection().getSchoolClass())) {
+			if (alreadyAssigned.contains(structure.getId())) {
+				continue;
+			}
+			try {
+				feeService.assignFee(enrollment, structure, null, null, null);
+			} catch (RuntimeException ex) {
+				log.warn("Class fee structure {} not applied to enrollment {}: {}", structure.getId(), enrollment.getId(), ex.getMessage());
+			}
+		}
+	}
+
+	@Override
+	@Transactional(readOnly = true)
+	public List<String> appliedFeeNames(StudentEnrollment enrollment) {
+		return studentFeeAssignmentRepository
+				.findByStudentEnrollmentIdAndStatus(enrollment.getId(), StudentFeeAssignmentStatus.ACTIVE).stream()
+				.map(a -> a.getFeeStructure().getFeeCategory().getName()).toList();
 	}
 
 	/** What enrolling into this year and class would charge up front - empty while the workflow is inactive. */
@@ -138,7 +180,7 @@ public class AdmissionFeeService implements AdmissionEnrollmentPort {
 		}
 	}
 
-	/** Active structures, in id order, of the class and year's active groups whose category is flagged and active. */
+	/** Active structures, in id order, of the class and year's active groups whose category is flagged, active and not a transport category. */
 	private List<FeeStructure> requiredStructures(AcademicYear academicYear, SchoolClass schoolClass) {
 		List<FeeStructure> structures = new ArrayList<>();
 		for (FeeStructureGroup group : feeStructureGroupRepository.findByAcademicYearIdAndSchoolClassId(academicYear.getId(), schoolClass.getId())) {
@@ -148,6 +190,7 @@ public class AdmissionFeeService implements AdmissionEnrollmentPort {
 			for (FeeStructure structure : feeStructureRepository.findByFeeStructureGroupId(group.getId())) {
 				FeeCategory category = structure.getFeeCategory();
 				if (structure.getStatus() == FeeStructureStatus.ACTIVE && category.isRequiredAtAdmission()
+						&& category.getCategoryType() != FeeCategoryType.TRANSPORT
 						&& category.getStatus() == FeeCategoryStatus.ACTIVE) {
 					structures.add(structure);
 				}

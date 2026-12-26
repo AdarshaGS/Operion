@@ -1,5 +1,6 @@
 package com.operion.student;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 
@@ -67,12 +68,48 @@ public class Applicant extends TenantScopedEntity {
 	@Column(name = "reviewed_at")
 	private Instant reviewedAt;
 
+	@Column(name = "target_academic_year_id")
+	private Long targetAcademicYearId;
+
+	@Column(name = "waitlist_position")
+	private Integer waitlistPosition;
+
+	@Column(name = "next_follow_up_date")
+	private LocalDate nextFollowUpDate;
+
+	@Column(name = "follow_up_owner_id")
+	private Long followUpOwnerId;
+
+	@Column(name = "verified_by_user_id")
+	private Long verifiedByUserId;
+
+	@Column(name = "verified_at")
+	private Instant verifiedAt;
+
+	@Column(name = "admission_fee_amount", precision = 12, scale = 2)
+	private BigDecimal admissionFeeAmount;
+
+	@Column(name = "admission_fee_mode", length = 30)
+	private String admissionFeeMode;
+
+	@Column(name = "admission_fee_reference", length = 100)
+	private String admissionFeeReference;
+
+	@Column(name = "admission_fee_paid_on")
+	private LocalDate admissionFeePaidOn;
+
+	@Column(name = "admission_fee_recorded_by_user_id")
+	private Long admissionFeeRecordedByUserId;
+
+	@Column(name = "verification_notes", length = 1000)
+	private String verificationNotes;
+
 	public Applicant(Person person, LocalDate inquiryDate, String source, String notes) {
 		this.person = person;
 		this.inquiryDate = inquiryDate;
 		this.source = source;
 		this.notes = notes;
-		this.status = ApplicantStatus.INQUIRY;
+		this.status = ApplicantStatus.ENQUIRY;
 	}
 
 	public void recordInquiryDetails(GradeLevel desiredGrade, String guardianName, String guardianPhone, String guardianEmail) {
@@ -80,32 +117,71 @@ public class Applicant extends TenantScopedEntity {
 		this.guardianName = guardianName;
 		this.guardianPhone = guardianPhone;
 		this.guardianEmail = guardianEmail;
+		clearVerification();
 	}
 
-	public void startReview() {
-		if (status != ApplicantStatus.INQUIRY) {
-			throw new IllegalStateException("Only an applicant still at inquiry can be moved to review");
-		}
-		this.status = ApplicantStatus.UNDER_REVIEW;
-		this.reviewedAt = Instant.now();
+	public boolean isVerified() {
+		return verifiedAt != null;
 	}
 
-	public void reject(String reason) {
-		if (status != ApplicantStatus.INQUIRY && status != ApplicantStatus.UNDER_REVIEW) {
-			throw new IllegalStateException("Only an applicant at inquiry or under review can be rejected");
+	public void markVerified(Long userId, String notes) {
+		this.verifiedByUserId = userId;
+		this.verifiedAt = Instant.now();
+		this.verificationNotes = notes;
+	}
+
+	/** Any later change to what was verified invalidates the verification. */
+	public void clearVerification() {
+		this.verifiedByUserId = null;
+		this.verifiedAt = null;
+		this.verificationNotes = null;
+	}
+
+	/** Informational only: never consulted when converting. */
+	public void recordAdmissionFee(BigDecimal amount, String mode, String reference, LocalDate paidOn, Long userId) {
+		this.admissionFeeAmount = amount;
+		this.admissionFeeMode = mode;
+		this.admissionFeeReference = reference;
+		this.admissionFeePaidOn = paidOn;
+		this.admissionFeeRecordedByUserId = userId;
+	}
+
+	/**
+	 * The one stage-move method, checked against {@link ApplicantStatus#allowedNext()}. CONVERTED is never reachable
+	 * here - see {@link #markConverted()}.
+	 */
+	public void transitionTo(ApplicantStatus to, String reason) {
+		if (!status.allowedNext().contains(to)) {
+			throw new IllegalStateException("An applicant at " + status + " cannot move to " + to);
 		}
-		if (reason == null || reason.isBlank()) {
-			throw new IllegalStateException("A rejection reason is required");
+		boolean closing = to == ApplicantStatus.REJECTED || to == ApplicantStatus.WITHDRAWN;
+		if (closing && (reason == null || reason.isBlank())) {
+			throw new IllegalStateException("A reason is required to " + (to == ApplicantStatus.REJECTED ? "reject" : "withdraw"));
 		}
-		this.status = ApplicantStatus.REJECTED;
-		this.rejectionReason = reason.trim();
+		this.status = to;
 		this.reviewedAt = Instant.now();
+		if (to == ApplicantStatus.REJECTED) {
+			this.rejectionReason = reason.trim();
+		}
 	}
 
 	public void markConverted() {
-		if (status != ApplicantStatus.INQUIRY && status != ApplicantStatus.UNDER_REVIEW) {
-			throw new IllegalStateException("Only an applicant at inquiry or under review can be converted");
+		if (status != ApplicantStatus.OFFERED) {
+			throw new IllegalStateException("Only an applicant with an offer can be converted");
 		}
 		this.status = ApplicantStatus.CONVERTED;
+	}
+
+	public void scheduleFollowUp(LocalDate nextFollowUpDate, Long ownerId) {
+		this.nextFollowUpDate = nextFollowUpDate;
+		this.followUpOwnerId = ownerId;
+	}
+
+	public void assignWaitlistPosition(Integer position) {
+		this.waitlistPosition = position;
+	}
+
+	public void assignTargetAcademicYear(Long academicYearId) {
+		this.targetAcademicYearId = academicYearId;
 	}
 }

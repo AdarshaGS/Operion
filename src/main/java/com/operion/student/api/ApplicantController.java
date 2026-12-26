@@ -4,7 +4,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 
+import com.operion.academic.Section;
+import com.operion.academic.SectionRepository;
 import com.operion.common.api.PageResponse;
+import com.operion.organisation.AcademicYear;
+import com.operion.organisation.AcademicYearRepository;
 import com.operion.authorization.RequirePermission;
 import com.operion.common.EnumParam;
 import com.operion.identity.Person;
@@ -39,9 +43,14 @@ public class ApplicantController {
 	private final ApplicantRepository applicantRepository;
 	private final PersonRepository personRepository;
 	private final StudentRepository studentRepository;
+	private final AcademicYearRepository academicYearRepository;
+	private final SectionRepository sectionRepository;
 
 	public ApplicantController(ApplicantService applicantService, ApplicantRepository applicantRepository,
-			PersonRepository personRepository, StudentRepository studentRepository) {
+			PersonRepository personRepository, StudentRepository studentRepository,
+			AcademicYearRepository academicYearRepository, SectionRepository sectionRepository) {
+		this.academicYearRepository = academicYearRepository;
+		this.sectionRepository = sectionRepository;
 		this.studentRepository = studentRepository;
 		this.applicantService = applicantService;
 		this.applicantRepository = applicantRepository;
@@ -56,7 +65,8 @@ public class ApplicantController {
 		if (studentRepository.findByPersonId(person.getId()).isPresent()) {
 			throw new IllegalStateException("This person is already a student");
 		}
-		Applicant applicant = applicantService.inquire(person, request.inquiryDate(), request.source(), request.notes());
+		Applicant applicant = applicantService.inquire(person, request.inquiryDate(), request.source(), request.notes(),
+				request.targetAcademicYearId());
 		return ApplicantResponse.from(applicant);
 	}
 
@@ -94,6 +104,19 @@ public class ApplicantController {
 		return ApplicantResponse.from(applicantService.reject(findOrThrow(id), request.reason()));
 	}
 
+	@PostMapping("/{id}/transitions")
+	@RequirePermission("STUDENT_MANAGE")
+	public ApplicantResponse transition(@PathVariable Long id, @Valid @RequestBody TransitionApplicantRequest request) {
+		return ApplicantResponse.from(
+				applicantService.transition(findOrThrow(id), request.toStatus(), request.reason(), request.notes()));
+	}
+
+	@GetMapping("/{id}/history")
+	public List<ApplicantStageHistoryResponse> history(@PathVariable Long id) {
+		findOrThrow(id);
+		return applicantService.history(id).stream().map(ApplicantStageHistoryResponse::from).toList();
+	}
+
 	@GetMapping("/{id}/documents")
 	public List<ApplicantDocumentEntry> documents(@PathVariable Long id) {
 		findOrThrow(id);
@@ -116,13 +139,29 @@ public class ApplicantController {
 
 	@PostMapping("/{id}/convert")
 	@RequirePermission("STUDENT_MANAGE")
-	public StudentResponse convert(@PathVariable Long id, @Valid @RequestBody ConvertApplicantRequest request) {
+	public ConvertApplicantResponse convert(@PathVariable Long id, @Valid @RequestBody ConvertApplicantRequest request) {
 		Applicant applicant = findOrThrow(id);
-		Student student = applicantService.convert(applicant, request.admissionNumber(), request.admissionDate(),
-				request.admissionSource(), request.previousSchool(), request.tcNumber(), request.entranceScore(),
-				request.bloodGroup(), request.category(), request.nationality(), request.remarks(),
-				request.medicalAlerts(), request.emergencyContactName(), request.emergencyContactPhone());
-		return StudentResponse.from(student);
+		if (request.sectionId() == null) {
+			Student student = applicantService.convert(applicant, request.admissionNumber(), request.admissionDate(),
+					request.admissionSource(), request.previousSchool(), request.tcNumber(), request.entranceScore(),
+					request.bloodGroup(), request.category(), request.nationality(), request.remarks(),
+					request.medicalAlerts(), request.emergencyContactName(), request.emergencyContactPhone());
+			return new ConvertApplicantResponse(StudentResponse.from(student), null, List.of());
+		}
+		Section section = sectionRepository.findById(request.sectionId())
+				.orElseThrow(() -> new IllegalArgumentException("No section with id " + request.sectionId()));
+		AcademicYear academicYear = request.academicYearId() != null
+				? academicYearRepository.findById(request.academicYearId())
+						.orElseThrow(() -> new IllegalArgumentException("No academic year with id " + request.academicYearId()))
+				: academicYearRepository.findByCurrentTrue()
+						.orElseThrow(() -> new IllegalArgumentException("No current academic year; pick one to enrol into"));
+		ApplicantService.Admitted admitted = applicantService.convertAndEnroll(applicant, request.admissionNumber(),
+				request.admissionDate(), request.admissionSource(), request.previousSchool(), request.tcNumber(),
+				request.entranceScore(), request.bloodGroup(), request.category(), request.nationality(), request.remarks(),
+				request.medicalAlerts(), request.emergencyContactName(), request.emergencyContactPhone(), academicYear,
+				section, request.rollNumber());
+		return new ConvertApplicantResponse(StudentResponse.from(admitted.student()),
+				StudentEnrollmentResponse.from(admitted.enrollment()), admitted.feesApplied());
 	}
 
 	private Applicant findOrThrow(Long id) {

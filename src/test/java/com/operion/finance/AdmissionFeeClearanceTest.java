@@ -42,6 +42,11 @@ import com.operion.organisation.Campus;
 import com.operion.organisation.CampusRepository;
 import com.operion.organisation.Organisation;
 import com.operion.organisation.OrganisationRepository;
+import com.operion.student.Applicant;
+import com.operion.student.ApplicantRepository;
+import com.operion.student.ApplicantDocumentRepository;
+import com.operion.student.ApplicantService;
+import com.operion.student.ApplicantStatus;
 import com.operion.student.AdmissionFeeClearanceMode;
 import com.operion.student.AdmissionSettings;
 import com.operion.student.AdmissionSettingsRepository;
@@ -89,6 +94,21 @@ class AdmissionFeeClearanceTest {
 		}
 
 		@Bean
+		ApplicantService applicantService(ApplicantRepository applicantRepository, StudentService studentService,
+				ApplicantDocumentRepository applicantDocumentRepository, AuditLogService auditLogService,
+				AdmissionFeeService admissionFeeService,
+				com.operion.student.ApplicantStageHistoryRepository applicantStageHistoryRepository,
+				AcademicYearRepository academicYearRepository, com.operion.academic.SectionRepository sectionRepository,
+				StudentEnrollmentRepository studentEnrollmentRepository,
+				com.operion.student.ApplicantAssessmentRepository assessmentRepository,
+				AdmissionSettingsRepository settingsRepository) {
+			return com.operion.student.ApplicantServiceTestFactory.build(applicantRepository, studentService,
+					applicantDocumentRepository, auditLogService, admissionFeeService, applicantStageHistoryRepository,
+					academicYearRepository, sectionRepository, studentEnrollmentRepository, assessmentRepository,
+					settingsRepository);
+		}
+
+		@Bean
 		StudentService studentService(StudentRepository studentRepository, StudentEnrollmentRepository studentEnrollmentRepository,
 				StudentDocumentRepository studentDocumentRepository, StudentExitRepository studentExitRepository,
 				SectionRepository sectionRepository, GradeLevelRepository gradeLevelRepository, StudentIdGenerator studentIdGenerator,
@@ -117,6 +137,10 @@ class AdmissionFeeClearanceTest {
 	@Autowired private StudentFeeAssignmentRepository studentFeeAssignmentRepository;
 	@Autowired private InvoiceRepository invoiceRepository;
 	@Autowired private FeeCategoryRepository feeCategoryRepository;
+	@Autowired private ApplicantService applicantService;
+	@Autowired private ApplicantRepository applicantRepository;
+	@Autowired private ApplicantDocumentRepository applicantDocumentRepository;
+	@Autowired private StudentRepository studentRepository;
 
 	private Organisation organisation;
 	private AcademicYear year;
@@ -221,6 +245,7 @@ class AdmissionFeeClearanceTest {
 	// 2
 	@Test
 	void modeOffEnrolsPlainlyWithNothingAssigned() {
+		setMode(AdmissionFeeClearanceMode.OFF);
 		StudentEnrollment enrollment = enrol(admit());
 		assertThat(statusOf(enrollment)).isEqualTo(FeeClearanceStatus.NOT_REQUIRED);
 		assertThat(studentFeeAssignmentRepository.findByStudentEnrollmentId(enrollment.getId())).isEmpty();
@@ -229,6 +254,87 @@ class AdmissionFeeClearanceTest {
 		StudentEnrollment explicitOff = enrol(admit());
 		assertThat(studentFeeAssignmentRepository.findByStudentEnrollmentId(explicitOff.getId())).isEmpty();
 		assertThat(admissionFeeService.preview(year, schoolClass).structures()).isEmpty();
+	}
+
+	// no admission_settings row means OFF (fee tracking is opt-in): enrolment applies no class fees
+	@Test
+	void noSettingsRowMeansNoFeesAreAppliedOnEnrolment() {
+		assertThat(admissionSettingsRepository.findByOrganisationId(organisation.getId())).isEmpty();
+		StudentEnrollment enrollment = enrol(admit());
+		assertThat(statusOf(enrollment)).isEqualTo(FeeClearanceStatus.NOT_REQUIRED);
+		assertThat(studentFeeAssignmentRepository.findByStudentEnrollmentId(enrollment.getId())).isEmpty();
+	}
+
+	private Applicant newApplicant() {
+		int n = ++sequence;
+		Person person = new Person("Applicant" + n, "Test");
+		person.setDateOfBirth(LocalDate.of(2018, 4, 2));
+		Applicant applicant = new Applicant(personRepository.save(person), LocalDate.of(2025, 4, 1), "WALK_IN", null);
+		applicant.recordInquiryDetails(null, "Guardian", "9999999999", null);
+		applicant.transitionTo(ApplicantStatus.APPLICATION, null);
+		applicant.transitionTo(ApplicantStatus.OFFERED, null);
+		applicant = applicantRepository.save(applicant);
+		// conversion re-runs the verification checklist, so the required documents must really be verified
+		int ref = 0;
+		for (String type : com.operion.student.ApplicantVerificationService.REQUIRED_DOCUMENT_TYPES) {
+			com.operion.student.ApplicantDocument document = com.operion.student.ApplicantDocument.upload(applicant, type,
+					"ref-" + n + "-" + (++ref), "doc.pdf", "application/pdf");
+			document.verify(com.operion.student.DocumentVerificationStatus.VERIFIED, null, 1L, java.time.Instant.now());
+			applicantDocumentRepository.save(document);
+		}
+		applicant.markVerified(1L, null);
+		return applicantRepository.save(applicant);
+	}
+
+	// #1: reject()/startReview() run their own transaction (the row lock needs one) when called with none open
+	@Test
+	void rejectAndStartReviewWorkWithoutAnOuterTransaction() {
+		Person person = personRepository.save(new Person("Tx", "Less"));
+		Applicant reviewed = applicantRepository.save(new Applicant(person, LocalDate.of(2025, 4, 1), "WALK_IN", null));
+		assertThat(applicantService.startReview(reviewed).getStatus()).isEqualTo(ApplicantStatus.APPLICATION);
+		assertThat(applicantService.reject(reviewed, "not eligible").getStatus()).isEqualTo(ApplicantStatus.REJECTED);
+		assertThat(applicantRepository.findById(reviewed.getId()).orElseThrow().getStatus()).isEqualTo(ApplicantStatus.REJECTED);
+	}
+
+	@Test
+	void approvingWithASectionAdmitsEnrolsAndAppliesFeesAndInvoice() {
+		setMode(AdmissionFeeClearanceMode.TRACK);
+		Applicant applicant = newApplicant();
+		ApplicantService.Admitted admitted = applicantService.convertAndEnroll(applicant, "ADM-" + System.nanoTime(), LocalDate.of(2025, 6, 1), null,
+				null, null, null, null, null, "Indian", null, null, null, null, year, section, 5);
+
+		assertThat(applicantRepository.findById(applicant.getId()).orElseThrow().getStatus()).isEqualTo(ApplicantStatus.CONVERTED);
+		assertThat(admitted.feesApplied()).containsExactlyInAnyOrder("Tuition Fee", "Admission Fee");
+		StudentEnrollment enrollment = reload(admitted.enrollment());
+		assertThat(enrollment.getSection().getId()).isEqualTo(section.getId());
+		assertThat(studentFeeAssignmentRepository.findByStudentEnrollmentId(enrollment.getId())).hasSize(2);
+		assertThat(admissionInvoices(enrollment)).hasSize(2);
+		assertThat(statusOf(enrollment)).isEqualTo(FeeClearanceStatus.PENDING);
+	}
+
+	@Test
+	void approvingWithoutASectionOnlyAdmits() {
+		Applicant applicant = newApplicant();
+		Student student = applicantService.convert(applicant, "ADM-" + System.nanoTime(), LocalDate.of(2025, 6, 1), null, null, null, null, null, null,
+				"Indian", null, null, null, null);
+		assertThat(applicantRepository.findById(applicant.getId()).orElseThrow().getStatus()).isEqualTo(ApplicantStatus.CONVERTED);
+		assertThat(studentEnrollmentRepository.findByStudentId(student.getId())).isEmpty();
+		assertThat(invoiceRepository.findAll()).isEmpty();
+	}
+
+	@Test
+	void aFailingEnrolmentRollsBackTheStudentAndTheApplicantStatus() {
+		Applicant applicant = newApplicant();
+		long studentsBefore = studentRepository.count();
+		// a closed year makes enrolment fail after the student was admitted
+		AcademicYear closed = academicYearRepository.findById(year.getId()).orElseThrow();
+		closed.close();
+		academicYearRepository.save(closed);
+
+		assertThatThrownBy(() -> applicantService.convertAndEnroll(applicant, "ADM-" + System.nanoTime(), LocalDate.of(2025, 6, 1), null, null, null,
+				null, null, null, "Indian", null, null, null, null, closed, section, 5)).isInstanceOf(RuntimeException.class);
+		assertThat(studentRepository.count()).isEqualTo(studentsBefore);
+		assertThat(applicantRepository.findById(applicant.getId()).orElseThrow().getStatus()).isNotEqualTo(ApplicantStatus.CONVERTED);
 	}
 
 	// 3
@@ -287,6 +393,7 @@ class AdmissionFeeClearanceTest {
 	// 6 - a fully discounted assignment that already exists (from before the exit) re-invoices at zero total
 	@Test
 	void aZeroTotalAdmissionInvoiceClearsImmediately() {
+		setMode(AdmissionFeeClearanceMode.OFF);
 		StudentEnrollment first = enrol(admit());
 		feeService.assignFee(first, admission, new BigDecimal("1000.00"), "Staff child", 42L);
 		feeService.assignFee(first, tuition, new BigDecimal("10000.00"), "Staff child", 42L);
@@ -666,5 +773,79 @@ class AdmissionFeeClearanceTest {
 			assertThat(found.getAnnotation(RequirePermission.class)).isNotNull();
 			assertThat(found.getAnnotation(RequirePermission.class).value()).isEqualTo("FEE_ADMISSION_CLEARANCE_OVERRIDE");
 		}
+	}
+
+	// applyClassFees: assign-only, used by promotion and CSV import
+	@Test
+	void applyClassFeesAssignsRequiredNonTransportStructuresWithoutInvoicesOrClearanceChange() {
+		feeService.createFeeStructure(group,
+				feeService.createCategory("SHUTTLE", "Shuttle", null, FeeCategoryType.TRANSPORT, true),
+				new BigDecimal("900.00"), List.of(new InstallmentInput(1, LocalDate.of(2025, 6, 10), new BigDecimal("900.00"))));
+		StudentEnrollment enrollment = studentService.enroll(admit(), year, section, 1, LocalDate.of(2025, 6, 1));
+
+		admissionFeeService.applyClassFees(enrollment);
+
+		assertThat(studentFeeAssignmentRepository.findByStudentEnrollmentId(enrollment.getId()))
+				.extracting(a -> a.getFeeStructure().getId()).containsExactlyInAnyOrder(tuition.getId(), admission.getId());
+		assertThat(invoiceRepository.findAll()).isEmpty();
+		assertThat(statusOf(enrollment)).isEqualTo(FeeClearanceStatus.NOT_REQUIRED);
+	}
+
+	@Test
+	void applyClassFeesIsIdempotentAndSkipsAStructureAlreadyAssignedByHand() {
+		StudentEnrollment enrollment = studentService.enroll(admit(), year, section, 1, LocalDate.of(2025, 6, 1));
+		feeService.assignFee(enrollment, tuition, new BigDecimal("500.00"), "Sibling", 42L);
+
+		admissionFeeService.applyClassFees(enrollment);
+		admissionFeeService.applyClassFees(enrollment);
+
+		List<StudentFeeAssignment> assignments = studentFeeAssignmentRepository.findByStudentEnrollmentId(enrollment.getId());
+		assertThat(assignments).hasSize(2);
+		assertThat(assignments).filteredOn(a -> a.getFeeStructure().getId().equals(tuition.getId()))
+				.singleElement().satisfies(a -> assertThat(a.getDiscountAmount()).isEqualByComparingTo("500.00"));
+	}
+
+	@Test
+	void applyClassFeesWithNoRequiredStructureIsANoOp() {
+		feeService.setCategoryRequiredAtAdmission(feeCategoryRepository.findAll().stream().filter(c -> c.getCode().equals("TUITION")).findFirst().orElseThrow(), false);
+		feeService.setCategoryRequiredAtAdmission(feeCategoryRepository.findAll().stream().filter(c -> c.getCode().equals("ADMISSION")).findFirst().orElseThrow(), false);
+		StudentEnrollment enrollment = studentService.enroll(admit(), year, section, 1, LocalDate.of(2025, 6, 1));
+
+		admissionFeeService.applyClassFees(enrollment);
+
+		assertThat(studentFeeAssignmentRepository.findByStudentEnrollmentId(enrollment.getId())).isEmpty();
+	}
+
+	@Test
+	void applyClassFeesIsANoOpWhenTheFeesModuleIsOff() {
+		moduleAccessService.setEnabled(organisation.getId(), AppModule.FEES, false, "test");
+		StudentEnrollment enrollment = studentService.enroll(admit(), year, section, 1, LocalDate.of(2025, 6, 1));
+
+		admissionFeeService.applyClassFees(enrollment);
+
+		assertThat(studentFeeAssignmentRepository.findByStudentEnrollmentId(enrollment.getId())).isEmpty();
+	}
+
+	@Test
+	void applyClassFeesAppliesRegardlessOfTheAdmissionMode() {
+		setMode(AdmissionFeeClearanceMode.OFF);
+		StudentEnrollment enrollment = studentService.enroll(admit(), year, section, 1, LocalDate.of(2025, 6, 1));
+
+		admissionFeeService.applyClassFees(enrollment);
+
+		assertThat(studentFeeAssignmentRepository.findByStudentEnrollmentId(enrollment.getId())).hasSize(2);
+	}
+
+	@Test
+	void enrolAndPreviewExcludeTransportCategoriesEvenWhenFlagged() {
+		setMode(AdmissionFeeClearanceMode.TRACK);
+		feeService.createFeeStructure(group,
+				feeService.createCategory("SHUTTLE", "Shuttle", null, FeeCategoryType.TRANSPORT, true),
+				new BigDecimal("900.00"), List.of(new InstallmentInput(1, LocalDate.of(2025, 6, 10), new BigDecimal("900.00"))));
+
+		StudentEnrollment enrollment = enrol(admit());
+
+		assertThat(studentFeeAssignmentRepository.findByStudentEnrollmentId(enrollment.getId())).hasSize(2);
+		assertThat(admissionFeeService.preview(year, schoolClass).structures()).hasSize(2);
 	}
 }

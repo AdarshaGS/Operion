@@ -5,10 +5,13 @@ export type AdmissionFeeClearanceMode = "OFF" | "TRACK" | "BLOCK";
 
 export interface AdmissionSettingsResponse {
 	feeClearanceMode: AdmissionFeeClearanceMode;
+	assessmentRequired?: boolean;
 }
 
 export interface UpdateAdmissionSettingsRequest {
 	feeClearanceMode: AdmissionFeeClearanceMode;
+	/** Omitted = leave the stored value unchanged. */
+	assessmentRequired?: boolean;
 }
 
 export function getAdmissionSettings(): Promise<AdmissionSettingsResponse> {

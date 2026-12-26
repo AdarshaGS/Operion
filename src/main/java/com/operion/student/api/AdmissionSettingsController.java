@@ -43,6 +43,9 @@ public class AdmissionSettingsController {
 		AdmissionSettings settings = admissionSettingsRepository.findByOrganisationId(TenantContext.getOrganisationId())
 				.orElseGet(AdmissionSettings::new);
 		settings.setFeeClearanceMode(EnumParam.parse(AdmissionFeeClearanceMode.class, request.feeClearanceMode()));
+		if (request.assessmentRequired() != null) {
+			settings.setAssessmentRequired(request.assessmentRequired());
+		}
 		return AdmissionSettingsResponse.from(admissionSettingsRepository.save(settings));
 	}
 }

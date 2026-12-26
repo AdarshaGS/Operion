@@ -77,6 +77,20 @@ export async function upload<T = any>(path: string, token: string, csv: string, 
 	return { status: response.status, ok: response.ok, body: parsed };
 }
 
+/** Multipart upload of a tiny PNG to the asset store; returns the opaque file reference. */
+export async function uploadAsset(token: string, filename = "doc.png"): Promise<string> {
+	const png = Buffer.from(
+		"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
+		"base64",
+	);
+	const form = new FormData();
+	form.append("file", new Blob([new Uint8Array(png)], { type: "image/png" }), filename);
+	const response = await fetch(`${API_BASE_URL}/api/v1/assets`, { method: "POST", headers: { Authorization: `Bearer ${token}` }, body: form });
+	const text = await response.text();
+	if (!response.ok) throw new Error(`ARRANGE FAILED (asset upload): HTTP ${response.status} ${text}`);
+	return JSON.parse(text).reference;
+}
+
 /** Throws unless 2xx - for arrange steps where a failure means the test setup (not the claim) is broken. */
 export async function must<T = any>(res: Promise<Res<T>>, what: string): Promise<T> {
 	const r = await res;

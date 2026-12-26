@@ -5,12 +5,15 @@ import type { FeeClearanceViewResponse } from "../../api/admission";
 import type { StudentEnrollmentResponse } from "../../api/enrollments";
 
 vi.mock("../../api/admission", () => ({ getFeeClearance: vi.fn() }));
+vi.mock("../../api/admissions", () => ({ getStudentAdmissionFeeRecord: vi.fn() }));
 vi.mock("../fees/CollectFeeDialog", () => ({
 	CollectFeeDialog: ({ open, target }: { open: boolean; target?: { studentEnrollmentId: number } | null }) =>
 		open ? <div>Collect dialog for enrollment {target?.studentEnrollmentId}</div> : null,
 }));
 
 import { getFeeClearance } from "../../api/admission";
+import { getStudentAdmissionFeeRecord } from "../../api/admissions";
+import { ApiError } from "../../api/client";
 import { AdmissionFeeCard } from "./AdmissionFeeCard";
 
 const ENROLLMENT: StudentEnrollmentResponse = {
@@ -47,7 +50,10 @@ function grant(...codes: string[]) {
 	} as unknown as ReturnType<typeof AuthContext.useAuth>);
 }
 
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+	vi.clearAllMocks();
+	vi.mocked(getStudentAdmissionFeeRecord).mockResolvedValue({ amount: null, mode: null, reference: null, paidOn: null });
+});
 afterEach(() => vi.restoreAllMocks());
 
 describe("AdmissionFeeCard", () => {
@@ -116,5 +122,50 @@ describe("AdmissionFeeCard", () => {
 		render(<AdmissionFeeCard enrollment={{ ...ENROLLMENT, feeClearanceStatus: "NOT_REQUIRED" }} />);
 
 		expect(await screen.findByText("No admission fee")).toBeInTheDocument();
+	});
+});
+
+describe("AdmissionFeeCard applicant-stage fee", () => {
+	it("shows the fee noted when the student was an applicant, labelled for records only", async () => {
+		grant("FEE_VIEW");
+		vi.mocked(getFeeClearance).mockResolvedValue(PENDING);
+		vi.mocked(getStudentAdmissionFeeRecord).mockResolvedValue({ amount: 5000, mode: "UPI", reference: "TXN9", paidOn: "2026-05-20" });
+		render(<AdmissionFeeCard enrollment={ENROLLMENT} />);
+
+		const line = await screen.findByTestId("applicant-admission-fee");
+		expect(line).toHaveTextContent(/Paid at admission: ₹5,000 via UPI on 20 May 2026, ref TXN9 \(for records only\)/);
+	});
+
+	it("shows no such line when no applicant fee was recorded", async () => {
+		grant("FEE_VIEW");
+		vi.mocked(getFeeClearance).mockResolvedValue(PENDING);
+		render(<AdmissionFeeCard enrollment={ENROLLMENT} />);
+
+		await screen.findByText("Admission fee pending");
+		await waitFor(() => expect(getStudentAdmissionFeeRecord).toHaveBeenCalledWith(31));
+		expect(screen.queryByTestId("applicant-admission-fee")).not.toBeInTheDocument();
+	});
+
+	it("shows the readable payment mode, not the raw enum", async () => {
+		grant("FEE_VIEW");
+		vi.mocked(getFeeClearance).mockResolvedValue(PENDING);
+		vi.mocked(getStudentAdmissionFeeRecord).mockResolvedValue({ amount: 5000, mode: "BANK_TRANSFER", reference: null, paidOn: null });
+		render(<AdmissionFeeCard enrollment={ENROLLMENT} />);
+
+		const line = await screen.findByTestId("applicant-admission-fee");
+		expect(line).toHaveTextContent("via Bank transfer");
+		expect(line).not.toHaveTextContent("BANK_TRANSFER");
+	});
+
+	it("hides the line without an error when the record endpoint returns 403", async () => {
+		grant("FEE_VIEW");
+		vi.mocked(getFeeClearance).mockResolvedValue(PENDING);
+		vi.mocked(getStudentAdmissionFeeRecord).mockRejectedValue(new ApiError(403, "Forbidden"));
+		render(<AdmissionFeeCard enrollment={ENROLLMENT} />);
+
+		await screen.findByText("Admission fee pending");
+		await waitFor(() => expect(getStudentAdmissionFeeRecord).toHaveBeenCalled());
+		expect(screen.queryByTestId("applicant-admission-fee")).not.toBeInTheDocument();
+		expect(screen.queryByText("Forbidden")).not.toBeInTheDocument();
 	});
 });

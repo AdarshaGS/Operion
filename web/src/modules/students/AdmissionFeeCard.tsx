@@ -15,9 +15,11 @@ import AddIcon from "@mui/icons-material/Add";
 import CheckCircleIcon from "@mui/icons-material/CheckCircle";
 import RadioButtonUncheckedIcon from "@mui/icons-material/RadioButtonUnchecked";
 import { getFeeClearance, type FeeClearanceStatus, type FeeClearanceStepKey, type FeeClearanceViewResponse } from "../../api/admission";
+import { getStudentAdmissionFeeRecord, type StudentAdmissionFeeRecord } from "../../api/admissions";
 import { ApiError } from "../../api/client";
 import type { StudentEnrollmentResponse } from "../../api/enrollments";
 import { Can } from "../../auth/Can";
+import { feeModeLabel } from "../admissions/feeModes";
 import { CollectFeeDialog } from "../fees/CollectFeeDialog";
 
 const STEP_LABEL: Record<FeeClearanceStepKey, string> = {
@@ -63,6 +65,7 @@ interface Props {
 export function AdmissionFeeCard({ enrollment, onChanged }: Props) {
 	const [view, setView] = useState<FeeClearanceViewResponse | null>(null);
 	const [error, setError] = useState<string | null>(null);
+	const [applicantFee, setApplicantFee] = useState<StudentAdmissionFeeRecord | null>(null);
 	const [collectOpen, setCollectOpen] = useState(false);
 	// True when the dialog was opened by "Assign fee" (jump to the assign form) rather than "Collect".
 	const [assignMode, setAssignMode] = useState(false);
@@ -78,6 +81,31 @@ export function AdmissionFeeCard({ enrollment, onChanged }: Props) {
 
 	useEffect(load, [load]);
 
+	// Fee noted at the applicant stage - informational only. The endpoint needs a fee-view permission, so a 403 (or any
+	// failed read) just hides the line - never an error.
+	useEffect(() => {
+		let cancelled = false;
+		getStudentAdmissionFeeRecord(enrollment.studentId)
+			.then((record) => {
+				if (!cancelled) setApplicantFee(record?.amount != null ? record : null);
+			})
+			.catch(() => {
+				if (!cancelled) setApplicantFee(null);
+			});
+		return () => {
+			cancelled = true;
+		};
+	}, [enrollment.studentId]);
+
+	const applicantFeeLine = applicantFee && applicantFee.amount != null && (
+		<Typography variant="body2" color="text.secondary" data-testid="applicant-admission-fee">
+			Paid at admission: {currency(applicantFee.amount)}
+			{applicantFee.mode ? ` via ${feeModeLabel(applicantFee.mode)}` : ""}
+			{applicantFee.paidOn ? ` on ${formatDate(applicantFee.paidOn)}` : ""}
+			{applicantFee.reference ? `, ref ${applicantFee.reference}` : ""} (for records only)
+		</Typography>
+	);
+
 	function closeCollect() {
 		setCollectOpen(false);
 		load();
@@ -88,7 +116,7 @@ export function AdmissionFeeCard({ enrollment, onChanged }: Props) {
 		return <Alert severity="error">{error}</Alert>;
 	}
 	if (!view || (view.status === "NOT_REQUIRED" && view.mode === "OFF")) {
-		return null;
+		return applicantFeeLine ? <Paper sx={{ p: 3 }}>{applicantFeeLine}</Paper> : null;
 	}
 
 	return (
@@ -142,6 +170,8 @@ export function AdmissionFeeCard({ enrollment, onChanged }: Props) {
 						</Stack>
 					))}
 				</Stack>
+
+				{applicantFeeLine}
 
 				{view.invoices.length > 0 && (
 					<Table size="small">
