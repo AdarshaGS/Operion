@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
@@ -25,6 +25,7 @@ import { createOrganisation, listOrganisations, type CreateOrganisationRequest, 
 import { listPlans, type PlanResponse } from "./api/plans";
 import { PlatformApiError } from "./api/platformClient";
 import { PlatformPageTitle } from "./layout/PlatformPageTitle";
+import { SuccessStamp } from "../components/SuccessStamp";
 
 const STATUS_COLOR: Record<string, "success" | "warning" | "error" | "default"> = {
 	TRIAL: "warning",
@@ -103,6 +104,8 @@ export function OrganisationsPage() {
 	const [dialogOpen, setDialogOpen] = useState(false);
 	const [form, setForm] = useState(EMPTY_FORM);
 	const [submitting, setSubmitting] = useState(false);
+	const [createdName, setCreatedName] = useState<string | null>(null);
+	const clearStamp = useCallback(() => setCreatedName(null), []);
 
 	function refresh() {
 		listOrganisations()
@@ -123,8 +126,9 @@ export function OrganisationsPage() {
 		event.preventDefault();
 		setSubmitting(true);
 		try {
-			await createOrganisation(buildRequest(form));
+			const created = await createOrganisation(buildRequest(form));
 			setDialogOpen(false);
+			setCreatedName(created.name);
 			setForm(EMPTY_FORM);
 			refresh();
 		} catch (err) {
@@ -337,6 +341,7 @@ export function OrganisationsPage() {
 					</Button>
 				</DialogActions>
 			</Dialog>
+			{createdName && <SuccessStamp title="Organisation created" onDone={clearStamp} />}
 		</Stack>
 	);
 }
