@@ -64,12 +64,10 @@ describe("CompactFilterBar", () => {
 		await waitFor(() => expect(screen.queryByRole("dialog", { name: "Filters" })).not.toBeInTheDocument());
 	});
 
-	it("shows a removable chip per active filter", () => {
-		const onDelete = vi.fn();
-		renderBar({ activeFilters: [{ key: "status", label: "Status: Active", onDelete }] });
-		expect(screen.getByText("Status: Active")).toBeInTheDocument();
-		fireEvent.click(screen.getByRole("img", { name: "Remove filter Status: Active" }));
-		expect(onDelete).toHaveBeenCalledTimes(1);
+	it("does not spell out the applied filters, only counts them", () => {
+		renderBar({ activeFilters: [{ key: "status", label: "Status: Active", onDelete: () => {} }] });
+		expect(screen.getByRole("button", { name: "Filters, 1 active" })).toBeInTheDocument();
+		expect(screen.queryByText("Status: Active")).not.toBeInTheDocument();
 	});
 
 	it("shows Clear all only when something is active, and calls the handler", () => {
@@ -97,5 +95,27 @@ describe("CompactFilterBar", () => {
 		renderBar({ startSlot: <span>start-slot</span>, endSlot: <span>12 students</span> });
 		expect(screen.getByText("start-slot")).toBeInTheDocument();
 		expect(screen.getByText("12 students")).toBeInTheDocument();
+	});
+
+	it("iconOnly: the search icon expands into a focused input, which folds back only when empty", () => {
+		const { rerender } = renderBar({ iconOnly: true });
+		expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+		fireEvent.click(screen.getByRole("button", { name: "Search students" }));
+		const input = screen.getByRole("textbox", { name: "Search students" });
+		expect(input).toHaveFocus();
+		fireEvent.blur(input);
+		expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+
+		rerender(<CompactFilterBar iconOnly searchValue="asha" onSearchChange={() => {}} searchLabel="Search students" activeFilters={[]} />);
+		fireEvent.blur(screen.getByRole("textbox", { name: "Search students" }));
+		expect(screen.getByRole("textbox", { name: "Search students" })).toBeInTheDocument();
+	});
+
+	it("iconOnly: the filter icon has no text but still opens the filters", () => {
+		renderBar({ iconOnly: true });
+		const button = screen.getByRole("button", { name: "Filters" });
+		expect(button).toHaveTextContent("");
+		fireEvent.click(button);
+		expect(screen.getByLabelText("Status")).toBeInTheDocument();
 	});
 });

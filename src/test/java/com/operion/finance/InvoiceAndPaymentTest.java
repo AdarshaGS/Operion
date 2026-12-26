@@ -98,6 +98,12 @@ class InvoiceAndPaymentTest {
 	private PaymentRepository paymentRepository;
 
 	@Autowired
+	private RefundRepository refundRepository;
+
+	@Autowired
+	private AdjustmentRepository adjustmentRepository;
+
+	@Autowired
 	private PaymentAllocationRepository paymentAllocationRepository;
 
 	@Autowired
@@ -355,6 +361,90 @@ class InvoiceAndPaymentTest {
 		assertThat(invoiceRepository.findById(invoice.getId()).orElseThrow().getAmountPaid()).isEqualByComparingTo("1000.00");
 	}
 
+	@Autowired
+	private org.springframework.transaction.PlatformTransactionManager transactionManager;
+
+	@Autowired
+	private org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
+
+	/** Runs {@code first} and, before its transaction commits, starts {@code second} in another thread; returns what second threw. */
+	private Throwable overlapping(Runnable first, Runnable second) throws Exception {
+		Long organisationId = TenantContext.getOrganisationId();
+		java.util.concurrent.CompletableFuture<Throwable> outcome = new java.util.concurrent.CompletableFuture<>();
+		Thread thread = new Thread(() -> {
+			TenantContext.set(organisationId, null);
+			try {
+				second.run();
+				outcome.complete(null);
+			} catch (Throwable t) {
+				outcome.complete(t);
+			} finally {
+				TenantContext.clear();
+			}
+		});
+		new org.springframework.transaction.support.TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+			first.run();
+			thread.start();
+			org.awaitility.Awaitility.await().pollInSameThread().atMost(java.time.Duration.ofSeconds(15)).until(() -> jdbcTemplate.queryForObject(
+					"select count(*) from information_schema.sessions where blocker_id is not null", Integer.class) > 0);
+			assertThat(outcome).as("the second change waits for the first").isNotDone();
+		});
+		return outcome.get(20, java.util.concurrent.TimeUnit.SECONDS);
+	}
+
+	@Test
+	void aSecondRefundOfTheSameMoneyWaitsAndIsRefused() throws Exception {
+		Fixture fixture = setUpFixture("fee-refund-race-school", "ADM-330");
+		Invoice invoice = feeService.generateInvoice(fixture.assignment(), fixture.installments().get(0));
+		Payment payment = payOne(fixture, invoice, PaymentMethod.CASH, "4000.00");
+		Runnable refund = () -> feeService.recordRefund(payment, invoice, new BigDecimal("4000.00"), "Left", 9L, LocalDate.of(2025, 6, 25), null, null);
+
+		assertThat(overlapping(refund, refund)).isInstanceOf(InvalidRequestException.class).hasMessageContaining("exceeds");
+
+		assertThat(refundRepository.findByPaymentId(payment.getId())).hasSize(1);
+		assertThat(invoiceRepository.findById(invoice.getId()).orElseThrow().getAmountPaid()).isEqualByComparingTo("0.00");
+	}
+
+	@Test
+	void cancellingAPaymentSplitTwiceOverOneInvoiceTakesARefundOffOnce() {
+		Fixture fixture = setUpFixture("fee-split-cancel-school", "ADM-333");
+		Invoice invoice = feeService.generateInvoice(fixture.assignment(), fixture.installments().get(0));
+		Payment payment = feeService.recordPayment(fixture.academicYear(), new BigDecimal("3000.00"), PaymentMethod.CASH, LocalDate.of(2025, 6, 20), null,
+				List.of(new FeeService.AllocationInput(invoice.getId(), new BigDecimal("1000.00")),
+						new FeeService.AllocationInput(invoice.getId(), new BigDecimal("2000.00"))));
+		feeService.recordRefund(payment, invoice, new BigDecimal("500.00"), "Left", 9L, LocalDate.of(2025, 6, 25), null, null);
+
+		feeService.cancelPayment(payment, "Entered twice", 9L);
+
+		assertThat(invoiceRepository.findById(invoice.getId()).orElseThrow().getAmountPaid()).isEqualByComparingTo("0.00");
+	}
+
+	@Test
+	void cancellingDuringARefundReversesOnlyWhatIsLeft() throws Exception {
+		Fixture fixture = setUpFixture("fee-cancel-race-school", "ADM-331");
+		Invoice invoice = feeService.generateInvoice(fixture.assignment(), fixture.installments().get(0));
+		payOne(fixture, invoice, PaymentMethod.CASH, "500.00");
+		Payment payment = payOne(fixture, invoice, PaymentMethod.CASH, "4000.00");
+
+		assertThat(overlapping(
+				() -> feeService.recordRefund(payment, invoice, new BigDecimal("1500.00"), "Left", 9L, LocalDate.of(2025, 6, 25), null, null),
+				() -> feeService.cancelPayment(payment, "Entered twice", 9L))).isNull();
+
+		assertThat(invoiceRepository.findById(invoice.getId()).orElseThrow().getAmountPaid()).isEqualByComparingTo("500.00");
+	}
+
+	@Test
+	void aPaymentArrivingDuringARefundIsNotLost() throws Exception {
+		Fixture fixture = setUpFixture("fee-pay-race-school", "ADM-332");
+		Invoice invoice = feeService.generateInvoice(fixture.assignment(), fixture.installments().get(0));
+		Payment payment = payOne(fixture, invoice, PaymentMethod.CASH, "4000.00");
+
+		assertThat(overlapping(() -> payOne(fixture, invoice, PaymentMethod.CASH, "500.00"),
+				() -> feeService.recordRefund(payment, invoice, new BigDecimal("1000.00"), "Left", 9L, LocalDate.of(2025, 6, 25), null, null))).isNull();
+
+		assertThat(invoiceRepository.findById(invoice.getId()).orElseThrow().getAmountPaid()).isEqualByComparingTo("3500.00");
+	}
+
 	@Test
 	void refundReducesAmountPaidAsAnAdditiveReversal() {
 		Fixture fixture = setUpFixture("fee-refund-school", "ADM-303");
@@ -372,6 +462,114 @@ class InvoiceAndPaymentTest {
 	}
 
 	@Test
+	void aRefundNoLongerOwedAlsoReducesTheInvoiceAndRecordsTheAdjustment() {
+		Fixture fixture = setUpFixture("fee-refund-not-owed-school", "ADM-316");
+		Invoice invoice = feeService.generateInvoice(fixture.assignment(), fixture.installments().get(0));
+		Payment payment = payOne(fixture, invoice, PaymentMethod.CASH, "4000.00");
+
+		feeService.recordRefund(payment, invoiceRepository.findById(invoice.getId()).orElseThrow(), new BigDecimal("1500.00"),
+				"Overcharged", 9L, LocalDate.of(2025, 6, 25), null, null, false);
+
+		Invoice reloaded = invoiceRepository.findById(invoice.getId()).orElseThrow();
+		assertThat(reloaded.getAmountPaid()).isEqualByComparingTo("2500.00");
+		assertThat(reloaded.getTotalAmount()).isEqualByComparingTo("3000.00");
+		// 500 was owed before the refund, and still is.
+		assertThat(reloaded.getOutstanding()).isEqualByComparingTo("500.00");
+		assertThat(adjustmentRepository.findAll()).singleElement()
+				.satisfies(a -> assertThat(a.getAmount()).isEqualByComparingTo("-1500.00"));
+	}
+
+	@Test
+	void aFullRefundNoLongerOwedLeavesNothingDue() {
+		Fixture fixture = setUpFixture("fee-refund-all-school", "ADM-317");
+		Invoice invoice = feeService.generateInvoice(fixture.assignment(), fixture.installments().get(0));
+		Payment payment = payOne(fixture, invoice, PaymentMethod.CASH, "4500.00");
+
+		feeService.recordRefund(payment, invoiceRepository.findById(invoice.getId()).orElseThrow(), new BigDecimal("4500.00"),
+				"Left the school", 9L, LocalDate.of(2025, 6, 25), null, null, false);
+
+		Invoice reloaded = invoiceRepository.findById(invoice.getId()).orElseThrow();
+		assertThat(reloaded.getTotalAmount()).isEqualByComparingTo("0.00");
+		assertThat(reloaded.getOutstanding()).isEqualByComparingTo("0.00");
+	}
+
+	@Test
+	void refundInFullReturnsWhatThePaymentStillHoldsOnEveryInvoiceAndOnlyOnce() {
+		Fixture fixture = setUpFixture("fee-refund-full-school", "ADM-330");
+		Long enrollmentId = fixture.assignment().getStudentEnrollment().getId();
+		Invoice first = feeService.generateInvoice(fixture.assignment(), fixture.installments().get(0));
+		Invoice second = feeService.generateInvoice(fixture.assignment(), fixture.installments().get(1));
+		Payment payment = feeService.recordPayment(fixture.academicYear(), new BigDecimal("9000.00"), PaymentMethod.CASH, LocalDate.of(2025, 6, 20), null,
+				List.of(new AllocationInput(first.getId(), new BigDecimal("4500.00")), new AllocationInput(second.getId(), new BigDecimal("4500.00"))));
+		feeService.recordRefund(payment, invoiceRepository.findById(first.getId()).orElseThrow(), new BigDecimal("500.00"), "Part", 9L,
+				LocalDate.of(2025, 6, 21), null, null);
+
+		assertThat(feeService.heldPayments(enrollmentId)).singleElement().satisfies(held -> {
+			assertThat(held.remaining()).isEqualByComparingTo("8500.00");
+			assertThat(held.paymentRemaining()).isEqualByComparingTo("8500.00");
+			assertThat(held.shared()).isFalse();
+		});
+		LocalDate date = LocalDate.of(2025, 6, 25);
+		assertThatThrownBy(() -> feeService.refundInFull(payment.getId(), enrollmentId, new BigDecimal("9000.00"), "Left school", 9L, date, false))
+				.isInstanceOf(InvalidRequestException.class).hasMessageContaining("has changed");
+		assertThatThrownBy(() -> feeService.refundInFull(payment.getId(), enrollmentId + 999, new BigDecimal("8500.00"), "Left school", 9L, date, false))
+				.isInstanceOf(InvalidRequestException.class).hasMessageContaining("nothing to refund");
+		assertThat(refundRepository.findByPaymentId(payment.getId())).hasSize(1);
+
+		assertThat(feeService.refundInFull(payment.getId(), enrollmentId, new BigDecimal("8500.00"), "Left school", 9L, date, false)).hasSize(2);
+		assertThat(invoiceRepository.findById(first.getId()).orElseThrow().getAmountPaid()).isEqualByComparingTo("0");
+		assertThat(invoiceRepository.findById(second.getId()).orElseThrow().getOutstanding()).isEqualByComparingTo("0");
+		assertThat(feeService.heldPayments(enrollmentId)).isEmpty();
+		assertThatThrownBy(() -> feeService.refundInFull(payment.getId(), enrollmentId, new BigDecimal("8500.00"), "Left school", 9L, date, false))
+				.isInstanceOf(InvalidRequestException.class);
+
+		Long paymentId = payment.getId();
+		setUpFixture("fee-refund-full-other", "ADM-331");
+		assertThat(feeService.heldPayments(enrollmentId)).isEmpty();
+		assertThatThrownBy(() -> feeService.refundInFull(paymentId, enrollmentId, new BigDecimal("8500.00"), "x", 9L, date, false))
+				.isInstanceOf(IllegalArgumentException.class);
+	}
+
+	@Test
+	void aPaymentSharedWithASiblingRefundsOnlyThisStudentsPart() {
+		Fixture fixture = setUpFixture("fee-refund-shared-school", "ADM-332");
+		StudentEnrollment mine = fixture.assignment().getStudentEnrollment();
+		Student sibling = studentService.admit(personRepository.save(new Person("Rohan", "Nair")), "ADM-333", LocalDate.of(2025, 5, 1), null, null,
+				null, null, null, null, "Indian", null, null, null, null);
+		StudentEnrollment siblingEnrollment = studentService.enroll(sibling, fixture.academicYear(), mine.getSection(), 13, LocalDate.of(2025, 6, 1));
+		StudentFeeAssignment siblingFee = feeService.assignFee(siblingEnrollment, fixture.assignment().getFeeStructure(), null, null, null);
+		Invoice myInvoice = feeService.generateInvoice(fixture.assignment(), fixture.installments().get(0));
+		Invoice siblingInvoice = feeService.generateInvoice(siblingFee, fixture.installments().get(0));
+		Payment payment = feeService.recordPayment(fixture.academicYear(), new BigDecimal("9500.00"), PaymentMethod.CASH, LocalDate.of(2025, 6, 20), null,
+				List.of(new AllocationInput(myInvoice.getId(), new BigDecimal("4500.00")), new AllocationInput(siblingInvoice.getId(), new BigDecimal("5000.00"))));
+
+		assertThat(feeService.heldPayments(mine.getId())).singleElement().satisfies(held -> {
+			assertThat(held.remaining()).isEqualByComparingTo("4500.00");
+			assertThat(held.paymentRemaining()).isEqualByComparingTo("9500.00");
+			assertThat(held.shared()).isTrue();
+		});
+		feeService.refundInFull(payment.getId(), mine.getId(), new BigDecimal("4500.00"), "Left school", 9L, LocalDate.of(2025, 6, 25), true);
+		assertThat(invoiceRepository.findById(myInvoice.getId()).orElseThrow().getOutstanding()).isEqualByComparingTo("4500.00");
+		assertThat(invoiceRepository.findById(siblingInvoice.getId()).orElseThrow().getAmountPaid()).isEqualByComparingTo("5000.00");
+	}
+
+	@Test
+	void refundsAreListedForTheirStudentAndHiddenFromAnotherSchool() {
+		Fixture fixture = setUpFixture("fee-refund-list-school", "ADM-318");
+		Invoice invoice = feeService.generateInvoice(fixture.assignment(), fixture.installments().get(0));
+		Payment payment = payOne(fixture, invoice, PaymentMethod.CASH, "4500.00");
+		feeService.recordRefund(payment, invoiceRepository.findById(invoice.getId()).orElseThrow(), new BigDecimal("100.00"),
+				"Overcharged", 9L, LocalDate.of(2025, 6, 25), null, null);
+		Long enrollmentId = fixture.assignment().getStudentEnrollment().getId();
+
+		assertThat(refundRepository.findByInvoice_StudentFeeAssignment_StudentEnrollmentIdOrderByRefundDateAscIdAsc(enrollmentId))
+				.singleElement().satisfies(r -> assertThat(r.getAmount()).isEqualByComparingTo("100.00"));
+
+		setUpFixture("fee-refund-other-school", "ADM-319");
+		assertThat(refundRepository.findByInvoice_StudentFeeAssignment_StudentEnrollmentIdOrderByRefundDateAscIdAsc(enrollmentId)).isEmpty();
+	}
+
+	@Test
 	void feeOverviewRollsUpTotalsLedgerAndBreakdownsFromInvoices() {
 		Fixture fixture = setUpFixture("fee-overview-school", "ADM-305");
 		Invoice invoice1 = feeService.generateInvoice(fixture.assignment(), fixture.installments().get(0));
@@ -380,7 +578,7 @@ class InvoiceAndPaymentTest {
 				List.of(new AllocationInput(invoice1.getId(), new BigDecimal("4500.00"))));
 
 		FeeOverviewController controller = new FeeOverviewController(invoiceRepository);
-		FeeOverviewResponse overview = controller.overview(fixture.academicYear().getId());
+		FeeOverviewResponse overview = controller.overview(fixture.academicYear().getId(), null);
 
 		assertThat(overview.totalFees()).isEqualByComparingTo("9000.00");
 		assertThat(overview.collected()).isEqualByComparingTo("4500.00");
@@ -405,6 +603,11 @@ class InvoiceAndPaymentTest {
 		assertThat(overview.byType().get(0).amount()).isEqualByComparingTo("9000.00");
 		assertThat(overview.trend()).hasSize(6);
 
-		assertThat(controller.overview(fixture.academicYear().getId() + 999).ledger()).isEmpty();
+		assertThat(controller.overview(fixture.academicYear().getId() + 999, null).ledger()).isEmpty();
+		Long campusId = fixture.assignment().getStudentEnrollment().getSection().getSchoolClass().getCampus().getId();
+		assertThat(controller.overview(fixture.academicYear().getId(), campusId).ledger()).hasSize(1);
+		FeeOverviewResponse otherCampus = controller.overview(fixture.academicYear().getId(), campusId + 999);
+		assertThat(otherCampus.ledger()).isEmpty();
+		assertThat(otherCampus.totalFees()).isEqualByComparingTo("0");
 	}
 }

@@ -22,6 +22,7 @@ import { useNavigate } from "react-router-dom";
 import NotificationsActiveIcon from "@mui/icons-material/NotificationsActive";
 import { Can } from "../../auth/Can";
 import { useCan } from "../../auth/useCan";
+import { useBackTarget } from "../../utils/useBackTarget";
 import { ApiError } from "../../api/client";
 import { listOverdueInvoices, sendReminders, type OverdueInvoiceResponse } from "../../api/invoices";
 import { type PersonResponse, listPersons } from "../../api/persons";
@@ -43,6 +44,7 @@ function currency(amount: number): string {
  * invoices are listed, selectable and reminded. */
 export function FeeDemandPage() {
 	const navigate = useNavigate();
+	const back = useBackTarget("/fees");
 	const [classes, setClasses] = useState<SchoolClassResponse[]>([]);
 	const schoolClassLabel = useSchoolClassLabel();
 	// The row checkboxes only feed "Send reminders", so they go with that permission.
@@ -141,11 +143,11 @@ export function FeeDemandPage() {
 		<Stack spacing={3}>
 			<Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
 				<Tooltip title="Back to fees">
-					<IconButton onClick={() => navigate("/fees")} aria-label="Back to fees" sx={{ ml: -1 }}>
+					<IconButton onClick={() => navigate(back.path)} aria-label="Back to fees" sx={{ ml: -1 }}>
 						<ArrowBackIcon />
 					</IconButton>
 				</Tooltip>
-				<Typography variant="h4" component="h1">
+				<Typography variant="h6" component="h1">
 					Fee demand
 				</Typography>
 			</Stack>

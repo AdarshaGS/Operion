@@ -82,7 +82,7 @@ import tools.jackson.databind.ObjectMapper;
  */
 @DataJpaTest
 @Import({ MultiTenancyConfig.class, JpaConfig.class, FeeService.class, StudentIdGenerator.class, AdmissionFeeService.class,
-		AdmissionFeeClearanceService.class, ModuleAccessService.class, AdmissionFeeClearanceTest.Wiring.class })
+		FeeChargeService.class, AdmissionFeeClearanceService.class, ModuleAccessService.class, AdmissionFeeClearanceTest.Wiring.class })
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 class AdmissionFeeClearanceTest {
 

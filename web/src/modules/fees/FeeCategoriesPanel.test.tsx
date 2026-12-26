@@ -1,82 +1,57 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../../api/feeCategories", () => ({
 	listFeeCategories: vi.fn(),
-	createFeeCategory: vi.fn(),
-	updateFeeCategoryAdmission: vi.fn(),
+	updateFeeCategory: vi.fn(),
+	deleteFeeCategory: vi.fn(),
 }));
 
-import { createFeeCategory, listFeeCategories, updateFeeCategoryAdmission, type FeeCategoryResponse } from "../../api/feeCategories";
+import { ApiError } from "../../api/client";
+import { deleteFeeCategory, listFeeCategories, updateFeeCategory, type FeeCategoryResponse } from "../../api/feeCategories";
 import { FeeCategoriesPanel } from "./FeeCategoriesPanel";
 
 const TUITION: FeeCategoryResponse = {
-	id: 5,
-	code: "TUITION",
-	name: "Tuition Fee",
-	description: null,
-	status: "ACTIVE",
-	categoryType: "GENERAL",
-	requiredAtAdmission: false,
+	id: 5, code: "TUITION", name: "Tuition Fee", description: null, status: "ACTIVE", categoryType: "GENERAL", requiredAtAdmission: false,
 };
+const onChanged = vi.fn();
 
-const HELPER = "Students are invoiced this fee's first instalment when enrolled, and must pay it to clear admission.";
+async function choose(action: "Edit" | "Delete") {
+	fireEvent.click(await screen.findByRole("button", { name: "Actions for Tuition Fee" }));
+	fireEvent.click(await screen.findByRole("menuitem", { name: action }));
+}
 
 beforeEach(() => {
 	vi.clearAllMocks();
 	vi.mocked(listFeeCategories).mockResolvedValue([TUITION]);
+	render(<FeeCategoriesPanel version={0} onChanged={onChanged} />);
 });
-afterEach(() => vi.restoreAllMocks());
 
-describe("FeeCategoriesPanel collect-at-admission", () => {
-	it("sends requiredAtAdmission when a category is created with the box ticked", async () => {
-		vi.mocked(createFeeCategory).mockResolvedValue({ ...TUITION, id: 6, requiredAtAdmission: true });
-		render(<FeeCategoriesPanel />);
-		await screen.findByText("Tuition Fee");
-
-		fireEvent.click(screen.getByRole("button", { name: "Add category" }));
-		expect(await screen.findByText(HELPER)).toBeInTheDocument();
-		fireEvent.change(screen.getByLabelText(/Code/), { target: { value: "ADM" } });
-		fireEvent.change(screen.getByLabelText(/^Name/), { target: { value: "Admission Fee" } });
-		const box = screen.getByRole("checkbox", { name: "Apply automatically on enrolment" });
-		expect(box).not.toBeChecked();
-		fireEvent.click(box);
-		fireEvent.click(screen.getByRole("button", { name: "Add" }));
-
-		await waitFor(() =>
-			expect(createFeeCategory).toHaveBeenCalledWith({
-				code: "ADM",
-				name: "Admission Fee",
-				description: null,
-				categoryType: "GENERAL",
-				requiredAtAdmission: true,
-			}),
-		);
+describe("FeeCategoriesPanel", () => {
+	it("edits name, description and the admission setting from the menu", async () => {
+		vi.mocked(updateFeeCategory).mockResolvedValue(TUITION);
+		await choose("Edit");
+		fireEvent.change(screen.getByLabelText(/^Name/), { target: { value: "Annual Fee" } });
+		fireEvent.change(screen.getByLabelText(/Description/), { target: { value: "Yearly" } });
+		fireEvent.click(screen.getByRole("checkbox", { name: "Part of the admission fee" }));
+		fireEvent.click(screen.getByRole("button", { name: "Save" }));
+		await waitFor(() => expect(updateFeeCategory).toHaveBeenCalledWith(5, { name: "Annual Fee", description: "Yearly", requiredAtAdmission: true }));
 	});
 
-	it("creates with requiredAtAdmission false by default", async () => {
-		vi.mocked(createFeeCategory).mockResolvedValue(TUITION);
-		render(<FeeCategoriesPanel />);
-		await screen.findByText("Tuition Fee");
-
-		fireEvent.click(screen.getByRole("button", { name: "Add category" }));
-		fireEvent.change(await screen.findByLabelText(/Code/), { target: { value: "LIB" } });
-		fireEvent.change(screen.getByLabelText(/^Name/), { target: { value: "Library" } });
-		fireEvent.click(screen.getByRole("button", { name: "Add" }));
-
-		await waitFor(() => expect(createFeeCategory).toHaveBeenCalledWith(expect.objectContaining({ code: "LIB", requiredAtAdmission: false })));
+	it("deletes only after confirming", async () => {
+		vi.mocked(deleteFeeCategory).mockResolvedValue(undefined);
+		await choose("Delete");
+		expect(deleteFeeCategory).not.toHaveBeenCalled();
+		fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+		await waitFor(() => expect(deleteFeeCategory).toHaveBeenCalledWith(5));
+		await waitFor(() => expect(screen.queryByText("Delete Tuition Fee?")).not.toBeInTheDocument());
 	});
 
-	it("flips an existing category through the admission endpoint and reloads", async () => {
-		vi.mocked(updateFeeCategoryAdmission).mockResolvedValue({ ...TUITION, requiredAtAdmission: true });
-		render(<FeeCategoriesPanel />);
-
-		const box = await screen.findByRole("checkbox", { name: "Apply Tuition Fee automatically on enrolment" });
-		expect(box).not.toBeChecked();
-		vi.mocked(listFeeCategories).mockResolvedValue([{ ...TUITION, requiredAtAdmission: true }]);
-		fireEvent.click(box);
-
-		await waitFor(() => expect(updateFeeCategoryAdmission).toHaveBeenCalledWith(5, true));
-		await waitFor(() => expect(screen.getByRole("checkbox", { name: "Apply Tuition Fee automatically on enrolment" })).toBeChecked());
+	it("keeps the dialog open and says why when the category is in use", async () => {
+		vi.mocked(deleteFeeCategory).mockRejectedValue(new ApiError(409, "Tuition Fee can't be deleted because it is already used in a class's fees"));
+		await choose("Delete");
+		fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+		expect(await screen.findByText(/already used in a class's fees/)).toBeInTheDocument();
+		expect(onChanged).not.toHaveBeenCalled();
 	});
 });

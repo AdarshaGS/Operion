@@ -282,12 +282,11 @@ test("Institution Owner: onboarding checklist moves in real dependency order, dr
 
 		const fees = new FeesPage(page);
 		const categoryName = `Tuition ${run}`;
-		await fees.addCategory({ code: `TUI${run}`, name: categoryName });
-		await expect(fees.categoryRow(`TUI${run}`)).toBeVisible();
+		await fees.addCategory({ name: categoryName });
+		await expect(fees.categoryRow(categoryName)).toBeVisible();
 
 		await fees.selectStructureScope(academicYearName, className);
-		await fees.setUpStructure(`${className} Fees ${academicYearName}`);
-		await fees.addStructure({ categoryName, amount: 12000, installmentDueDate: "2026-07-01" });
+		await fees.addStructure({ categoryName, amount: 12000, installmentDueDate: "2026-07-01", className });
 		await expect(fees.structureRow(categoryName)).toBeVisible();
 
 		// Opened from the dashboard card, Back goes to the dashboard (not fee collection).

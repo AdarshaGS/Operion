@@ -85,4 +85,18 @@ public interface StudentEnrollmentRepository extends JpaRepository<StudentEnroll
 	@Query("SELECT e.section.id, COUNT(e) FROM StudentEnrollment e "
 			+ "WHERE e.current = true AND e.section.id IN :sectionIds GROUP BY e.section.id")
 	List<Object[]> countCurrentBySectionIds(@Param("sectionIds") Collection<Long> sectionIds);
+
+	/** Apply-fee - ACTIVE students' current enrollments in one class of the year, with student, person and section fetched. */
+	@Query("SELECT e FROM StudentEnrollment e JOIN FETCH e.student st JOIN FETCH st.person JOIN FETCH e.section sec "
+			+ "WHERE e.academicYear.id = :academicYearId AND sec.schoolClass.id = :schoolClassId AND e.current = true "
+			+ "AND st.status = com.operion.student.StudentStatus.ACTIVE")
+	List<StudentEnrollment> findCurrentOfActiveStudentsInClass(@Param("academicYearId") Long academicYearId,
+			@Param("schoolClassId") Long schoolClassId);
+
+	/** Apply-fee - the given students' current enrollments in the year (ACTIVE students only), section and class fetched. */
+	@Query("SELECT e FROM StudentEnrollment e JOIN FETCH e.student st JOIN FETCH e.section sec JOIN FETCH sec.schoolClass "
+			+ "WHERE e.academicYear.id = :academicYearId AND st.id IN :studentIds AND e.current = true "
+			+ "AND st.status = com.operion.student.StudentStatus.ACTIVE")
+	List<StudentEnrollment> findCurrentOfActiveStudentsByIds(@Param("academicYearId") Long academicYearId,
+			@Param("studentIds") Collection<Long> studentIds);
 }

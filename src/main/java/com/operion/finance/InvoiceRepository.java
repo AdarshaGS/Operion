@@ -58,12 +58,12 @@ public interface InvoiceRepository extends JpaRepository<Invoice, Long> {
 	@Query("SELECT i FROM Invoice i WHERE i.amountPaid < i.totalAmount AND i.dueDate < :asOf AND i.overdueReminderSentAt IS NULL")
 	List<Invoice> findOverdueWithoutReminder(@Param("asOf") LocalDate asOf);
 
-	/** The Fees page rollup - every invoice (optionally one academic year), with the graph the
+	/** The Fees page rollup - every invoice (optionally one academic year and one campus), with the graph the
 	 * overview walks fetched up front so aggregating thousands of rows doesn't fan out into lazy loads. */
 	@Query("SELECT i FROM Invoice i JOIN FETCH i.studentFeeAssignment a JOIN FETCH a.studentEnrollment e JOIN FETCH e.student s JOIN FETCH s.person "
-			+ "JOIN FETCH e.section sec JOIN FETCH sec.schoolClass JOIN FETCH a.feeStructure fs JOIN FETCH fs.feeCategory "
-			+ "WHERE (:academicYearId IS NULL OR i.academicYear.id = :academicYearId)")
-	List<Invoice> findForOverview(@Param("academicYearId") Long academicYearId);
+			+ "JOIN FETCH e.section sec JOIN FETCH sec.schoolClass sc JOIN FETCH a.feeStructure fs JOIN FETCH fs.feeCategory "
+			+ "WHERE (:academicYearId IS NULL OR i.academicYear.id = :academicYearId) AND (:campusId IS NULL OR sc.campus.id = :campusId)")
+	List<Invoice> findForOverview(@Param("academicYearId") Long academicYearId, @Param("campusId") Long campusId);
 
 	/** Admission invoices of one enrollment, locking reads in id order - the clearance recalculation must see the
 	 * latest committed amounts of every sibling invoice, which a plain read under REPEATABLE READ would not. */

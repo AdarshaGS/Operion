@@ -113,6 +113,12 @@ public class PaymentController {
 				.toList();
 	}
 
+	/** The student's payments that still hold money, for refunding or cancelling them. */
+	@GetMapping("/held")
+	public List<HeldPaymentResponse> held(@RequestParam Long studentEnrollmentId) {
+		return feeService.heldPayments(studentEnrollmentId).stream().map(HeldPaymentResponse::from).toList();
+	}
+
 	private static PaymentMethod parseMethod(String value) {
 		if (value == null || value.isBlank()) {
 			throw new InvalidRequestException("paymentMethod is required");

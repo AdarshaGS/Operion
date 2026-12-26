@@ -2,10 +2,15 @@ package com.operion.finance.api;
 
 import java.util.List;
 
+import com.operion.authorization.PermissionChecker;
 import com.operion.authorization.RequirePermission;
+import com.operion.common.TenantContext;
 import com.operion.common.imports.ImportRowResult;
 import com.operion.finance.FeeCategory;
 import com.operion.finance.FeeCategoryRepository;
+import com.operion.finance.FeeApplyService;
+import com.operion.finance.FeeApplyService.ApplyRequest;
+import com.operion.finance.FeeApplyService.ApplyResult;
 import com.operion.finance.FeeService;
 import com.operion.finance.FeeService.InstallmentInput;
 import com.operion.finance.FeeStructure;
@@ -35,16 +40,21 @@ public class FeeStructureController {
 	private final FeeStructureGroupRepository feeStructureGroupRepository;
 	private final FeeCategoryRepository feeCategoryRepository;
 	private final FeeStructureImportService feeStructureImportService;
+	private final FeeApplyService feeApplyService;
+	private final PermissionChecker permissionChecker;
 
 	public FeeStructureController(FeeService feeService, FeeStructureRepository feeStructureRepository,
 			FeeStructureInstallmentRepository feeStructureInstallmentRepository, FeeStructureGroupRepository feeStructureGroupRepository,
-			FeeCategoryRepository feeCategoryRepository, FeeStructureImportService feeStructureImportService) {
+			FeeCategoryRepository feeCategoryRepository, FeeStructureImportService feeStructureImportService,
+			FeeApplyService feeApplyService, PermissionChecker permissionChecker) {
 		this.feeService = feeService;
 		this.feeStructureRepository = feeStructureRepository;
 		this.feeStructureInstallmentRepository = feeStructureInstallmentRepository;
 		this.feeStructureGroupRepository = feeStructureGroupRepository;
 		this.feeCategoryRepository = feeCategoryRepository;
 		this.feeStructureImportService = feeStructureImportService;
+		this.feeApplyService = feeApplyService;
+		this.permissionChecker = permissionChecker;
 	}
 
 	@PostMapping
@@ -66,6 +76,15 @@ public class FeeStructureController {
 		FeeStructure structure = feeService.createFeeStructure(feeStructureGroup, feeCategory, request.amount(), installments,
 				request.paymentFrequency() == null ? PaymentFrequency.MONTHLY : request.paymentFrequency(), request.oneShotDiscountAmount());
 		return toResponse(structure);
+	}
+
+	/** Adds a fee for everyone, chosen classes or chosen students; dryRun only reports what would be charged. */
+	@PostMapping("/apply")
+	@RequirePermission("FEE_STRUCTURE_MANAGE")
+	public ApplyResult apply(@RequestBody ApplyRequest request) {
+		permissionChecker.requireAll(TenantContext.getActorId(), List.of("FEE_STRUCTURE_MANAGE", "FEE_ASSIGNMENT_MANAGE", "FEE_INVOICE_MANAGE"),
+				"Adding a fee needs permission to manage fee structures, assign fees and generate invoices");
+		return feeApplyService.apply(request);
 	}
 
 	@GetMapping

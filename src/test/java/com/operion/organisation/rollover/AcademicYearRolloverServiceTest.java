@@ -140,6 +140,8 @@ class AcademicYearRolloverServiceTest {
 		FeeCategory tuition = feeCategoryRepository.save(new FeeCategory("TUITION", "Tuition", null, FeeCategoryType.GENERAL));
 		FeeStructureGroup group = groupRepository.save(new FeeStructureGroup("Standard", source, schoolClass));
 		FeeStructure line = structureRepository.save(new FeeStructure(group, tuition, new BigDecimal("1000.00"), PaymentFrequency.QUARTERLY, null));
+		line.widenAppliesTo(com.operion.finance.FeeAppliesTo.CLASS);
+		structureRepository.save(line);
 		installmentRepository.save(new FeeStructureInstallment(line, 1, LocalDate.of(2025, 6, 10), new BigDecimal("333.33")));
 		installmentRepository.save(new FeeStructureInstallment(line, 2, LocalDate.of(2025, 9, 10), new BigDecimal("333.33")));
 		installmentRepository.save(new FeeStructureInstallment(line, 3, LocalDate.of(2025, 12, 10), new BigDecimal("333.34")));
@@ -198,6 +200,7 @@ class AcademicYearRolloverServiceTest {
 		FeeStructureGroup group = groupRepository.findByAcademicYearId(target.getId()).get(0);
 		FeeStructure line = structureRepository.findByFeeStructureGroupId(group.getId()).get(0);
 		assertThat(line.getAmount()).isEqualByComparingTo("1100.00");
+		assertThat(line.getAppliesTo()).isEqualTo(com.operion.finance.FeeAppliesTo.CLASS);
 		assertThat(line.getPaymentFrequency()).isEqualTo(PaymentFrequency.QUARTERLY);
 		List<FeeStructureInstallment> installments = installmentRepository.findByFeeStructureIdOrderByInstallmentNumber(line.getId());
 		assertThat(installments).extracting(FeeStructureInstallment::getDueDate)

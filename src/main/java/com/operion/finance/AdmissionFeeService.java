@@ -55,12 +55,14 @@ public class AdmissionFeeService implements AdmissionEnrollmentPort {
 	private final FeeStructureInstallmentRepository feeStructureInstallmentRepository;
 	private final StudentFeeAssignmentRepository studentFeeAssignmentRepository;
 	private final InvoiceRepository invoiceRepository;
+	private final FeeChargeService feeChargeService;
 
 	public AdmissionFeeService(StudentService studentService, FeeService feeService, AdmissionFeeClearanceService clearanceService,
 			AdmissionSettingsRepository admissionSettingsRepository, ModuleAccessService moduleAccessService,
 			FeeStructureGroupRepository feeStructureGroupRepository, FeeStructureRepository feeStructureRepository,
 			FeeStructureInstallmentRepository feeStructureInstallmentRepository,
-			StudentFeeAssignmentRepository studentFeeAssignmentRepository, InvoiceRepository invoiceRepository) {
+			StudentFeeAssignmentRepository studentFeeAssignmentRepository, InvoiceRepository invoiceRepository,
+			FeeChargeService feeChargeService) {
 		this.studentService = studentService;
 		this.feeService = feeService;
 		this.clearanceService = clearanceService;
@@ -71,20 +73,44 @@ public class AdmissionFeeService implements AdmissionEnrollmentPort {
 		this.feeStructureInstallmentRepository = feeStructureInstallmentRepository;
 		this.studentFeeAssignmentRepository = studentFeeAssignmentRepository;
 		this.invoiceRepository = invoiceRepository;
+		this.feeChargeService = feeChargeService;
 	}
 
 	@Override
 	@Transactional
 	public StudentEnrollment enroll(Student student, AcademicYear academicYear, Section section, Integer rollNumber, LocalDate enrolledDate) {
 		StudentEnrollment enrollment = studentService.enroll(student, academicYear, section, rollNumber, enrolledDate);
-		if (!workflowActive()) {
-			return enrollment;
+		if (workflowActive()) {
+			for (FeeStructure structure : requiredStructures(academicYear, section.getSchoolClass())) {
+				assignAndInvoice(enrollment, structure);
+			}
+			clearanceService.applyAtEnrollment(enrollment);
 		}
-		for (FeeStructure structure : requiredStructures(academicYear, section.getSchoolClass())) {
-			assignAndInvoice(enrollment, structure);
-		}
-		clearanceService.applyAtEnrollment(enrollment);
+		// After clearance is settled: these invoices are never admission invoices, so they cannot move it. Runs in any mode.
+		chargeClassWideLines(enrollment, academicYear, section.getSchoolClass());
 		return enrollment;
+	}
+
+	/**
+	 * Every active EVERYONE/CLASS line of the class: assigned if the enrollment holds no ACTIVE assignment for that
+	 * category, and each instalment not yet invoiced is invoiced (never as an admission invoice). A category the
+	 * enrollment already carries through another structure is left alone. No-op with FEES off or the year closed.
+	 */
+	private void chargeClassWideLines(StudentEnrollment enrollment, AcademicYear academicYear, SchoolClass schoolClass) {
+		if (academicYear.isClosed() || !moduleAccessService.isEnabled(TenantContext.getOrganisationId(), AppModule.FEES)) {
+			return;
+		}
+		List<StudentFeeAssignment> active = studentFeeAssignmentRepository
+				.findByStudentEnrollmentIdAndStatus(enrollment.getId(), StudentFeeAssignmentStatus.ACTIVE);
+		for (FeeStructure line : feeChargeService.classWideLines(academicYear, schoolClass)) {
+			List<FeeStructureInstallment> installments = feeChargeService.installmentsOf(line);
+			StudentFeeAssignment own = active.stream().filter(a -> a.getFeeStructure().getId().equals(line.getId())).findFirst().orElse(null);
+			if (own != null) {
+				feeChargeService.invoiceMissing(own, installments);
+			} else if (active.stream().noneMatch(a -> a.getFeeStructure().getFeeCategory().getId().equals(line.getFeeCategory().getId()))) {
+				feeChargeService.assignAndInvoiceAll(enrollment, line, installments);
+			}
+		}
 	}
 
 	/**
@@ -115,6 +141,8 @@ public class AdmissionFeeService implements AdmissionEnrollmentPort {
 				log.warn("Class fee structure {} not applied to enrollment {}: {}", structure.getId(), enrollment.getId(), ex.getMessage());
 			}
 		}
+		// EVERYONE/CLASS lines are assigned and fully invoiced (legacy lines above stay assign-only).
+		chargeClassWideLines(enrollment, enrollment.getAcademicYear(), enrollment.getSection().getSchoolClass());
 	}
 
 	@Override
@@ -190,6 +218,7 @@ public class AdmissionFeeService implements AdmissionEnrollmentPort {
 			for (FeeStructure structure : feeStructureRepository.findByFeeStructureGroupId(group.getId())) {
 				FeeCategory category = structure.getFeeCategory();
 				if (structure.getStatus() == FeeStructureStatus.ACTIVE && category.isRequiredAtAdmission()
+							&& structure.getAppliesTo() != FeeAppliesTo.STUDENT
 						&& category.getCategoryType() != FeeCategoryType.TRANSPORT
 						&& category.getStatus() == FeeCategoryStatus.ACTIVE) {
 					structures.add(structure);

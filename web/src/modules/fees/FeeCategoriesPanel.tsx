@@ -1,15 +1,13 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState } from "react";
 import Alert from "@mui/material/Alert";
-import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
-import Checkbox from "@mui/material/Checkbox";
 import Chip from "@mui/material/Chip";
 import Dialog from "@mui/material/Dialog";
 import DialogActions from "@mui/material/DialogActions";
 import DialogContent from "@mui/material/DialogContent";
 import DialogTitle from "@mui/material/DialogTitle";
-import FormControlLabel from "@mui/material/FormControlLabel";
-import FormHelperText from "@mui/material/FormHelperText";
+import IconButton from "@mui/material/IconButton";
+import Menu from "@mui/material/Menu";
 import MenuItem from "@mui/material/MenuItem";
 import Paper from "@mui/material/Paper";
 import Stack from "@mui/material/Stack";
@@ -19,103 +17,92 @@ import TableCell from "@mui/material/TableCell";
 import TableContainer from "@mui/material/TableContainer";
 import TableHead from "@mui/material/TableHead";
 import TableRow from "@mui/material/TableRow";
-import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
-import AddIcon from "@mui/icons-material/Add";
+import MoreVertIcon from "@mui/icons-material/MoreVert";
 import { ApiError } from "../../api/client";
-import { createFeeCategory, listFeeCategories, updateFeeCategoryAdmission, type FeeCategoryResponse } from "../../api/feeCategories";
+import { deleteFeeCategory, listFeeCategories, type FeeCategoryResponse } from "../../api/feeCategories";
+import { FeeCategoryDialog } from "./FeeCategoryDialog";
 
-const CATEGORY_TYPES = ["GENERAL", "TRANSPORT"];
+interface FeeCategoriesPanelProps {
+	/** Changes when a category is added, edited or deleted, so the list reloads. */
+	version: number;
+	onChanged: () => void;
+}
 
-export function FeeCategoriesPanel() {
+export function FeeCategoriesPanel({ version, onChanged }: FeeCategoriesPanelProps) {
 	const [categories, setCategories] = useState<FeeCategoryResponse[]>([]);
 	const [error, setError] = useState<string | null>(null);
-	const [dialogOpen, setDialogOpen] = useState(false);
-	const [code, setCode] = useState("");
-	const [name, setName] = useState("");
-	const [description, setDescription] = useState("");
-	const [categoryType, setCategoryType] = useState("GENERAL");
-	const [requiredAtAdmission, setRequiredAtAdmission] = useState(false);
+	const [menu, setMenu] = useState<{ anchor: HTMLElement; category: FeeCategoryResponse } | null>(null);
+	const [editing, setEditing] = useState<FeeCategoryResponse | null>(null);
+	const [deleting, setDeleting] = useState<FeeCategoryResponse | null>(null);
+	const [dialogError, setDialogError] = useState<string | null>(null);
 	const [submitting, setSubmitting] = useState(false);
 
-	function refresh() {
+	useEffect(() => {
 		listFeeCategories()
 			.then(setCategories)
 			.catch((err) => setError(err instanceof ApiError ? err.message : "Failed to load fee categories"));
+	}, [version]);
+
+	function openEdit(category: FeeCategoryResponse) {
+		setMenu(null);
+		setEditing(category);
 	}
 
-	useEffect(refresh, []);
+	function openDelete(category: FeeCategoryResponse) {
+		setMenu(null);
+		setDialogError(null);
+		setDeleting(category);
+	}
 
-	async function handleSubmit(event: FormEvent) {
-		event.preventDefault();
+	async function handleDelete(category: FeeCategoryResponse) {
 		setSubmitting(true);
+		setDialogError(null);
 		try {
-			await createFeeCategory({ code, name, description: description || null, categoryType, requiredAtAdmission });
-			setCode("");
-			setName("");
-			setDescription("");
-			setCategoryType("GENERAL");
-			setRequiredAtAdmission(false);
-			setDialogOpen(false);
-			refresh();
+			await deleteFeeCategory(category.id);
+			setDeleting(null);
+			onChanged();
 		} catch (err) {
-			setError(err instanceof ApiError ? err.message : "Failed to create fee category");
+			setDialogError(err instanceof ApiError ? err.message : "Failed to delete the fee category");
 		} finally {
 			setSubmitting(false);
-		}
-	}
-
-	async function handleToggleAdmission(category: FeeCategoryResponse, required: boolean) {
-		setError(null);
-		try {
-			await updateFeeCategoryAdmission(category.id, required);
-			refresh();
-		} catch (err) {
-			setError(err instanceof ApiError ? err.message : "Failed to update fee category");
 		}
 	}
 
 	return (
 		<Paper sx={{ p: 3 }}>
 			<Stack spacing={2}>
-				<Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-					<Typography variant="h6">Fee categories</Typography>
-					<Button size="small" startIcon={<AddIcon />} onClick={() => setDialogOpen(true)}>
-						Add category
-					</Button>
-				</Box>
+				<Typography variant="h6">Fee categories</Typography>
 
 				{error && <Alert severity="error">{error}</Alert>}
 
 				<TableContainer>
-					<Table size="small">
+					<Table size="small" aria-label="Fee categories">
 						<TableHead>
 							<TableRow>
-								<TableCell>Code</TableCell>
 								<TableCell>Name</TableCell>
 								<TableCell>Description</TableCell>
-								<TableCell>Type</TableCell>
-								<TableCell>Apply automatically on enrolment</TableCell>
-								<TableCell>Status</TableCell>
+								<TableCell />
 							</TableRow>
 						</TableHead>
 						<TableBody>
 							{categories.map((category) => (
 								<TableRow key={category.id}>
-									<TableCell>{category.code}</TableCell>
-									<TableCell>{category.name}</TableCell>
-									<TableCell>{category.description ?? "—"}</TableCell>
-									<TableCell>{category.categoryType}</TableCell>
 									<TableCell>
-										<Checkbox
-											size="small"
-											checked={category.requiredAtAdmission}
-											onChange={(e) => handleToggleAdmission(category, e.target.checked)}
-											slotProps={{ input: { "aria-label": `Apply ${category.name} automatically on enrolment` } }}
-										/>
+										{category.name}
+										{category.categoryType === "TRANSPORT" && <Chip label="Transport" size="small" color="info" sx={{ ml: 1 }} />}
+										{category.requiredAtAdmission && <Chip label="Admission" size="small" sx={{ ml: 1 }} />}
 									</TableCell>
-									<TableCell>
-										<Chip label={category.status} size="small" />
+									<TableCell>{category.description ?? "—"}</TableCell>
+									<TableCell align="right" padding="checkbox">
+										<IconButton
+											size="small"
+											aria-label={`Actions for ${category.name}`}
+											aria-haspopup="menu"
+											onClick={(e) => setMenu({ anchor: e.currentTarget, category })}
+										>
+											<MoreVertIcon fontSize="small" />
+										</IconButton>
 									</TableCell>
 								</TableRow>
 							))}
@@ -124,38 +111,37 @@ export function FeeCategoriesPanel() {
 				</TableContainer>
 			</Stack>
 
-			<Dialog open={dialogOpen} onClose={() => setDialogOpen(false)} component="form" onSubmit={handleSubmit} fullWidth maxWidth="xs">
-				<DialogTitle>Add fee category</DialogTitle>
-				<DialogContent>
-					<Stack spacing={2} sx={{ mt: 1 }}>
-						<TextField label="Code" placeholder="TUITION" value={code} onChange={(e) => setCode(e.target.value)} required autoFocus fullWidth />
-						<TextField label="Name" placeholder="Tuition Fee" value={name} onChange={(e) => setName(e.target.value)} required fullWidth />
-						<TextField label="Description" value={description} onChange={(e) => setDescription(e.target.value)} fullWidth />
-						<TextField select label="Type" value={categoryType} onChange={(e) => setCategoryType(e.target.value)} required fullWidth>
-							{CATEGORY_TYPES.map((type) => (
-								<MenuItem key={type} value={type}>
-									{type}
-								</MenuItem>
-							))}
-						</TextField>
-						<Box>
-							<FormControlLabel
-								control={<Checkbox checked={requiredAtAdmission} onChange={(e) => setRequiredAtAdmission(e.target.checked)} />}
-								label="Apply automatically on enrolment"
-							/>
-							<FormHelperText sx={{ mt: -0.5, ml: 4 }}>
-								Students are invoiced this fee's first instalment when enrolled, and must pay it to clear admission.
-							</FormHelperText>
-						</Box>
-					</Stack>
-				</DialogContent>
-				<DialogActions>
-					<Button onClick={() => setDialogOpen(false)}>Cancel</Button>
-					<Button type="submit" variant="contained" disabled={submitting}>
-						Add
-					</Button>
-				</DialogActions>
-			</Dialog>
+			<Menu anchorEl={menu?.anchor} open={menu !== null} onClose={() => setMenu(null)}>
+				<MenuItem onClick={() => menu && openEdit(menu.category)}>Edit</MenuItem>
+				<MenuItem onClick={() => menu && openDelete(menu.category)} sx={{ color: "error.main" }}>
+					Delete
+				</MenuItem>
+			</Menu>
+
+			{editing && <FeeCategoryDialog category={editing} onClose={() => setEditing(null)} onSaved={onChanged} />}
+
+			{deleting && (
+				<Dialog open onClose={() => setDeleting(null)} fullWidth maxWidth="xs">
+					<DialogTitle>Delete {deleting.name}?</DialogTitle>
+					<DialogContent>
+						<Stack spacing={2}>
+							{dialogError && <Alert severity="error">{dialogError}</Alert>}
+							<Typography>This can't be undone. A category already used in a class's fees can't be deleted.</Typography>
+						</Stack>
+					</DialogContent>
+					<DialogActions>
+						<Button onClick={() => setDeleting(null)}>Cancel</Button>
+						<Button
+							color="error"
+							variant="contained"
+							disabled={submitting}
+							onClick={() => handleDelete(deleting)}
+						>
+							Delete
+						</Button>
+					</DialogActions>
+				</Dialog>
+			)}
 		</Paper>
 	);
 }

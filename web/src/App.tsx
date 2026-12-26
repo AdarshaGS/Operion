@@ -26,9 +26,13 @@ import { ExaminationsPage } from "./modules/examinations/ExaminationsPage";
 import { YearResultsPage } from "./modules/examinations/YearResultsPage";
 import { MarksEntryPage } from "./modules/examinations/MarksEntryPage";
 import { ReportCardPrintPage } from "./modules/examinations/ReportCardPrintPage";
+import { BulkCollectPage } from "./modules/fees/BulkCollectPage";
+import { BulkReversePage } from "./modules/fees/BulkReversePage";
+import { CollectFeePage } from "./modules/fees/CollectFeePage";
 import { FeeCollectionPage } from "./modules/fees/FeeCollectionPage";
 import { FeeDemandPage } from "./modules/fees/FeeDemandPage";
 import { FeesSetupPage } from "./modules/fees/FeesSetupPage";
+import { RecordPaymentPage } from "./modules/fees/RecordPaymentPage";
 import { HrPage } from "./modules/hr/HrPage";
 import { PayrollPage } from "./modules/payroll/PayrollPage";
 import { PerformancePage } from "./modules/performance/PerformancePage";
@@ -165,7 +169,11 @@ function App() {
 							<Route path="/attendance/register/:sectionId" element={<ClassRegisterPage />} />
 							<Route path="/fees" element={<FeeCollectionPage />} />
 							<Route path="/fees/setup" element={<FeesSetupPage />} />
-							<Route path="/fees/collect" element={<FeeCollectionPage />} />
+							<Route path="/fees/collect" element={<CollectFeePage />} />
+							<Route path="/fees/collect-bulk" element={<BulkCollectPage />} />
+							<Route path="/fees/refund-bulk" element={<BulkReversePage key="refund" action="refund" />} />
+							<Route path="/fees/cancel-bulk" element={<BulkReversePage key="cancel" action="cancel" />} />
+							<Route path="/fees/pay" element={<RecordPaymentPage />} />
 							<Route path="/fees/demand" element={<FeeDemandPage />} />
 							<Route path="/examinations" element={<ExaminationsPage />} />
 							<Route path="/examinations/year-results" element={<YearResultsPage />} />

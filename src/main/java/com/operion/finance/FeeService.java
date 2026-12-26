@@ -4,9 +4,14 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.TreeMap;
+import java.util.stream.Collectors;
 
 import com.operion.academic.SchoolClass;
 import com.operion.audit.AuditLogService;
@@ -98,9 +103,44 @@ public class FeeService {
 
 	/** Takes effect for students enrolled from now on; admission fees already assigned are left as they are. */
 	@Transactional
-	public FeeCategory setCategoryRequiredAtAdmission(FeeCategory category, boolean requiredAtAdmission) {
+	public FeeCategory setCategoryRequiredAtAdmission(FeeCategory requested, boolean requiredAtAdmission) {
+		FeeCategory category = lockCategory(requested);
 		category.setRequiredAtAdmission(requiredAtAdmission);
 		return feeCategoryRepository.save(category);
+	}
+
+	/** Code and type stay as created. The new name shows everywhere at once, including on fees already charged. */
+	@Transactional
+	public FeeCategory updateCategory(FeeCategory requested, String name, String description, boolean requiredAtAdmission) {
+		FeeCategory category = lockCategory(requested);
+		Map<String, Object> before = categoryDetails(category);
+		category.describe(name.strip(), description == null || description.isBlank() ? null : description.strip());
+		category.setRequiredAtAdmission(requiredAtAdmission);
+		FeeCategory saved = feeCategoryRepository.save(category);
+		audit("FeeCategory", saved.getId(), "UPDATED", before, categoryDetails(saved));
+		return saved;
+	}
+
+	/** Read again under a lock: the caller loaded its copy before this transaction, so saving that one could undo another change. */
+	private FeeCategory lockCategory(FeeCategory requested) {
+		return feeCategoryRepository.findByIdForUpdate(requested.getId())
+				.orElseThrow(() -> new IllegalArgumentException("No fee category with id " + requested.getId()));
+	}
+
+	private static Map<String, Object> categoryDetails(FeeCategory category) {
+		return Map.of("name", category.getName(), "description", category.getDescription() == null ? "" : category.getDescription(),
+				"requiredAtAdmission", category.isRequiredAtAdmission());
+	}
+
+	/** Only a category no class has a fee for can go; otherwise charged fees and invoices would lose what they are for. */
+	@Transactional
+	public void deleteCategory(FeeCategory requested) {
+		FeeCategory category = lockCategory(requested);
+		if (feeStructureRepository.countByFeeCategoryId(category.getId()) > 0) {
+			throw new IllegalStateException(category.getName() + " can't be deleted because it is already used in a class's fees");
+		}
+		feeCategoryRepository.delete(category);
+		audit("FeeCategory", category.getId(), "DELETED", category.getName(), null);
 	}
 
 	/** The named "one fee structure, several components" setup - see FeeStructureGroup. */
@@ -121,13 +161,26 @@ public class FeeService {
 	public FeeStructure createFeeStructure(FeeStructureGroup feeStructureGroup, FeeCategory feeCategory, BigDecimal amount,
 			List<InstallmentInput> installments, PaymentFrequency paymentFrequency, BigDecimal oneShotDiscountAmount) {
 		AcademicYearGuard.requireOpen(feeStructureGroup.getAcademicYear(), "creating a fee structure");
+		validateStructureInput(amount, installments, oneShotDiscountAmount);
+
+		FeeStructure structure = feeStructureRepository.save(
+				new FeeStructure(feeStructureGroup, feeCategory, amount, paymentFrequency, oneShotDiscountAmount));
+		for (InstallmentInput input : installments) {
+			feeStructureInstallmentRepository.save(
+					new FeeStructureInstallment(structure, input.installmentNumber(), input.dueDate(), input.amount()));
+		}
+		return structure;
+	}
+
+	/** The rules for a fee line's amount and instalments - shared by createFeeStructure and the apply-fee dry run. */
+	public static void validateStructureInput(BigDecimal amount, List<InstallmentInput> installments, BigDecimal oneShotDiscountAmount) {
 		if (amount == null || amount.signum() <= 0) {
 			throw new InvalidRequestException("A fee structure amount must be greater than zero");
 		}
 		if (installments == null || installments.isEmpty()) {
 			throw new InvalidRequestException("A fee structure needs at least one installment");
 		}
-		if (installments.stream().anyMatch(i -> i.amount() == null || i.amount().signum() <= 0 || i.dueDate() == null)) {
+		if (installments.stream().anyMatch(i -> i == null || i.amount() == null || i.amount().signum() <= 0 || i.dueDate() == null)) {
 			throw new InvalidRequestException("Every installment needs a due date and an amount greater than zero");
 		}
 		if (installments.stream().map(InstallmentInput::installmentNumber).distinct().count() != installments.size()) {
@@ -141,14 +194,6 @@ public class FeeService {
 			throw new InvalidRequestException(
 					"Installment amounts (" + installmentTotal + ") must sum to the structure amount (" + amount + ")");
 		}
-
-		FeeStructure structure = feeStructureRepository.save(
-				new FeeStructure(feeStructureGroup, feeCategory, amount, paymentFrequency, oneShotDiscountAmount));
-		for (InstallmentInput input : installments) {
-			feeStructureInstallmentRepository.save(
-					new FeeStructureInstallment(structure, input.installmentNumber(), input.dueDate(), input.amount()));
-		}
-		return structure;
 	}
 
 	/** discountAmount may be null/zero; a non-zero discount requires a reason and an approver. */
@@ -317,7 +362,8 @@ public class FeeService {
 	 * Only cheque and bank-transfer payments can bounce; anything else is cancelled instead.
 	 */
 	@Transactional
-	public Payment bouncePayment(Payment payment) {
+	public Payment bouncePayment(Payment unlocked) {
+		Payment payment = lockPaymentAndInvoices(unlocked.getId());
 		if (payment.getPaymentMethod() != PaymentMethod.CHEQUE && payment.getPaymentMethod() != PaymentMethod.BANK_TRANSFER) {
 			throw new InvalidRequestException("Only a cheque or bank transfer payment can be marked bounced; cancel the payment instead");
 		}
@@ -334,12 +380,13 @@ public class FeeService {
 	 * cancelling a gateway payment only reverses the books; it does NOT return money to the payer.
 	 */
 	@Transactional
-	public Payment cancelPayment(Payment payment, String reason, Long approvedBy) {
+	public Payment cancelPayment(Payment unlocked, String reason, Long approvedBy) {
 		requireReasonAndApprover(reason, approvedBy);
 		String trimmed = reason.trim();
 		if (trimmed.length() > 500) {
 			throw new InvalidRequestException("The cancellation reason must be at most 500 characters");
 		}
+		Payment payment = lockPaymentAndInvoices(unlocked.getId());
 		if (payment.getStatus() != PaymentStatus.CLEARED) {
 			throw new InvalidRequestException("Only a cleared payment can be cancelled (this one is " + payment.getStatus() + ")");
 		}
@@ -350,31 +397,129 @@ public class FeeService {
 		return saved;
 	}
 
-	private void reverseAllocations(Payment payment) {
-		List<PaymentAllocation> allocations = paymentAllocationRepository.findByPaymentId(payment.getId()).stream()
-				.sorted(Comparator.comparing((PaymentAllocation a) -> a.getInvoice().getId()))
-				.toList();
-		// Lock only - a bounce/cancel never reverts a CLEARED student - but taking the enrollment first keeps the lock order
-		// consistent with a concurrent payment that holds it and is about to read this payment's sibling invoices.
-		lockAdmissionEnrollments(allocations.stream().map(a -> a.getInvoice().getId()).toList());
-		for (PaymentAllocation allocation : allocations) {
-			Invoice invoice = lockInvoice(allocation.getInvoice().getId());
-			BigDecimal alreadyRefunded = refundRepository.findByPaymentId(payment.getId()).stream()
-					.filter(r -> r.getInvoice().getId().equals(invoice.getId()))
-					.map(Refund::getAmount)
-					.reduce(BigDecimal.ZERO, BigDecimal::add);
-			invoice.reversePayment(allocation.getAllocatedAmount().subtract(alreadyRefunded));
-			invoiceRepository.save(invoice);
-		}
+	/**
+	 * Every way of taking a payment back starts here, before anything else is read: the payment row first, so two of them
+	 * cannot run on one payment at once, then its invoices, so a payment arriving on one of them is not overwritten.
+	 * The admission enrollments go before the invoices to keep the lock order a payment uses (they are only locked: a
+	 * reversal never reverts a CLEARED student).
+	 */
+	private Payment lockPaymentAndInvoices(Long paymentId) {
+		Payment payment = paymentRepository.findByIdForUpdate(paymentId)
+				.orElseThrow(() -> new IllegalArgumentException("No payment with id " + paymentId));
+		List<Long> invoiceIds = paymentAllocationRepository.findInvoiceIdsByPaymentId(paymentId).stream().distinct().toList();
+		lockAdmissionEnrollments(invoiceIds);
+		invoiceIds.forEach(this::lockInvoice);
+		return payment;
 	}
 
+	/** The caller holds the locks of {@link #lockPaymentAndInvoices}. */
+	private void reverseAllocations(Payment payment) {
+		heldByInvoice(payment.getId()).forEach((invoice, amount) -> {
+			invoice.reversePayment(amount);
+			invoiceRepository.save(invoice);
+		});
+	}
+
+	/**
+	 * A cleared payment that still holds money for one student. {@code remaining} is what it holds for that student,
+	 * {@code paymentRemaining} what it holds in all - more when one payment also covered a sibling ({@code shared}).
+	 */
+	public record HeldPayment(Payment payment, BigDecimal remaining, BigDecimal paymentRemaining, boolean shared) {
+	}
+
+	/** One student's payments that can still be refunded or cancelled, newest first. */
+	@Transactional(readOnly = true)
+	public List<HeldPayment> heldPayments(Long studentEnrollmentId) {
+		Map<Long, Payment> payments = new LinkedHashMap<>();
+		for (PaymentAllocation a : paymentAllocationRepository.findByInvoice_StudentFeeAssignment_StudentEnrollmentId(studentEnrollmentId)) {
+			if (a.getPayment().getStatus() == PaymentStatus.CLEARED) {
+				payments.putIfAbsent(a.getPayment().getId(), a.getPayment());
+			}
+		}
+		List<HeldPayment> held = new ArrayList<>();
+		for (Payment payment : payments.values()) {
+			BigDecimal mine = BigDecimal.ZERO;
+			BigDecimal all = BigDecimal.ZERO;
+			boolean shared = false;
+			for (Map.Entry<Invoice, BigDecimal> entry : heldByInvoice(payment.getId()).entrySet()) {
+				all = all.add(entry.getValue());
+				if (belongsTo(entry.getKey(), studentEnrollmentId)) {
+					mine = mine.add(entry.getValue());
+				} else {
+					shared = true;
+				}
+			}
+			if (mine.signum() > 0) {
+				held.add(new HeldPayment(payment, mine, all, shared));
+			}
+		}
+		held.sort(Comparator.comparing((HeldPayment h) -> h.payment().getPaymentDate()).thenComparing(h -> h.payment().getId()).reversed());
+		return held;
+	}
+
+	/**
+	 * Refunds everything a payment still holds for one student, one refund per invoice it paid, all or nothing.
+	 * {@code expectedAmount} is what the user was shown: if it no longer matches, nothing is refunded. The payment is locked
+	 * before anything is read, so repeating the request cannot refund twice.
+	 */
+	@Transactional
+	public List<Refund> refundInFull(Long paymentId, Long studentEnrollmentId, BigDecimal expectedAmount, String reason, Long approvedBy,
+			LocalDate refundDate, boolean stillOwed) {
+		Payment payment = lockPaymentAndInvoices(paymentId);
+		Map<Invoice, BigDecimal> held = heldByInvoice(paymentId);
+		held.keySet().removeIf(invoice -> !belongsTo(invoice, studentEnrollmentId));
+		BigDecimal total = held.values().stream().reduce(BigDecimal.ZERO, BigDecimal::add);
+		if (total.signum() == 0) {
+			throw new InvalidRequestException("This payment holds nothing to refund for this student");
+		}
+		if (total.compareTo(expectedAmount) != 0) {
+			throw new InvalidRequestException("This payment has changed since the page was opened. Reload the page and check the amount");
+		}
+		List<Refund> refunds = new ArrayList<>();
+		held.forEach((invoice, amount) -> refunds.add(
+				recordRefund(payment, invoice, amount, reason, approvedBy, refundDate, null, null, stillOwed)));
+		return refunds;
+	}
+
+	/** What a payment still holds per invoice (allocated less refunded), leaving out invoices with nothing left; invoice id order. */
+	private Map<Invoice, BigDecimal> heldByInvoice(Long paymentId) {
+		Map<Long, BigDecimal> refunded = refundRepository.findByPaymentId(paymentId).stream()
+				.collect(Collectors.groupingBy(r -> r.getInvoice().getId(), Collectors.reducing(BigDecimal.ZERO, Refund::getAmount, BigDecimal::add)));
+		Map<Invoice, BigDecimal> held = new TreeMap<>(Comparator.comparing(Invoice::getId));
+		for (PaymentAllocation a : paymentAllocationRepository.findByPaymentId(paymentId)) {
+			held.merge(a.getInvoice(), a.getAllocatedAmount(), BigDecimal::add);
+		}
+		held.replaceAll((invoice, amount) -> amount.subtract(refunded.getOrDefault(invoice.getId(), BigDecimal.ZERO)));
+		held.values().removeIf(amount -> amount.signum() <= 0);
+		return held;
+	}
+
+	private static boolean belongsTo(Invoice invoice, Long studentEnrollmentId) {
+		return invoice.getStudentFeeAssignment().getStudentEnrollment().getId().equals(studentEnrollmentId);
+	}
+
+	/** A refund the student still owes: the invoice becomes unpaid by that amount. */
 	@Transactional
 	public Refund recordRefund(Payment payment, Invoice invoice, BigDecimal amount, String reason, Long approvedBy, LocalDate refundDate,
 			String proofFileReference, String proofFileName) {
+		return recordRefund(payment, invoice, amount, reason, approvedBy, refundDate, proofFileReference, proofFileName, true);
+	}
+
+	/**
+	 * With {@code stillOwed} false the invoice's total is reduced by the refunded amount as well (recorded as an Adjustment),
+	 * so what the student owes stays as it was before the refund. That is also why admission clearance needs no recalculation.
+	 */
+	@Transactional
+	public Refund recordRefund(Payment unlocked, Invoice invoice, BigDecimal amount, String reason, Long approvedBy, LocalDate refundDate,
+			String proofFileReference, String proofFileName, boolean stillOwed) {
 		requireReasonAndApprover(reason, approvedBy);
+		if (reason.length() > 500) {
+			throw new InvalidRequestException("The refund reason must be at most 500 characters");
+		}
 		if (amount == null || amount.signum() <= 0) {
 			throw new InvalidRequestException("A refund amount must be greater than zero");
 		}
+		Payment payment = lockPaymentAndInvoices(unlocked.getId());
 		if (payment.getStatus() != PaymentStatus.CLEARED) {
 			throw new InvalidRequestException("A " + payment.getStatus().name().toLowerCase() + " payment cannot be refunded");
 		}
@@ -393,12 +538,19 @@ public class FeeService {
 			throw new InvalidRequestException("Refund " + amount + " exceeds what this payment still holds for the invoice ("
 					+ paidToInvoice.subtract(alreadyRefunded) + ")");
 		}
-		lockAdmissionEnrollments(List.of(invoice.getId()));
 		Invoice locked = lockInvoice(invoice.getId());
 		locked.reversePayment(amount);
+		if (!stillOwed) {
+			locked.applyAdjustment(amount.negate());
+		}
 		invoiceRepository.save(locked);
 		Refund refund = refundRepository.save(new Refund(payment, locked, amount, reason, approvedBy, refundDate, proofFileReference, proofFileName));
 		audit("Refund", refund.getId(), "PAYMENT_REFUNDED", null, amount);
+		if (!stillOwed) {
+			Adjustment adjustment = adjustmentRepository.save(
+					new Adjustment(locked, amount.negate(), reason, approvedBy, refundDate, proofFileReference, proofFileName));
+			audit("Adjustment", adjustment.getId(), "INVOICE_ADJUSTED", null, amount.negate());
+		}
 		return refund;
 	}
 

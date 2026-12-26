@@ -20,7 +20,7 @@ import { ApiError } from "../../api/client";
 import { Can } from "../../auth/Can";
 
 const MODE_OPTIONS: { mode: AdmissionFeeClearanceMode; label: string; help: string }[] = [
-	{ mode: "OFF", label: "Off", help: "Nothing. Enrolling a student assigns and invoices no fee." },
+	{ mode: "OFF", label: "Off", help: "Admission fees are not tracked. Fees added for Everyone or a Class are still charged when a student joins." },
 	{
 		mode: "TRACK",
 		label: "Track",

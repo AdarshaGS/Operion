@@ -3,10 +3,16 @@ package com.operion.finance;
 import java.util.List;
 
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 public interface PaymentAllocationRepository extends JpaRepository<PaymentAllocation, Long> {
 
 	List<PaymentAllocation> findByPaymentId(Long paymentId);
+
+	/** Ids only: loading the allocations would also load their invoices, which then keep the values read before the lock. */
+	@Query("select a.invoice.id from PaymentAllocation a where a.payment.id = :paymentId order by a.invoice.id")
+	List<Long> findInvoiceIdsByPaymentId(@Param("paymentId") Long paymentId);
 
 	List<PaymentAllocation> findByInvoiceId(Long invoiceId);
 

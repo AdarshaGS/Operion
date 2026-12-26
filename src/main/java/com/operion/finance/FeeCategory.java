@@ -55,6 +55,11 @@ public class FeeCategory extends TenantScopedEntity {
 		this.categoryType = categoryType;
 	}
 
+	public void describe(String name, String description) {
+		this.name = name;
+		this.description = description;
+	}
+
 	public void setRequiredAtAdmission(boolean requiredAtAdmission) {
 		this.requiredAtAdmission = requiredAtAdmission;
 	}

@@ -650,7 +650,10 @@ export function StudentDetailPage() {
 			{currentEnrollment && (
 				<ModuleEnabled module="FEES">
 					<Can anyOf={["FEE_VIEW"]}>
-						<AdmissionFeeCard enrollment={currentEnrollment} onChanged={refresh} />
+						<AdmissionFeeCard
+							enrollment={currentEnrollment}
+							studentName={person ? [person.firstName, person.lastName].filter(Boolean).join(" ") : undefined}
+						/>
 					</Can>
 				</ModuleEnabled>
 			)}

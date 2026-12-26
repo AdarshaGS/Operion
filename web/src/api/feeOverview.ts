@@ -28,6 +28,11 @@ export interface FeeOverviewResponse {
 	byType: { name: string; amount: number }[];
 }
 
-export function getFeeOverview(academicYearId?: number): Promise<FeeOverviewResponse> {
-	return api.get<FeeOverviewResponse>(`/api/v1/fees/overview${academicYearId ? `?academicYearId=${academicYearId}` : ""}`);
+/** `campusId` null or absent = all campuses. */
+export function getFeeOverview(academicYearId?: number, campusId?: number | null): Promise<FeeOverviewResponse> {
+	const params = new URLSearchParams();
+	if (academicYearId) params.set("academicYearId", String(academicYearId));
+	if (campusId != null) params.set("campusId", String(campusId));
+	const query = params.toString();
+	return api.get<FeeOverviewResponse>(`/api/v1/fees/overview${query ? `?${query}` : ""}`);
 }

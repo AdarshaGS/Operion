@@ -38,9 +38,9 @@ public class FeeOverviewController {
 
 	@GetMapping
 	@Transactional(readOnly = true)
-	public FeeOverviewResponse overview(@RequestParam(required = false) Long academicYearId) {
+	public FeeOverviewResponse overview(@RequestParam(required = false) Long academicYearId, @RequestParam(required = false) Long campusId) {
 		LocalDate today = LocalDate.now();
-		List<Invoice> invoices = invoiceRepository.findForOverview(academicYearId);
+		List<Invoice> invoices = invoiceRepository.findForOverview(academicYearId, campusId);
 
 		BigDecimal total = BigDecimal.ZERO;
 		BigDecimal collected = BigDecimal.ZERO;

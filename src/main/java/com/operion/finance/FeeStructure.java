@@ -53,6 +53,11 @@ public class FeeStructure extends TenantScopedEntity {
 	@Column(name = "one_shot_discount_amount", precision = 10, scale = 2)
 	private BigDecimal oneShotDiscountAmount;
 
+	/** Nullable - who the line applies to; null on lines created before the option existed (legacy behaviour). */
+	@Enumerated(EnumType.STRING)
+	@Column(name = "applies_to", length = 20)
+	private FeeAppliesTo appliesTo;
+
 	public FeeStructure(FeeStructureGroup feeStructureGroup, FeeCategory feeCategory, BigDecimal amount) {
 		this(feeStructureGroup, feeCategory, amount, PaymentFrequency.MONTHLY, null);
 	}
@@ -65,5 +70,19 @@ public class FeeStructure extends TenantScopedEntity {
 		this.status = FeeStructureStatus.ACTIVE;
 		this.paymentFrequency = paymentFrequency;
 		this.oneShotDiscountAmount = oneShotDiscountAmount;
+	}
+
+	/** Scope only widens (STUDENT, CLASS, EVERYONE); a null scope takes whatever is applied. Returns true when it changed. */
+	public boolean widenAppliesTo(FeeAppliesTo scope) {
+		if (scope == null || !scope.widens(appliesTo)) {
+			return false;
+		}
+		this.appliesTo = scope;
+		return true;
+	}
+
+	/** True when later joiners to the class are charged this line automatically. */
+	public boolean followsJoiners() {
+		return appliesTo != null && appliesTo.followsJoiners();
 	}
 }

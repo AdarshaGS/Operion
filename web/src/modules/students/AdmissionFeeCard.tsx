@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
@@ -20,7 +21,7 @@ import { ApiError } from "../../api/client";
 import type { StudentEnrollmentResponse } from "../../api/enrollments";
 import { Can } from "../../auth/Can";
 import { feeModeLabel } from "../admissions/feeModes";
-import { CollectFeeDialog } from "../fees/CollectFeeDialog";
+import { collectFeeLink } from "../fees/collectFeeLink";
 
 const STEP_LABEL: Record<FeeClearanceStepKey, string> = {
 	ENROLLED: "Enrolled",
@@ -57,18 +58,16 @@ function formatInstant(iso: string): string {
 
 interface Props {
 	enrollment: StudentEnrollmentResponse;
-	/** Called after the Collect dialog closes, so the page can re-read the enrollment's own status. */
-	onChanged?: () => void;
+	/** Shown as the heading of the collect page. */
+	studentName?: string;
 }
 
 /** The current enrollment's admission-fee standing: the four steps, the admission invoices still owing, and a status chip. The caller wraps it in ModuleEnabled FEES and Can FEE_VIEW (the endpoint needs FEE_VIEW). Hidden while the status is NOT_REQUIRED and the mode is OFF, so a school not using the workflow sees nothing. */
-export function AdmissionFeeCard({ enrollment, onChanged }: Props) {
+export function AdmissionFeeCard({ enrollment, studentName }: Props) {
 	const [view, setView] = useState<FeeClearanceViewResponse | null>(null);
 	const [error, setError] = useState<string | null>(null);
 	const [applicantFee, setApplicantFee] = useState<StudentAdmissionFeeRecord | null>(null);
-	const [collectOpen, setCollectOpen] = useState(false);
-	// True when the dialog was opened by "Assign fee" (jump to the assign form) rather than "Collect".
-	const [assignMode, setAssignMode] = useState(false);
+	const navigate = useNavigate();
 
 	const load = useCallback(() => {
 		getFeeClearance(enrollment.studentId, enrollment.id)
@@ -106,10 +105,14 @@ export function AdmissionFeeCard({ enrollment, onChanged }: Props) {
 		</Typography>
 	);
 
-	function closeCollect() {
-		setCollectOpen(false);
-		load();
-		onChanged?.();
+	function openCollect(assign: boolean) {
+		navigate(
+			...collectFeeLink(
+				{ studentEnrollmentId: enrollment.id, academicYearId: enrollment.academicYearId, schoolClassId: enrollment.schoolClassId },
+				{ studentLabel: studentName, backTo: `/students/${enrollment.studentId}` },
+				assign,
+			),
+		);
 	}
 
 	if (error) {
@@ -132,10 +135,7 @@ export function AdmissionFeeCard({ enrollment, onChanged }: Props) {
 								size="small"
 								variant="outlined"
 								startIcon={<AddIcon />}
-								onClick={() => {
-									setAssignMode(true);
-									setCollectOpen(true);
-								}}
+								onClick={() => openCollect(true)}
 							>
 								Assign fee
 							</Button>
@@ -145,10 +145,7 @@ export function AdmissionFeeCard({ enrollment, onChanged }: Props) {
 								<Button
 									size="small"
 									variant="contained"
-									onClick={() => {
-										setAssignMode(false);
-										setCollectOpen(true);
-									}}
+									onClick={() => openCollect(false)}
 								>
 									Collect
 								</Button>
@@ -198,13 +195,6 @@ export function AdmissionFeeCard({ enrollment, onChanged }: Props) {
 					</Table>
 				)}
 			</Stack>
-
-			<CollectFeeDialog
-				open={collectOpen}
-				onClose={closeCollect}
-				startWithAssign={assignMode}
-				target={{ studentEnrollmentId: enrollment.id, academicYearId: enrollment.academicYearId, schoolClassId: enrollment.schoolClassId }}
-			/>
 		</Paper>
 	);
 }

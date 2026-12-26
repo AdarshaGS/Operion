@@ -1,4 +1,6 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render as rtlRender, screen, waitFor } from "@testing-library/react";
+import type { ReactElement } from "react";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as AuthContext from "../../auth/AuthContext";
 import type { FeeClearanceViewResponse } from "../../api/admission";
@@ -6,10 +8,6 @@ import type { StudentEnrollmentResponse } from "../../api/enrollments";
 
 vi.mock("../../api/admission", () => ({ getFeeClearance: vi.fn() }));
 vi.mock("../../api/admissions", () => ({ getStudentAdmissionFeeRecord: vi.fn() }));
-vi.mock("../fees/CollectFeeDialog", () => ({
-	CollectFeeDialog: ({ open, target }: { open: boolean; target?: { studentEnrollmentId: number } | null }) =>
-		open ? <div>Collect dialog for enrollment {target?.studentEnrollmentId}</div> : null,
-}));
 
 import { getFeeClearance } from "../../api/admission";
 import { getStudentAdmissionFeeRecord } from "../../api/admissions";
@@ -43,6 +41,22 @@ const PENDING: FeeClearanceViewResponse = {
 	override: null,
 };
 
+function Destination() {
+	const { pathname, search, state } = useLocation();
+	return <div data-testid="destination">{`${pathname}${search} ${JSON.stringify(state)}`}</div>;
+}
+
+function render(card: ReactElement) {
+	return rtlRender(
+		<MemoryRouter>
+			<Routes>
+				<Route path="/" element={card} />
+				<Route path="*" element={<Destination />} />
+			</Routes>
+		</MemoryRouter>,
+	);
+}
+
 function grant(...codes: string[]) {
 	vi.spyOn(AuthContext, "useAuth").mockReturnValue({
 		hasAnyPermission: (required: string[]) => required.some((code) => codes.includes(code)),
@@ -74,13 +88,15 @@ describe("AdmissionFeeCard", () => {
 		expect(screen.getByRole("button", { name: "Collect" })).toBeInTheDocument();
 	});
 
-	it("opens the existing collect dialog for this enrollment", async () => {
+	it("opens the collect page for this enrollment, returning to the student", async () => {
 		grant("FEE_VIEW", "FEE_COLLECT");
 		vi.mocked(getFeeClearance).mockResolvedValue(PENDING);
 		render(<AdmissionFeeCard enrollment={ENROLLMENT} />);
 
 		(await screen.findByRole("button", { name: "Collect" })).click();
-		expect(await screen.findByText("Collect dialog for enrollment 21")).toBeInTheDocument();
+		const destination = await screen.findByTestId("destination");
+		expect(destination).toHaveTextContent("/fees/collect?enrollment=21&year=1&class=4");
+		expect(destination).toHaveTextContent('"backTo":"/students/31"');
 	});
 
 	it("hides Collect without FEE_COLLECT", async () => {

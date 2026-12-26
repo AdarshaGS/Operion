@@ -92,6 +92,7 @@ public class FeeStructureRollover implements RolloverContributor {
 				BigDecimal discount = line.getOneShotDiscountAmount() == null ? null : scale(line.getOneShotDiscountAmount(), factor);
 				FeeStructure newLine = structureRepository.save(
 						new FeeStructure(newGroup, line.getFeeCategory(), amount, line.getPaymentFrequency(), discount));
+				newLine.widenAppliesTo(line.getAppliesTo());
 				lines.copied();
 
 				List<FeeStructureInstallment> sourceInstallments = installmentRepository.findByFeeStructureIdOrderByInstallmentNumber(line.getId());
