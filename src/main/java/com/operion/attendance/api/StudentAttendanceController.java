@@ -2,11 +2,10 @@ package com.operion.attendance.api;
 
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 
 import com.operion.academic.Section;
 import com.operion.academic.SectionRepository;
-import com.operion.academic.WorkingCalendarEntryRepository;
-import com.operion.academic.WorkingCalendarEntryType;
 import com.operion.attendance.AttendanceAccessService;
 import com.operion.attendance.AttendanceAlertService;
 import com.operion.attendance.AttendanceCorrectionRepository;
@@ -14,17 +13,22 @@ import com.operion.attendance.AttendanceService;
 import com.operion.attendance.AttendanceService.StudentAttendanceMark;
 import com.operion.attendance.AttendanceStatus;
 import com.operion.attendance.ClassAttendanceRegister;
-import com.operion.attendance.ClassAttendanceRegisterStatus;
 import com.operion.attendance.ClassAttendanceRegisterRepository;
+import com.operion.attendance.ClassAttendanceRegisterStatus;
 import com.operion.attendance.StudentAttendance;
 import com.operion.attendance.StudentAttendanceRepository;
+import com.operion.attendance.SuspensionAttendanceDefault;
 import com.operion.authorization.RequirePermission;
+import com.operion.calendar.NonWorkingDay;
+import com.operion.calendar.WorkingDayService;
 import com.operion.common.EnumParam;
 import com.operion.common.TenantContext;
 import com.operion.common.InvalidRequestException;
 import com.operion.organisation.AcademicYear;
 import com.operion.student.StudentEnrollment;
 import com.operion.student.StudentEnrollmentRepository;
+import com.operion.student.StudentSuspension;
+import com.operion.student.StudentSuspensionService;
 import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -47,8 +51,9 @@ public class StudentAttendanceController {
 	private final ClassAttendanceRegisterRepository classAttendanceRegisterRepository;
 	private final StudentAttendanceRepository studentAttendanceRepository;
 	private final AttendanceCorrectionRepository attendanceCorrectionRepository;
-	private final WorkingCalendarEntryRepository workingCalendarEntryRepository;
+	private final WorkingDayService workingDayService;
 	private final AttendanceAccessService attendanceAccessService;
+	private final StudentSuspensionService studentSuspensionService;
 
 	public StudentAttendanceController(AttendanceService attendanceService, AttendanceAlertService attendanceAlertService,
 			SectionRepository sectionRepository,
@@ -56,8 +61,9 @@ public class StudentAttendanceController {
 			ClassAttendanceRegisterRepository classAttendanceRegisterRepository,
 			StudentAttendanceRepository studentAttendanceRepository,
 			AttendanceCorrectionRepository attendanceCorrectionRepository,
-			WorkingCalendarEntryRepository workingCalendarEntryRepository,
-			AttendanceAccessService attendanceAccessService) {
+			WorkingDayService workingDayService,
+			AttendanceAccessService attendanceAccessService,
+			StudentSuspensionService studentSuspensionService) {
 		this.attendanceService = attendanceService;
 		this.attendanceAlertService = attendanceAlertService;
 		this.sectionRepository = sectionRepository;
@@ -65,8 +71,23 @@ public class StudentAttendanceController {
 		this.classAttendanceRegisterRepository = classAttendanceRegisterRepository;
 		this.studentAttendanceRepository = studentAttendanceRepository;
 		this.attendanceCorrectionRepository = attendanceCorrectionRepository;
-		this.workingCalendarEntryRepository = workingCalendarEntryRepository;
+		this.workingDayService = workingDayService;
 		this.attendanceAccessService = attendanceAccessService;
+		this.studentSuspensionService = studentSuspensionService;
+	}
+
+	/** Students of the section who are suspended / on long leave on the date, with the suggested mark for the register. */
+	@GetMapping("/sections/{sectionId}/suspended")
+	public List<SuspendedStudentPrefill> suspendedStudents(@PathVariable Long sectionId, @RequestParam LocalDate date) {
+		List<StudentEnrollment> enrollments = studentEnrollmentRepository.findBySectionIdAndCurrentTrue(sectionId);
+		Map<Long, StudentSuspension> active = studentSuspensionService.activeOn(
+				enrollments.stream().map(e -> e.getStudent().getId()).toList(), date);
+		return enrollments.stream().filter(e -> active.containsKey(e.getStudent().getId())).map(e -> {
+			StudentSuspension suspension = active.get(e.getStudent().getId());
+			SuspensionAttendanceDefault d = SuspensionAttendanceDefault.of(suspension);
+			return new SuspendedStudentPrefill(e.getId(), e.getStudent().getId(), suspension.getKind().name(),
+					d.status().name(), d.excused(), d.remarks());
+		}).toList();
 	}
 
 	/** Sections the caller may mark: ALL (any section), OWN (homeroom sections listed) or NONE. */
@@ -208,19 +229,20 @@ public class StudentAttendanceController {
 				.orElseThrow(() -> new IllegalArgumentException("No section with id " + sectionId));
 	}
 
-	/** A day is markable when it falls in the section's academic year and is not a holiday for its campus. */
+	/** A day is markable when it falls in the section's academic year, is not in the future and is a working day for its campus. */
 	private void requireMarkableDay(Section section, LocalDate date) {
 		AcademicYear year = section.getSchoolClass().getAcademicYear();
 		if (date.isBefore(year.getStartDate()) || date.isAfter(year.getEndDate())) {
 			throw new InvalidRequestException("Attendance date " + date + " is outside the academic year " + year.getName());
 		}
+		if (date.isAfter(workingDayService.today())) {
+			throw new IllegalStateException("Attendance cannot be marked for a future date (" + date + ")");
+		}
 		Long campusId = section.getSchoolClass().getCampus().getId();
-		boolean holiday = workingCalendarEntryRepository.existsByAcademicYearIdAndDateAndTypeAndCampusIsNull(
-				year.getId(), date, WorkingCalendarEntryType.HOLIDAY)
-				|| workingCalendarEntryRepository.existsByAcademicYearIdAndDateAndTypeAndCampusId(
-						year.getId(), date, WorkingCalendarEntryType.HOLIDAY, campusId);
-		if (holiday) {
-			throw new InvalidRequestException("Attendance cannot be marked on " + date + ": it is a holiday in the working calendar");
+		NonWorkingDay off = workingDayService.nonWorkingDays(date, date, campusId).get(date);
+		if (off != null) {
+			throw new IllegalStateException("Attendance cannot be marked on " + date + ": "
+					+ (off.kind() == NonWorkingDay.Kind.HOLIDAY ? "it is a holiday (" + off.label() + ")" : "it is a weekly off"));
 		}
 	}
 

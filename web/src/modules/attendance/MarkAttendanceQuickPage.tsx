@@ -15,8 +15,10 @@ import TableContainer from "@mui/material/TableContainer";
 import TableHead from "@mui/material/TableHead";
 import TableRow from "@mui/material/TableRow";
 import TextField from "@mui/material/TextField";
+import IconButton from "@mui/material/IconButton";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
+import ArrowBackIcon from "@mui/icons-material/ArrowBack";
 import { useNavigate } from "react-router-dom";
 import { getRegister, markAttendance } from "../../api/attendance";
 import { ApiError } from "../../api/client";
@@ -25,6 +27,8 @@ import { type PersonResponse, listPersons } from "../../api/persons";
 import { listSchoolClasses, type SchoolClassResponse } from "../../api/schoolClasses";
 import { listSections, type SectionResponse } from "../../api/sections";
 import { listStudents, type StudentResponse } from "../../api/students";
+import { listSuspendedInSection, suspensionLabel, type SuspensionKind } from "../../api/studentSuspensions";
+import Chip from "@mui/material/Chip";
 import { useSelectedCampusId } from "../../layout/selectedCampus";
 import { useCampusAndYearFiltered } from "../../layout/scopedSchoolClasses";
 import { useSelectedAcademicYearId } from "../../layout/selectedAcademicYear";
@@ -42,6 +46,8 @@ interface DraftRow {
 	status: string;
 	excused: boolean;
 	remarks: string;
+	/** Set when the student is suspended / on long leave that day; status is pre-filled but can be overridden. */
+	suspendedKind?: SuspensionKind;
 }
 
 /** Focused "mark today's attendance for a class" entry point (#204) - distinct from
@@ -106,17 +112,21 @@ export function MarkAttendanceQuickPage() {
 			students.length ? Promise.resolve(students) : listStudents(),
 			persons.length ? Promise.resolve(persons) : listPersons(),
 			getRegister(Number(sectionId), today),
+			listSuspendedInSection(Number(sectionId), today).catch(() => []),
 		])
-			.then(([enrollmentList, studentList, personList, existingRegister]) => {
+			.then(([enrollmentList, studentList, personList, existingRegister, suspendedList]) => {
 				setEnrollments(enrollmentList);
 				setStudents(studentList);
 				setPersons(personList);
 				if (existingRegister) {
 					setAlreadyMarked(true);
 				} else {
-					setRows(enrollmentList.map((enrollment) => ({
-						enrollmentId: enrollment.id, status: "PRESENT", excused: false, remarks: "",
-					})));
+					setRows(enrollmentList.map((enrollment) => {
+						const suspended = suspendedList.find((s) => s.studentEnrollmentId === enrollment.id);
+						return suspended
+							? { enrollmentId: enrollment.id, status: suspended.status, excused: suspended.excused, remarks: suspended.remarks, suspendedKind: suspended.kind }
+							: { enrollmentId: enrollment.id, status: "PRESENT", excused: false, remarks: "" };
+					}));
 				}
 			})
 			.catch((err) => setError(err instanceof ApiError ? err.message : "Failed to load section"))
@@ -145,7 +155,7 @@ export function MarkAttendanceQuickPage() {
 	}
 
 	function handleMarkAllPresent() {
-		setRows((current) => (current ? current.map((row) => ({ ...row, status: "PRESENT" })) : current));
+		setRows((current) => (current ? current.map((row) => (row.suspendedKind ? row : { ...row, status: "PRESENT" })) : current));
 	}
 
 	async function handleSubmit() {
@@ -175,7 +185,16 @@ export function MarkAttendanceQuickPage() {
 		<Stack spacing={3}>
 			<Paper sx={{ p: 3 }}>
 				<Stack spacing={2}>
-					<Typography variant="h6">Mark attendance — {today}</Typography>
+					<Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
+						<Tooltip title="Back to attendance">
+							<IconButton onClick={() => navigate("/attendance")} aria-label="Back to attendance" sx={{ ml: -1 }}>
+								<ArrowBackIcon />
+							</IconButton>
+						</Tooltip>
+						<Typography variant="h6" component="h1">
+							Mark attendance — {today}
+						</Typography>
+					</Stack>
 					{markable?.scope === "OWN" && markable.sectionIds.length === 0 && (
 						<Alert severity="info">You are not the class teacher of any section, so there is nothing for you to mark.</Alert>
 					)}
@@ -273,7 +292,10 @@ export function MarkAttendanceQuickPage() {
 										{rows.map((row) => (
 											<TableRow key={row.enrollmentId}>
 												<TableCell>{rollNumberFor(row.enrollmentId) ?? "—"}</TableCell>
-												<TableCell>{studentName(row.enrollmentId)}</TableCell>
+												<TableCell>
+													{studentName(row.enrollmentId)}
+													{row.suspendedKind && <Chip size="small" color="warning" label={suspensionLabel(row.suspendedKind)} sx={{ ml: 1 }} />}
+												</TableCell>
 												<TableCell>
 													<TextField
 														select

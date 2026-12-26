@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { setSelectedCampusId } from "../../layout/selectedCampus";
 
@@ -74,5 +74,18 @@ describe("MarkAttendanceQuickPage campus scope", () => {
 		act(() => setSelectedCampusId(99));
 		renderPage();
 		await screen.findByText("No classes in the selected campus and academic year.");
+	});
+
+	it("has a Back arrow that goes one level up to /attendance", async () => {
+		render(
+			<MemoryRouter initialEntries={["/attendance/mark"]}>
+				<Routes>
+					<Route path="/attendance/mark" element={<MarkAttendanceQuickPage />} />
+					<Route path="/attendance" element={<div>ATTENDANCE PARENT</div>} />
+				</Routes>
+			</MemoryRouter>,
+		);
+		fireEvent.click(await screen.findByRole("button", { name: "Back to attendance" }));
+		expect(await screen.findByText("ATTENDANCE PARENT")).toBeInTheDocument();
 	});
 });

@@ -191,3 +191,86 @@ export function markStaffAttendanceBulk(request: {
 export function checkOutStaff(attendanceId: number, checkOutTime: string): Promise<StaffAttendanceResponse> {
 	return api.patch<StaffAttendanceResponse>(`/api/v1/attendance/staff/${attendanceId}/check-out`, { checkOutTime });
 }
+
+// ---- Period-wise attendance (only when the organisation has it turned on) ----
+
+export interface PeriodSlotResponse {
+	sectionId: number;
+	sectionLabel: string;
+	date: string;
+	periodId: number;
+	ordinal: number;
+	periodLabel: string;
+	startTime: string;
+	endTime: string;
+	subjectId: number;
+	subjectName: string;
+	teacherPersonId: number;
+	teacherName: string;
+	substituted: boolean;
+	registerId: number | null;
+	registerStatus: "NOT_STARTED" | "DRAFT" | "SUBMITTED";
+}
+
+export interface PeriodRosterEntry {
+	studentEnrollmentId: number;
+	studentId: number;
+	rollNumber: number | null;
+	studentName: string;
+	status: string | null;
+	remark: string | null;
+}
+
+export interface PeriodRosterResponse {
+	period: PeriodSlotResponse;
+	students: PeriodRosterEntry[];
+}
+
+export interface SubjectPercentageRow {
+	studentEnrollmentId: number;
+	rollNumber: number | null;
+	studentName: string;
+	subjectId: number;
+	subjectName: string;
+	totalPeriods: number;
+	presentPeriods: number;
+	percentage: number;
+}
+
+const periodPath = (sectionId: number, date: string, periodId: number) =>
+	`/api/v1/attendance/period-registers/${sectionId}/${encodeURIComponent(date)}/${periodId}`;
+
+export function getPeriodAttendanceMode(): Promise<{ enabled: boolean }> {
+	return api.get<{ enabled: boolean }>("/api/v1/attendance/period-mode");
+}
+
+export function listPeriodSlots(sectionId: number, date: string): Promise<PeriodSlotResponse[]> {
+	return api.get<PeriodSlotResponse[]>(`/api/v1/attendance/period-registers?sectionId=${sectionId}&date=${encodeURIComponent(date)}`);
+}
+
+export function listMyPeriods(date: string): Promise<PeriodSlotResponse[]> {
+	return api.get<PeriodSlotResponse[]>(`/api/v1/attendance/my-periods?date=${encodeURIComponent(date)}`);
+}
+
+export function getPeriodRoster(sectionId: number, date: string, periodId: number): Promise<PeriodRosterResponse> {
+	return api.get<PeriodRosterResponse>(periodPath(sectionId, date, periodId));
+}
+
+export function savePeriodMarks(
+	sectionId: number,
+	date: string,
+	periodId: number,
+	marks: { studentEnrollmentId: number; status: string; remark: string | null }[],
+): Promise<PeriodRosterResponse> {
+	return api.put<PeriodRosterResponse>(periodPath(sectionId, date, periodId), { marks });
+}
+
+export function submitPeriodRegister(sectionId: number, date: string, periodId: number): Promise<PeriodRosterResponse> {
+	return api.post<PeriodRosterResponse>(`${periodPath(sectionId, date, periodId)}/submit`);
+}
+
+export function getSubjectPercentages(sectionId: number, from: string, to: string): Promise<SubjectPercentageRow[]> {
+	return api.get<SubjectPercentageRow[]>(
+		`/api/v1/attendance/reports/subject-percentage?sectionId=${sectionId}&from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`,
+	);
+}

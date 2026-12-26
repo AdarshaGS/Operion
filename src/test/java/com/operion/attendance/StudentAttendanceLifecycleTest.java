@@ -1,11 +1,11 @@
 package com.operion.attendance;
 
-import com.operion.attendance.api.LockSubmittedRegistersRequest;
-import com.operion.attendance.api.LockSubmittedRegistersResponse;
-import com.operion.attendance.api.StudentAttendanceController;
 import com.operion.academic.TeacherAssignmentRepository;
 import com.operion.attendance.api.AttendanceOverviewController;
 import com.operion.attendance.api.AttendanceOverviewResponse;
+import com.operion.attendance.api.LockSubmittedRegistersRequest;
+import com.operion.attendance.api.LockSubmittedRegistersResponse;
+import com.operion.attendance.api.StudentAttendanceController;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -143,6 +143,12 @@ class StudentAttendanceLifecycleTest {
 			studentExitRepository, sectionRepository, gradeLevelRepository, null, null, studentIdGenerator, new AuditLogService(auditLogRepository, new ObjectMapper()),
 			new CustomFieldService(customFieldDefinitionRepository, new ObjectMapper()));
 	}
+
+	@Autowired
+	private com.operion.academic.WorkingCalendarEntryRepository workingCalendarEntryRepository;
+
+	@Autowired
+	private com.operion.organisation.OrganisationConfigurationRepository organisationConfigurationRepository;
 
 	@AfterEach
 	void clearTenant() {
@@ -282,6 +288,42 @@ class StudentAttendanceLifecycleTest {
 		assertThat(overview.activity().get(0).detail()).isEqualTo("0 present, 1 absent");
 	}
 
+	@Test
+	void markingIsRejectedOnAWeeklyOffAHolidayAndAFutureDate() {
+		Fixture fixture = setUpFixture("attendance-working-day-school", "ADM-120");
+		var workingDayService = new com.operion.calendar.WorkingDayService(workingCalendarEntryRepository, organisationConfigurationRepository);
+		var sectionRepositoryMock = org.mockito.Mockito.mock(SectionRepository.class);
+		org.mockito.Mockito.when(sectionRepositoryMock.findById(fixture.section().getId())).thenReturn(java.util.Optional.of(fixture.section()));
+		var controller = new com.operion.attendance.api.StudentAttendanceController(attendanceService, null, sectionRepositoryMock,
+				studentEnrollmentRepository, classAttendanceRegisterRepository, studentAttendanceRepository, attendanceCorrectionRepository,
+				workingDayService, org.mockito.Mockito.mock(com.operion.attendance.AttendanceAccessService.class), null);
+		Long sectionId = fixture.section().getId();
+		Long enrollmentId = fixture.enrollment().getId();
+		java.util.function.Function<LocalDate, com.operion.attendance.api.MarkAttendanceRequest> request = date ->
+				new com.operion.attendance.api.MarkAttendanceRequest(date, List.of(
+						new com.operion.attendance.api.StudentMarkEntry(enrollmentId, "PRESENT", false, null)));
+
+		LocalDate sunday = LocalDate.of(2025, 7, 6);
+		assertThatThrownBy(() -> controller.mark(sectionId, request.apply(sunday)))
+				.isInstanceOf(IllegalStateException.class).hasMessageContaining("weekly off");
+
+		LocalDate holiday = LocalDate.of(2025, 7, 7);
+		workingCalendarEntryRepository.save(new com.operion.academic.WorkingCalendarEntry(fixture.academicYear(), null, holiday,
+				"Rain day", com.operion.academic.WorkingCalendarEntryType.HOLIDAY));
+		assertThatThrownBy(() -> controller.mark(sectionId, request.apply(holiday)))
+				.isInstanceOf(IllegalStateException.class).hasMessageContaining("holiday (Rain day)");
+
+		// The academic year in this fixture ends in the past, so a future date is rejected as outside the year first;
+		// the future-date rule is covered by a year that runs on.
+		AcademicYear running = academicYearRepository.save(new AcademicYear("2099-2100", LocalDate.of(2099, 6, 1), LocalDate.of(2100, 4, 30)));
+		var futureSection = sectionRepository.save(new Section(schoolClassRepository.save(new SchoolClass(running,
+				fixture.section().getSchoolClass().getCampus(), fixture.section().getSchoolClass().getGradeLevel(), null)), "F", 40, null));
+		org.mockito.Mockito.when(sectionRepositoryMock.findById(futureSection.getId())).thenReturn(java.util.Optional.of(futureSection));
+		assertThatThrownBy(() -> controller.mark(futureSection.getId(), request.apply(LocalDate.of(2099, 6, 2))))
+				.isInstanceOf(IllegalStateException.class).hasMessageContaining("future date");
+	}
+
+	/** A second campus and a second academic year, each with one section holding one student. */
 	private Section sectionInCampusAndYear(Campus campus, AcademicYear year, String gradeName, int gradeOrder, String admissionNumber) {
 		GradeLevel grade = gradeLevelRepository.save(new GradeLevel(gradeName, gradeOrder, null));
 		SchoolClass schoolClass = schoolClassRepository.save(new SchoolClass(year, campus, grade, null));
@@ -343,7 +385,7 @@ class StudentAttendanceLifecycleTest {
 		academicYearRepository.save(closingYear);
 
 		StudentAttendanceController controller = new StudentAttendanceController(attendanceService, null, null, null,
-				classAttendanceRegisterRepository, null, null, null, null);
+				classAttendanceRegisterRepository, null, null, null, null, null);
 		Long campusId = fixture.section().getSchoolClass().getCampus().getId();
 		LockSubmittedRegistersResponse result = controller.lockSubmitted(new LockSubmittedRegistersRequest(date, campusId, null));
 
