@@ -10,7 +10,7 @@ import com.operion.payroll.SalaryStructure;
 import com.operion.payroll.SalaryStructureLine;
 
 public record SalaryStructureResponse(Long id, Long staffProfileId, LocalDate effectiveFrom, BigDecimal basicAmount,
-		List<LineResponse> lines) {
+		List<LineResponse> lines, LocalDate arrearsFromMonth, boolean arrearsSettled) {
 
 	public record LineResponse(Long componentId, String componentName, ComponentType type,
 			CalculationBasis calculationBasis, BigDecimal value) {
@@ -21,6 +21,7 @@ public record SalaryStructureResponse(Long id, Long staffProfileId, LocalDate ef
 				structure.getEffectiveFrom(), structure.getBasicAmount(),
 				lines.stream().map(line -> new LineResponse(line.getComponent().getId(), line.getComponent().getName(),
 						line.getComponent().getType(), line.getComponent().getCalculationBasis(), line.getValue()))
-						.toList());
+						.toList(),
+				structure.getArrearsFromMonth(), structure.getArrearsSettledRunId() != null);
 	}
 }

@@ -35,12 +35,14 @@ export interface UserResponse {
 	invitedAt: string;
 }
 
+/** How members are onboarded now: the admin sets the password and the member signs in with
+ * it straight away (status ACTIVE) - see UserController.create(). */
 export function createUser(request: CreateUserRequest): Promise<UserResponse> {
 	return api.post<UserResponse>("/api/v1/users", request);
 }
 
-/** Preferred path for onboarding a new staff login - see UserController.invite(). The
- * admin never sees or sets the real password, unlike createUser() above. */
+/** Token-based invite - no longer used when adding members (see createUser() above); kept
+ * for portal/PENDING users. See UserController.invite(). */
 export function inviteUser(request: InviteUserRequest): Promise<StaffInviteResponse> {
 	return api.post<StaffInviteResponse>("/api/v1/users/invite", request);
 }
@@ -65,4 +67,16 @@ export function changeUserStatus(id: number, status: string): Promise<UserRespon
 /** For a member who never claimed their original invite - see UserController.resendInvite(). */
 export function resendInvite(id: number): Promise<StaffInviteResponse> {
 	return api.post<StaffInviteResponse>(`/api/v1/users/${id}/resend-invite`, undefined);
+}
+
+export interface AdminPasswordResetResponse {
+	/** EMAIL_LINK when the organisation setting is on, otherwise TEMPORARY_PASSWORD. */
+	method: "EMAIL_LINK" | "TEMPORARY_PASSWORD";
+	/** Present only for TEMPORARY_PASSWORD; returned once and never retrievable again. */
+	temporaryPassword?: string | null;
+}
+
+/** Admin-initiated reset - see UserController.resetPassword(). */
+export function resetUserPassword(id: number): Promise<AdminPasswordResetResponse> {
+	return api.post<AdminPasswordResetResponse>(`/api/v1/users/${id}/reset-password`, undefined);
 }

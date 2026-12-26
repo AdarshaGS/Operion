@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { Navigate, useNavigate, useSearchParams } from "react-router-dom";
+import { Navigate, useNavigate } from "react-router-dom";
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
@@ -10,17 +10,21 @@ import Typography from "@mui/material/Typography";
 import { ApiError } from "../api/client";
 import { Wordmark } from "../branding/Wordmark";
 import { colors } from "../theme";
+import { useSuccessStamp } from "../components/SuccessStampProvider";
 import { useAuth } from "./AuthContext";
+import { useUrlToken } from "./useUrlToken";
 
 /** Public, unauthenticated - same trust tier as LoginPage. Reached via the one-time link
  * staff hand a guardian after GuardianController.grantPortalAccess() issues an invite. */
 export function ClaimInvitePage() {
 	const { isAuthenticated, claimInvite } = useAuth();
 	const navigate = useNavigate();
-	const [searchParams] = useSearchParams();
+	const successStamp = useSuccessStamp();
+	// Token is read once, then removed from the address bar - see useUrlToken.
+	const urlToken = useUrlToken();
 
 	const [organisationSlug, setOrganisationSlug] = useState("");
-	const [token, setToken] = useState(searchParams.get("token") ?? "");
+	const [token, setToken] = useState(urlToken);
 	const [password, setPassword] = useState("");
 	const [confirmPassword, setConfirmPassword] = useState("");
 	const [error, setError] = useState<string | null>(null);
@@ -40,6 +44,7 @@ export function ClaimInvitePage() {
 		setSubmitting(true);
 		try {
 			await claimInvite(organisationSlug.trim(), token.trim(), password);
+			successStamp.show("Account activated");
 			navigate("/students", { replace: true });
 		} catch (err) {
 			setError(err instanceof ApiError ? err.message : "Couldn't set up your account - the link may have expired");

@@ -10,6 +10,7 @@ import com.operion.hr.StaffProfileRepository;
 import com.operion.payroll.PayrollRunStatus;
 import com.operion.payroll.PayrollService;
 import com.operion.payroll.Payslip;
+import com.operion.payroll.PayslipPdfService;
 import com.operion.payroll.PayslipRepository;
 import org.springframework.stereotype.Service;
 
@@ -26,14 +27,16 @@ public class PayslipPortalService {
 	private final StaffProfileRepository staffProfileRepository;
 	private final PayslipRepository payslipRepository;
 	private final PayrollService payrollService;
+	private final PayslipPdfService pdfService;
 
 	public PayslipPortalService(OrganisationMembershipRepository membershipRepository,
 			StaffProfileRepository staffProfileRepository, PayslipRepository payslipRepository,
-			PayrollService payrollService) {
+			PayrollService payrollService, PayslipPdfService pdfService) {
 		this.membershipRepository = membershipRepository;
 		this.staffProfileRepository = staffProfileRepository;
 		this.payslipRepository = payslipRepository;
 		this.payrollService = payrollService;
+		this.pdfService = pdfService;
 	}
 
 	public List<Payslip> payslipsFor(Long userId) {
@@ -49,6 +52,11 @@ public class PayslipPortalService {
 			throw new AuthorizationDeniedException("No such payslip for this user");
 		}
 		return payslip;
+	}
+
+	/** Same ownership + FINALIZED check as {@link #payslipFor}; a refusal is identical. */
+	public PayslipPdfService.PdfDocument pdfFor(Long userId, Long payslipId) {
+		return pdfService.render(payslipFor(userId, payslipId));
 	}
 
 	private StaffProfile requireOwnStaffProfile(Long userId) {

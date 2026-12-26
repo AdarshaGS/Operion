@@ -7,9 +7,14 @@ import java.util.Set;
 
 import com.operion.audit.AuditLogRepository;
 import com.operion.audit.AuditLogService;
+import com.operion.common.InvalidRequestException;
 import com.operion.common.JpaConfig;
 import com.operion.common.MultiTenancyConfig;
 import com.operion.common.TenantContext;
+import com.operion.identity.Person;
+import com.operion.identity.PersonRepository;
+import com.operion.identity.User;
+import com.operion.identity.UserRepository;
 import com.operion.organisation.Organisation;
 import com.operion.organisation.OrganisationRepository;
 import org.junit.jupiter.api.AfterEach;
@@ -39,11 +44,20 @@ class RoleServiceTest {
 	private PermissionRepository permissionRepository;
 
 	@Autowired
+	private OrganisationMembershipRepository membershipRepository;
+
+	@Autowired
 	private AuditLogRepository auditLogRepository;
+
+	@Autowired
+	private UserRepository userRepository;
+
+	@Autowired
+	private PersonRepository personRepository;
 
 	@BeforeEach
 	void setUp() {
-		roleService = new RoleService(roleRepository, permissionRepository, new AuditLogService(auditLogRepository, new ObjectMapper()));
+		roleService = new RoleService(roleRepository, permissionRepository, new AuditLogService(auditLogRepository, new ObjectMapper()), membershipRepository);
 
 		// A fresh unique slug per test method - Propagation.NOT_SUPPORTED means nothing
 		// rolls back between methods in this class, so a fixed slug would collide on the
@@ -67,6 +81,110 @@ class RoleServiceTest {
 				.filter(p -> p.getCode().equals(code))
 				.findFirst()
 				.orElseGet(() -> permissionRepository.save(new Permission(code, "test", null)));
+	}
+
+	/** A member who manages roles, holding exactly {@code codes}; returns their user id. */
+	private Long actorHolding(String... codes) {
+		Role actorRole = new Role("Role Admin " + System.nanoTime(), "manages roles", false);
+		for (String code : codes) {
+			actorRole.grant(findOrCreatePermission(code));
+		}
+		actorRole = roleRepository.save(actorRole);
+		User actor = userRepository.save(new User("role-actor-" + System.nanoTime() + "@example.com", null, "hash"));
+		Person person = personRepository.save(new Person("Role", "Admin"));
+		membershipRepository.save(new OrganisationMembership(actor, person, actorRole, null));
+		return actor.getId();
+	}
+
+	/** The role the actor's own membership points at. */
+	private Long ownRoleId(Long actorId) {
+		return membershipRepository.findByUserId(actorId).get(0).getRole().getId();
+	}
+
+	@Test
+	void anActorCannotGiveTheirOwnRoleFullAccess() {
+		Long actorId = actorHolding("ROLE_MANAGE", "RS_OWN_LOW");
+		Long roleId = ownRoleId(actorId);
+		findOrCreatePermission("ALL_FUNCTIONS");
+
+		assertThatThrownBy(() -> roleService.updatePermissions(roleId, Set.of("ROLE_MANAGE", "RS_OWN_LOW", "ALL_FUNCTIONS"), actorId))
+				.isInstanceOf(AuthorizationDeniedException.class);
+		assertThat(roleRepository.findById(roleId).orElseThrow().getPermissions()).extracting(Permission::getCode)
+				.containsExactlyInAnyOrder("ROLE_MANAGE", "RS_OWN_LOW");
+	}
+
+	@Test
+	void anActorCannotChangeTheirOwnRoleEvenWithPermissionsTheyHold() {
+		// Holding a permission isn't enough: the own-role rule stops any edit, so nobody can reshape their own access.
+		Long actorId = actorHolding("ROLE_MANAGE", "RS_OWN_A", "RS_OWN_B");
+		Long roleId = ownRoleId(actorId);
+
+		assertThatThrownBy(() -> roleService.updatePermissions(roleId, Set.of("ROLE_MANAGE", "RS_OWN_A"), actorId))
+				.isInstanceOf(AuthorizationDeniedException.class)
+				.hasMessage("You cannot change a role you hold yourself - ask another administrator to do it");
+		assertThat(roleRepository.findById(roleId).orElseThrow().getPermissions()).extracting(Permission::getCode)
+				.containsExactlyInAnyOrder("ROLE_MANAGE", "RS_OWN_A", "RS_OWN_B");
+	}
+
+	@Test
+	void anActorCannotDeactivateOrFlipThePortalFlagOfTheirOwnRole() {
+		Long actorId = actorHolding("ROLE_MANAGE", "RS_OWN_C");
+		Long roleId = ownRoleId(actorId);
+
+		assertThatThrownBy(() -> roleService.changeStatus(roleId, RoleStatus.INACTIVE, actorId))
+				.isInstanceOf(AuthorizationDeniedException.class);
+		assertThatThrownBy(() -> roleService.updatePortalFlag(roleId, true, actorId))
+				.isInstanceOf(AuthorizationDeniedException.class);
+		Role stored = roleRepository.findById(roleId).orElseThrow();
+		assertThat(stored.getStatus()).isEqualTo(RoleStatus.ACTIVE);
+		assertThat(stored.isPortal()).isFalse();
+	}
+
+	@Test
+	void anActorCannotCreateARoleWithPermissionsTheyDoNotHold() {
+		Long actorId = actorHolding("ROLE_MANAGE", "RS_D_LOW");
+		findOrCreatePermission("ALL_FUNCTIONS");
+		long before = roleRepository.count();
+
+		assertThatThrownBy(() -> roleService.create("Shadow Admin", "escalation", Set.of("RS_D_LOW", "ALL_FUNCTIONS"), false, actorId))
+				.isInstanceOf(AuthorizationDeniedException.class);
+		assertThat(roleRepository.count()).isEqualTo(before);
+	}
+
+	@Test
+	void anActorCanCreateARoleWithinTheirOwnPermissions() {
+		Long actorId = actorHolding("ROLE_MANAGE", "RS_D_LOW", "RS_D_MID");
+
+		Role role = roleService.create("Helper", "subset", Set.of("RS_D_LOW"), false, actorId);
+
+		assertThat(role.getPermissions()).extracting(Permission::getCode).containsExactly("RS_D_LOW");
+	}
+
+	@Test
+	void anActorCannotAddAPermissionTheyDoNotHoldToAnExistingRole() {
+		Long actorId = actorHolding("ROLE_MANAGE", "RS_D_LOW");
+		Role target = new Role("Clerk", "clerk", false);
+		target.grant(findOrCreatePermission("RS_D_LOW"));
+		Long roleId = roleRepository.save(target).getId();
+		findOrCreatePermission("RS_D_HIGH");
+
+		assertThatThrownBy(() -> roleService.updatePermissions(roleId, Set.of("RS_D_LOW", "RS_D_HIGH"), actorId))
+				.isInstanceOf(AuthorizationDeniedException.class);
+		assertThat(roleRepository.findById(roleId).orElseThrow().getPermissions()).extracting(Permission::getCode)
+				.containsExactly("RS_D_LOW");
+	}
+
+	@Test
+	void anActorCanKeepAnUnheldPermissionAlreadyOnTheRoleWhileRemovingAnother() {
+		Long actorId = actorHolding("ROLE_MANAGE", "RS_D_LOW");
+		Role target = new Role("Accounts", "accounts", false);
+		target.grant(findOrCreatePermission("RS_D_LOW"));
+		target.grant(findOrCreatePermission("RS_D_HIGH"));
+		Long roleId = roleRepository.save(target).getId();
+
+		Role updated = roleService.updatePermissions(roleId, Set.of("RS_D_HIGH"), actorId);
+
+		assertThat(updated.getPermissions()).extracting(Permission::getCode).containsExactly("RS_D_HIGH");
 	}
 
 	@Test
@@ -108,7 +226,7 @@ class RoleServiceTest {
 	@Test
 	void createRejectsAnUnknownPermissionCode() {
 		assertThatThrownBy(() -> roleService.create("Bad Role", "desc", Set.of("DOES_NOT_EXIST")))
-				.isInstanceOf(IllegalArgumentException.class);
+				.isInstanceOf(InvalidRequestException.class);
 	}
 
 	@Test

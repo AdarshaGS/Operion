@@ -19,8 +19,10 @@ import TableRow from "@mui/material/TableRow";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import AddIcon from "@mui/icons-material/Add";
+import { Can } from "../../auth/Can";
 import { ApiError } from "../../api/client";
 import { listPersons, type PersonResponse } from "../../api/persons";
+import { listStaffProfiles } from "../../api/staffProfiles";
 import { listSubjects, type SubjectResponse } from "../../api/subjects";
 import {
 	assignTeacher,
@@ -40,6 +42,8 @@ function todayIso(): string {
  * per-section route, from a single source of truth. */
 export function TeacherAssignmentsPanel({ sectionId }: { sectionId: number }) {
 	const [persons, setPersons] = useState<PersonResponse[]>([]);
+	// Only active staff can be assigned to teach (the server refuses anyone else), so the picker offers only them.
+	const [staffPersonIds, setStaffPersonIds] = useState<Set<number>>(new Set());
 	const [subjects, setSubjects] = useState<SubjectResponse[]>([]);
 	const [assignments, setAssignments] = useState<TeacherAssignmentResponse[]>([]);
 	const [error, setError] = useState<string | null>(null);
@@ -67,6 +71,9 @@ export function TeacherAssignmentsPanel({ sectionId }: { sectionId: number }) {
 
 	function openAssignDialog() {
 		listPersons().then(setPersons).catch(() => {});
+		listStaffProfiles()
+			.then((staff) => setStaffPersonIds(new Set(staff.filter((s) => s.status === "ACTIVE").map((s) => s.personId))))
+			.catch(() => {});
 		listSubjects().then(setSubjects).catch(() => {});
 		setAssignDialogOpen(true);
 	}
@@ -116,9 +123,11 @@ export function TeacherAssignmentsPanel({ sectionId }: { sectionId: number }) {
 			<Stack spacing={2}>
 				<Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
 					<Typography variant="h6">Teacher assignments</Typography>
-					<Button size="small" startIcon={<AddIcon />} onClick={openAssignDialog}>
-						Assign teacher
-					</Button>
+					<Can anyOf={["TEACHER_ASSIGNMENT_MANAGE"]}>
+						<Button size="small" startIcon={<AddIcon />} onClick={openAssignDialog}>
+							Assign teacher
+						</Button>
+					</Can>
 				</Box>
 
 				{error && <Alert severity="error">{error}</Alert>}
@@ -152,9 +161,11 @@ export function TeacherAssignmentsPanel({ sectionId }: { sectionId: number }) {
 										</TableCell>
 										<TableCell>
 											{assignment.status === "ACTIVE" && (
-												<Button size="small" color="error" onClick={() => handleEnd(assignment.id)}>
-													End
-												</Button>
+												<Can anyOf={["TEACHER_ASSIGNMENT_MANAGE"]}>
+													<Button size="small" color="error" onClick={() => handleEnd(assignment.id)}>
+														End
+													</Button>
+												</Can>
 											)}
 										</TableCell>
 									</TableRow>
@@ -186,7 +197,7 @@ export function TeacherAssignmentsPanel({ sectionId }: { sectionId: number }) {
 							</TextField>
 						)}
 						<TextField select label="Teacher" value={teacherPersonId} onChange={(e) => setTeacherPersonId(e.target.value)} required fullWidth>
-							{persons.map((person) => (
+							{persons.filter((person) => staffPersonIds.has(person.id)).map((person) => (
 								<MenuItem key={person.id} value={person.id}>
 									{person.firstName} {person.lastName}
 								</MenuItem>

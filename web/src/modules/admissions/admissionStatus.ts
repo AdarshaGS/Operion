@@ -1,24 +1,40 @@
 /** Backend ApplicantStatus values -> the labels/filters the Admissions queue shows.
- * Pending=INQUIRY, Under Review=UNDER_REVIEW, Approved=CONVERTED, Rejected=REJECTED. */
-export type ApplicantStatusCode = "INQUIRY" | "UNDER_REVIEW" | "CONVERTED" | "REJECTED";
+ * Enquiry, Application, Assessment, Offered, Waitlisted, Approved=CONVERTED, Rejected, Withdrawn. */
+export type ApplicantStatusCode =
+	| "ENQUIRY"
+	| "APPLICATION"
+	| "ASSESSMENT"
+	| "OFFERED"
+	| "WAITLISTED"
+	| "CONVERTED"
+	| "REJECTED"
+	| "WITHDRAWN";
 export type StatusFilter = "ALL" | ApplicantStatusCode;
 
-export const STATUS_FILTERS: StatusFilter[] = ["ALL", "INQUIRY", "UNDER_REVIEW", "CONVERTED", "REJECTED"];
+export const STATUS_FILTERS: StatusFilter[] = ["ALL", "ENQUIRY", "APPLICATION", "ASSESSMENT", "OFFERED", "WAITLISTED", "CONVERTED", "REJECTED", "WITHDRAWN"];
 
 const LABELS: Record<StatusFilter, string> = {
 	ALL: "All",
-	INQUIRY: "Pending",
-	UNDER_REVIEW: "Under Review",
+	ENQUIRY: "Enquiry",
+	APPLICATION: "Application",
+	ASSESSMENT: "Assessment",
+	OFFERED: "Offered",
+	WAITLISTED: "Waitlisted",
 	CONVERTED: "Approved",
 	REJECTED: "Rejected",
+	WITHDRAWN: "Withdrawn",
 };
 
 const COLORS: Record<StatusFilter, "default" | "info" | "warning" | "success" | "error"> = {
 	ALL: "default",
-	INQUIRY: "info",
-	UNDER_REVIEW: "warning",
+	ENQUIRY: "info",
+	APPLICATION: "warning",
+	ASSESSMENT: "warning",
+	OFFERED: "info",
+	WAITLISTED: "default",
 	CONVERTED: "success",
 	REJECTED: "error",
+	WITHDRAWN: "default",
 };
 
 export function statusLabel(status: string): string {
@@ -29,10 +45,42 @@ export function statusColor(status: string): "default" | "info" | "warning" | "s
 	return COLORS[status as StatusFilter] ?? "default";
 }
 
-/** Which row actions apply: Start review only from Pending; Approve/Reject while open. */
-export function allowedActions(status: string): { startReview: boolean; approve: boolean; reject: boolean } {
-	const open = status === "INQUIRY" || status === "UNDER_REVIEW";
-	return { startReview: status === "INQUIRY", approve: open, reject: open };
+/** Mirrors the backend ApplicantStatus.allowedNext() table. OFFERED -> CONVERTED is not a generic move: it is the Admit (convert) action. */
+const NEXT_STAGES: Record<ApplicantStatusCode, ApplicantStatusCode[]> = {
+	ENQUIRY: ["APPLICATION", "WAITLISTED", "REJECTED", "WITHDRAWN"],
+	APPLICATION: ["ASSESSMENT", "OFFERED", "WAITLISTED", "REJECTED", "WITHDRAWN"],
+	ASSESSMENT: ["OFFERED", "WAITLISTED", "REJECTED", "WITHDRAWN"],
+	OFFERED: ["WAITLISTED", "REJECTED", "WITHDRAWN"],
+	WAITLISTED: ["OFFERED", "REJECTED", "WITHDRAWN"],
+	CONVERTED: [],
+	REJECTED: [],
+	WITHDRAWN: [],
+};
+
+export function allowedNextStages(status: string): ApplicantStatusCode[] {
+	return NEXT_STAGES[status as ApplicantStatusCode] ?? [];
+}
+
+/** Moves that end the application and so ask for a reason. */
+export function stageNeedsReason(to: string): boolean {
+	return to === "REJECTED" || to === "WITHDRAWN";
+}
+
+const CHANNEL_LABELS: Record<string, string> = { CALL: "Call", VISIT: "Visit", EMAIL: "Email", SMS: "SMS", OTHER: "Other" };
+export const FOLLOW_UP_CHANNELS = ["CALL", "VISIT", "EMAIL", "SMS", "OTHER"] as const;
+export function channelLabel(channel: string): string {
+	return CHANNEL_LABELS[channel] ?? channel;
+}
+
+const OUTCOME_LABELS: Record<string, string> = { PASS: "Passed", FAIL: "Failed", PENDING: "Pending" };
+export const ASSESSMENT_OUTCOMES = ["PENDING", "PASS", "FAIL"] as const;
+export function outcomeLabel(outcome: string): string {
+	return OUTCOME_LABELS[outcome] ?? outcome;
+}
+
+const VERIFICATION_LABELS: Record<string, string> = { PENDING: "Awaiting verification", VERIFIED: "Verified", REJECTED: "Rejected" };
+export function verificationLabel(status: string): string {
+	return VERIFICATION_LABELS[status] ?? status;
 }
 
 export const DOC_TYPES = ["BIRTH_CERTIFICATE", "PREVIOUS_MARKSHEET", "TRANSFER_CERTIFICATE", "ADDRESS_PROOF", "PHOTO"] as const;

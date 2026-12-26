@@ -1,0 +1,5 @@
+package com.operion.identity.auth;
+
+public enum SessionRevokeReason {
+	LOGOUT, SIGN_OUT_OTHERS, SIGN_OUT_ALL, ADMIN_REVOKED, PASSWORD_CHANGED, PASSWORD_RESET, ACCOUNT_DISABLED, MEMBERSHIP_REVOKED
+}

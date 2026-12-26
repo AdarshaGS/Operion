@@ -19,7 +19,11 @@ import Typography from "@mui/material/Typography";
 import { ApiError } from "../api/client";
 import {
 	getChildAttendance,
+	downloadChildReceipt,
+	downloadChildReportCard,
 	getChildFees,
+	getChildPayments,
+	type GuardianPaymentSummary,
 	getChildReportCards,
 	getPortalAnnouncements,
 	type GuardianAttendanceSummary,
@@ -28,6 +32,7 @@ import {
 	type PortalAnnouncementSummary,
 } from "../api/portal";
 import { useAuth } from "../auth/AuthContext";
+import { GuardianCertificatesSection } from "./GuardianCertificatesSection";
 import { StatTile } from "../modules/dashboard/StatTile";
 import { colors } from "../theme";
 
@@ -50,36 +55,63 @@ function statusColor(status: string | null): "success" | "error" | "warning" | "
 }
 
 export function GuardianDashboardPage() {
-	const { portalIdentity } = useAuth();
+	const { portalIdentity, isModuleEnabled } = useAuth();
 	const context = portalIdentity?.portalContexts.find((c) => c.type === "GUARDIAN");
 	const children = useMemo(() => context?.children ?? [], [context]);
+	// A switched-off module's cards are hidden and its API is never called (the backend would refuse it).
+	const attendanceOn = isModuleEnabled("ATTENDANCE");
+	const feesOn = isModuleEnabled("FEES");
+	const examsOn = isModuleEnabled("EXAMINATIONS");
+	const communicationOn = isModuleEnabled("COMMUNICATION");
 
 	const [selectedStudentId, setSelectedStudentId] = useState<number | null>(children[0]?.studentId ?? null);
 	const [attendance, setAttendance] = useState<GuardianAttendanceSummary | null>(null);
 	const [fees, setFees] = useState<GuardianInvoiceSummary[] | null>(null);
 	const [reportCards, setReportCards] = useState<GuardianReportCardSummary[] | null>(null);
+	const [payments, setPayments] = useState<GuardianPaymentSummary[]>([]);
+	const [dataLoaded, setDataLoaded] = useState(false);
 	const [announcements, setAnnouncements] = useState<PortalAnnouncementSummary[] | null>(null);
 	const [error, setError] = useState<string | null>(null);
 
 	useEffect(() => {
+		if (!communicationOn) return;
 		getPortalAnnouncements()
 			.then(setAnnouncements)
 			.catch((err) => setError(err instanceof ApiError ? err.message : "Failed to load announcements"));
-	}, []);
+	}, [communicationOn]);
 
 	useEffect(() => {
 		if (selectedStudentId === null) return;
 		setAttendance(null);
 		setFees(null);
 		setReportCards(null);
-		Promise.all([getChildAttendance(selectedStudentId), getChildFees(selectedStudentId), getChildReportCards(selectedStudentId)])
+		setDataLoaded(false);
+		Promise.all([
+			attendanceOn ? getChildAttendance(selectedStudentId) : Promise.resolve(null),
+			feesOn ? getChildFees(selectedStudentId) : Promise.resolve(null),
+			examsOn ? getChildReportCards(selectedStudentId) : Promise.resolve(null),
+		])
 			.then(([attendanceRes, feesRes, reportCardsRes]) => {
 				setAttendance(attendanceRes);
 				setFees(feesRes);
 				setReportCards(reportCardsRes);
+				setDataLoaded(true);
 			})
 			.catch((err) => setError(err instanceof ApiError ? err.message : "Failed to load your child's data"));
-	}, [selectedStudentId]);
+		setPayments([]);
+		if (feesOn) {
+			getChildPayments(selectedStudentId)
+				.then(setPayments)
+				.catch((err) => setError(err instanceof ApiError ? err.message : "Failed to load payments"));
+		}
+		}, [selectedStudentId, attendanceOn, feesOn, examsOn]);
+
+	function handleDownloadReceipt(payment: GuardianPaymentSummary) {
+		if (selectedStudentId === null) return;
+		downloadChildReceipt(selectedStudentId, payment).catch((err) =>
+			setError(err instanceof ApiError ? err.message : "Failed to download the receipt"),
+		);
+	}
 
 	if (children.length === 0) {
 		return (
@@ -97,9 +129,18 @@ export function GuardianDashboardPage() {
 			<Stack direction={{ xs: "column", sm: "row" }} spacing={2} sx={{ alignItems: { sm: "center" }, justifyContent: "space-between" }}>
 				<Typography variant="h5">Parent portal</Typography>
 				{selectedStudentId !== null && (
-					<Button variant="outlined" size="small" component={RouterLink} to={`/portal/guardian/children/${selectedStudentId}/learning`}>
-						Homework &amp; learning
-					</Button>
+					<Stack direction="row" spacing={1}>
+						{isModuleEnabled("ACADEMICS") && (
+							<Button variant="outlined" size="small" component={RouterLink} to={`/portal/guardian/children/${selectedStudentId}/timetable`}>
+								Class timetable
+							</Button>
+						)}
+						{isModuleEnabled("LEARNING") && (
+							<Button variant="outlined" size="small" component={RouterLink} to={`/portal/guardian/children/${selectedStudentId}/learning`}>
+								Homework &amp; learning
+							</Button>
+						)}
+					</Stack>
 				)}
 				{children.length > 1 && (
 					<ToggleButtonGroup
@@ -121,13 +162,14 @@ export function GuardianDashboardPage() {
 
 			{error && <Alert severity="error">{error}</Alert>}
 
-			{!attendance || !fees || !reportCards ? (
+			{!dataLoaded ? (
 				<Box sx={{ display: "flex", justifyContent: "center", py: 4 }}>
 					<CircularProgress size={28} />
 				</Box>
 			) : (
 				<>
 					<Grid container spacing={2}>
+						{attendance && (<>
 						<Grid size={{ xs: 12, sm: 4 }}>
 							<Paper sx={{ p: 2, height: "100%" }}>
 								<Stack spacing={0.5}>
@@ -151,12 +193,15 @@ export function GuardianDashboardPage() {
 								sublabel={`${attendance.monthly.presentCount} present of ${attendance.monthly.totalMarkedDays} marked days`}
 							/>
 						</Grid>
-						<Grid size={{ xs: 12, sm: 4 }}>
-							<StatTile label="Fees outstanding" value={currency(outstandingTotal.toFixed(2))} sublabel="Across all invoices" />
-						</Grid>
+						</>)}
+						{fees && (
+							<Grid size={{ xs: 12, sm: 4 }}>
+								<StatTile label="Fees outstanding" value={currency(outstandingTotal.toFixed(2))} sublabel="Across all invoices" />
+							</Grid>
+						)}
 					</Grid>
 
-					<Paper sx={{ p: 2 }}>
+					{fees && (<Paper sx={{ p: 2 }}>
 						<Typography variant="subtitle1" sx={{ mb: 1 }}>
 							Fee invoices
 						</Typography>
@@ -194,7 +239,53 @@ export function GuardianDashboardPage() {
 						)}
 					</Paper>
 
-					<Paper sx={{ p: 2 }}>
+					)}
+
+					{feesOn && (<Paper sx={{ p: 2 }}>
+						<Typography variant="subtitle1" sx={{ mb: 1 }}>
+							Payments
+						</Typography>
+						{payments.length === 0 ? (
+							<Typography variant="body2" color="text.secondary">
+								No payments yet.
+							</Typography>
+						) : (
+							<Table size="small">
+								<TableHead>
+									<TableRow>
+										<TableCell>Receipt</TableCell>
+										<TableCell>Date</TableCell>
+										<TableCell>Method</TableCell>
+										<TableCell align="right">Amount</TableCell>
+										<TableCell>Status</TableCell>
+										<TableCell />
+									</TableRow>
+								</TableHead>
+								<TableBody>
+									{payments.map((payment) => (
+										<TableRow key={payment.paymentId}>
+											<TableCell>{payment.receiptNumber}</TableCell>
+											<TableCell>{payment.paymentDate}</TableCell>
+											<TableCell>{payment.paymentMethod}</TableCell>
+											<TableCell align="right">{currency(String(payment.amount))}</TableCell>
+											<TableCell>
+												<Chip label={payment.status} size="small" />
+											</TableCell>
+											<TableCell>
+												<Button size="small" onClick={() => handleDownloadReceipt(payment)}>
+													Download
+												</Button>
+											</TableCell>
+										</TableRow>
+									))}
+								</TableBody>
+							</Table>
+						)}
+					</Paper>
+
+					)}
+
+					{reportCards && (<Paper sx={{ p: 2 }}>
 						<Typography variant="subtitle1" sx={{ mb: 1 }}>
 							Exam results
 						</Typography>
@@ -211,6 +302,7 @@ export function GuardianDashboardPage() {
 										<TableCell>Grade</TableCell>
 										<TableCell>Result</TableCell>
 										<TableCell align="right">Class rank</TableCell>
+										<TableCell />
 									</TableRow>
 								</TableHead>
 								<TableBody>
@@ -227,16 +319,31 @@ export function GuardianDashboardPage() {
 												/>
 											</TableCell>
 											<TableCell align="right">{reportCard.classRank ?? "—"}</TableCell>
+											<TableCell align="right">
+												<Button
+													size="small"
+													onClick={() =>
+														downloadChildReportCard(selectedStudentId!, reportCard.reportCardId).catch((err) =>
+															setError(err instanceof ApiError ? err.message : "Failed to download the report card"),
+														)
+													}
+												>
+													Download PDF
+												</Button>
+											</TableCell>
 										</TableRow>
 									))}
 								</TableBody>
 							</Table>
 						)}
-					</Paper>
-				</>
-			)}
+					</Paper>)}
+					</>
+					)}
 
-			<Paper sx={{ p: 2 }}>
+			{/* Outside the loading gate: a child who has left (no current enrollment) still needs their certificates. */}
+			{isModuleEnabled("STUDENTS") && selectedStudentId !== null && <GuardianCertificatesSection studentId={selectedStudentId} />}
+
+			{communicationOn && (<Paper sx={{ p: 2 }}>
 				<Typography variant="subtitle1" sx={{ mb: 1 }}>
 					Announcements
 				</Typography>
@@ -258,7 +365,7 @@ export function GuardianDashboardPage() {
 						))}
 					</Stack>
 				)}
-			</Paper>
+			</Paper>)}
 		</Stack>
 	);
 }

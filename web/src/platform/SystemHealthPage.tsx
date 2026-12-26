@@ -6,6 +6,9 @@ import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import { getSystemHealth, type SystemHealthComponent } from "./api/systemHealth";
 import { PlatformApiError } from "./api/platformClient";
+import { BackupsPanel } from "./BackupsPanel";
+import { SecretsPanel } from "./SecretsPanel";
+import { PlatformPageTitle } from "./layout/PlatformPageTitle";
 
 /** Deliberately just API + Database - see SystemHealthController's javadoc for why the
  * mockup's other chips (Auth/Background Jobs/Email) aren't here: there's no scheduler/
@@ -15,24 +18,19 @@ export function SystemHealthPage() {
 	const [components, setComponents] = useState<SystemHealthComponent[] | null>(null);
 	const [error, setError] = useState<string | null>(null);
 
-	useEffect(() => {
+	function loadHealth() {
 		getSystemHealth()
 			.then(setComponents)
 			.catch((err) => setError(err instanceof PlatformApiError ? err.message : "Failed to load system health"));
-	}, []);
+	}
+
+	useEffect(loadHealth, []);
 
 	const allOperational = components?.every((c) => c.operational) ?? false;
 
 	return (
 		<Stack spacing={2}>
-			<Stack spacing={0.5}>
-				<Typography variant="overline" color="text.secondary">
-					Operations
-				</Typography>
-				<Typography variant="h4" component="h1">
-					System Health
-				</Typography>
-			</Stack>
+			<PlatformPageTitle title="System health" />
 
 			{error && <Alert severity="error">{error}</Alert>}
 
@@ -59,6 +57,9 @@ export function SystemHealthPage() {
 					</Stack>
 				</Paper>
 			)}
+
+			<SecretsPanel />
+			<BackupsPanel onChange={loadHealth} />
 		</Stack>
 	);
 }

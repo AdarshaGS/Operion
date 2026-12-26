@@ -21,6 +21,8 @@ import { ApiError } from "../../../api/client";
 import type { ImportRowResult, ImportRowStatus } from "../../../api/imports";
 import { downloadCsvFile, toCsv } from "../../../utils/csv";
 import type { ImportEntityConfig } from "./ImportConfig";
+import { useSuccessStamp } from "../../../components/SuccessStampProvider";
+import { importSuccessMessage } from "./importSuccessMessage";
 
 type Step = "start" | "busy" | "preview" | "summary";
 
@@ -68,6 +70,7 @@ export function ImportWorkflowDialog({
 	const [file, setFile] = useState<File | null>(null);
 	const [results, setResults] = useState<ImportRowResult[]>([]);
 	const [error, setError] = useState<string | null>(null);
+	const successStamp = useSuccessStamp();
 
 	function reset() {
 		setStep("start");
@@ -81,6 +84,11 @@ export function ImportWorkflowDialog({
 		onClose();
 	}
 
+	function showImportSuccess(rowResults: ImportRowResult[]) {
+		const message = importSuccessMessage(rowResults);
+		if (message) successStamp.show(message);
+	}
+
 	async function handleFileSelected(selected: File) {
 		setFile(selected);
 		setError(null);
@@ -92,6 +100,7 @@ export function ImportWorkflowDialog({
 				setStep("preview");
 			} else {
 				setStep("summary");
+				showImportSuccess(rowResults);
 				onImported?.();
 			}
 		} catch (err) {
@@ -108,6 +117,7 @@ export function ImportWorkflowDialog({
 			const rowResults = await config.runImport(file, false);
 			setResults(rowResults);
 			setStep("summary");
+			showImportSuccess(rowResults);
 			onImported?.();
 		} catch (err) {
 			setError(err instanceof ApiError ? err.message : "Import failed");
@@ -156,7 +166,7 @@ export function ImportWorkflowDialog({
 					)}
 
 					{step === "busy" && (
-						<Stack alignItems="center" spacing={2} sx={{ py: 4 }}>
+						<Stack spacing={2} sx={{ alignItems: "center", py: 4 }}>
 							<CircularProgress />
 							<Typography variant="body2" color="text.secondary">
 								{config.supportsPreview && results.length === 0 ? "Validating..." : "Importing..."}

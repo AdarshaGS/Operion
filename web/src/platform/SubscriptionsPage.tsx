@@ -10,11 +10,11 @@ import TableCell from "@mui/material/TableCell";
 import TableContainer from "@mui/material/TableContainer";
 import TableHead from "@mui/material/TableHead";
 import TableRow from "@mui/material/TableRow";
-import Typography from "@mui/material/Typography";
 import { listOrganisations, type OrganisationResponse } from "./api/organisations";
 import { listPlans, type PlanResponse } from "./api/plans";
 import { PlatformApiError } from "./api/platformClient";
 import { listAllSubscriptions, type SubscriptionResponse } from "./api/subscriptions";
+import { PlatformPageTitle } from "./layout/PlatformPageTitle";
 
 const STATUS_COLOR: Record<string, "success" | "default"> = {
 	ACTIVE: "success",
@@ -50,14 +50,7 @@ export function SubscriptionsPage() {
 
 	return (
 		<Stack spacing={2}>
-			<Stack spacing={0.5}>
-				<Typography variant="overline" color="text.secondary">
-					Billing
-				</Typography>
-				<Typography variant="h4" component="h1">
-					Subscriptions
-				</Typography>
-			</Stack>
+			<PlatformPageTitle title="Subscriptions" />
 
 			{error && <Alert severity="error">{error}</Alert>}
 

@@ -1,6 +1,7 @@
 package com.operion.finance;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDate;
 
 import com.operion.common.TenantScopedEntity;
@@ -61,6 +62,21 @@ public class Payment extends TenantScopedEntity {
 	@Column(name = "payment_reference", length = 100)
 	private String paymentReference;
 
+	/** Nullable - set only when status is CANCELLED: why staff cancelled the payment. */
+	@Column(name = "cancel_reason", length = 500)
+	private String cancelReason;
+
+	/** Nullable - the user who approved the cancellation (same shape as Refund.approvedBy). */
+	@Column(name = "cancel_approved_by")
+	private Long cancelApprovedBy;
+
+	@Column(name = "cancelled_at")
+	private Instant cancelledAt;
+
+	/** Nullable - the user who performed the cancellation. */
+	@Column(name = "cancelled_by_user_id")
+	private Long cancelledByUserId;
+
 	public Payment(AcademicYear academicYear, String receiptNumber, BigDecimal amount, PaymentMethod paymentMethod,
 			LocalDate paymentDate, String remarks) {
 		this(academicYear, receiptNumber, amount, paymentMethod, paymentDate, remarks, null);
@@ -93,5 +109,16 @@ public class Payment extends TenantScopedEntity {
 			throw new IllegalStateException("Payment " + getId() + " is already BOUNCED");
 		}
 		this.status = PaymentStatus.BOUNCED;
+	}
+
+	public void markCancelled(String reason, Long approvedBy, Long cancelledBy, Instant at) {
+		if (status != PaymentStatus.CLEARED) {
+			throw new IllegalStateException("Payment " + getId() + " is " + status + ", only a CLEARED payment can be cancelled");
+		}
+		this.status = PaymentStatus.CANCELLED;
+		this.cancelReason = reason;
+		this.cancelApprovedBy = approvedBy;
+		this.cancelledAt = at;
+		this.cancelledByUserId = cancelledBy;
 	}
 }

@@ -3,6 +3,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
+import { Can } from "../../auth/Can";
 import Chip from "@mui/material/Chip";
 import CircularProgress from "@mui/material/CircularProgress";
 import Dialog from "@mui/material/Dialog";
@@ -20,6 +21,7 @@ import TableContainer from "@mui/material/TableContainer";
 import TableHead from "@mui/material/TableHead";
 import TableRow from "@mui/material/TableRow";
 import TextField from "@mui/material/TextField";
+import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import AddIcon from "@mui/icons-material/Add";
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
@@ -172,27 +174,30 @@ export function BookDetailPage() {
 
 	return (
 		<Stack spacing={2}>
-			<Box>
-				<Button startIcon={<ArrowBackIcon />} onClick={() => navigate("/library")}>
-					Back to library
-				</Button>
-			</Box>
-
 			<Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
-				<Box>
-					<Typography variant="h4" component="h1">
-						{book?.title ?? `Book #${bookId}`}
-					</Typography>
-					{book?.author && (
-						<Typography variant="body2" color="text.secondary">
-							by {book.author}
+				<Stack direction="row" spacing={1} sx={{ alignItems: "flex-start" }}>
+					<Tooltip title="Back to library">
+						<IconButton onClick={() => navigate("/library")} aria-label="Back to library" sx={{ ml: -1 }}>
+							<ArrowBackIcon />
+						</IconButton>
+					</Tooltip>
+					<Box>
+						<Typography variant="h4" component="h1">
+							{book?.title ?? `Book #${bookId}`}
 						</Typography>
-					)}
-				</Box>
+						{book?.author && (
+							<Typography variant="body2" color="text.secondary">
+								by {book.author}
+							</Typography>
+						)}
+					</Box>
+				</Stack>
 				{book && (
-					<Button size="small" startIcon={<EditIcon />} onClick={openEditBook}>
-						Edit
-					</Button>
+					<Can anyOf={["LIBRARY_CATALOG_MANAGE"]}>
+						<Button size="small" startIcon={<EditIcon />} onClick={openEditBook}>
+							Edit
+						</Button>
+					</Can>
 				)}
 			</Box>
 
@@ -202,9 +207,11 @@ export function BookDetailPage() {
 				<Stack spacing={2}>
 					<Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
 						<Typography variant="h6">Copies</Typography>
-						<Button size="small" startIcon={<AddIcon />} onClick={() => setDialogOpen(true)}>
-							Add copy
-						</Button>
+						<Can anyOf={["LIBRARY_CATALOG_MANAGE"]}>
+							<Button size="small" startIcon={<AddIcon />} onClick={() => setDialogOpen(true)}>
+								Add copy
+							</Button>
+						</Can>
 					</Box>
 
 					{copies.length === 0 && <Alert severity="info">No copies yet.</Alert>}
@@ -231,9 +238,11 @@ export function BookDetailPage() {
 												<Chip label={copy.status} size="small" />
 											</TableCell>
 											<TableCell>
-												<IconButton size="small" onClick={() => openShelfDialog(copy)} aria-label="Edit shelf location">
-													<EditIcon fontSize="small" />
-												</IconButton>
+												<Can anyOf={["LIBRARY_CATALOG_MANAGE"]}>
+													<IconButton size="small" onClick={() => openShelfDialog(copy)} aria-label="Edit shelf location">
+														<EditIcon fontSize="small" />
+													</IconButton>
+												</Can>
 											</TableCell>
 										</TableRow>
 									))}

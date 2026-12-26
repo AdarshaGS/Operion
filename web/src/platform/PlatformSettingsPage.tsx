@@ -7,10 +7,10 @@ import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import { PlatformApiError } from "./api/platformClient";
 import { getPlatformSettings, updatePlatformSettings } from "./api/settings";
+import { CompanyProfileSection } from "./billing/CompanyProfileSection";
+import { PlatformPageTitle } from "./layout/PlatformPageTitle";
 
-/** Deliberately just the one setting for now (trial length) - see the ticket for why the
- * page isn't a bigger dumping ground yet (notification templates, module catalogue, etc.
- * all need their own scope pass first). */
+/** Trial length plus the platform's own GST company profile. */
 export function PlatformSettingsPage() {
 	const [trialDays, setTrialDays] = useState<string>("");
 	const [savedTrialDays, setSavedTrialDays] = useState<number | null>(null);
@@ -47,14 +47,7 @@ export function PlatformSettingsPage() {
 
 	return (
 		<Stack spacing={2}>
-			<Stack spacing={0.5}>
-				<Typography variant="overline" color="text.secondary">
-					Settings
-				</Typography>
-				<Typography variant="h4" component="h1">
-					Platform Settings
-				</Typography>
-			</Stack>
+			<PlatformPageTitle title="Platform settings" />
 
 			{error && <Alert severity="error">{error}</Alert>}
 			{success && <Alert severity="success">Saved.</Alert>}
@@ -77,6 +70,8 @@ export function PlatformSettingsPage() {
 					</Stack>
 				</Stack>
 			</Paper>
+
+			<CompanyProfileSection />
 		</Stack>
 	);
 }

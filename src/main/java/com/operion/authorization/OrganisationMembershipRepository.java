@@ -1,5 +1,6 @@
 package com.operion.authorization;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Set;
 
@@ -11,11 +12,30 @@ public interface OrganisationMembershipRepository extends JpaRepository<Organisa
 
 	List<OrganisationMembership> findByUserId(Long userId);
 
+	List<OrganisationMembership> findByPersonId(Long personId);
+
+	/** One query for a whole page of people (e.g. the staff roster's access status). Every association on the
+	 * membership is fetched with the rows (person, campus and department are eager {@code @ManyToOne}s, so
+	 * leaving them out costs one extra select per distinct value) - building a response per row triggers no
+	 * further selects. */
+	@Query("""
+			SELECT m FROM OrganisationMembership m
+			JOIN FETCH m.user
+			JOIN FETCH m.role
+			JOIN FETCH m.person
+			LEFT JOIN FETCH m.campus
+			LEFT JOIN FETCH m.department
+			WHERE m.person.id IN :personIds
+			""")
+	List<OrganisationMembership> findByPersonIdIn(@Param("personIds") Collection<Long> personIds);
+
 	List<OrganisationMembership> findByStatus(MembershipStatus status);
 
 	List<OrganisationMembership> findByCampusIdAndStatus(Long campusId, MembershipStatus status);
 
 	long countByStatus(MembershipStatus status);
+
+	boolean existsByUserIdAndRoleIdAndStatus(Long userId, Long roleId, MembershipStatus status);
 
 	boolean existsByUserIdAndStatusAndOwner(Long userId, MembershipStatus status, boolean owner);
 
@@ -54,4 +74,16 @@ public interface OrganisationMembershipRepository extends JpaRepository<Organisa
 			  AND (m.owner = true OR p.code = :permissionCode)
 			""")
 	List<OrganisationMembership> findActiveMembersWithPermission(@Param("permissionCode") String permissionCode);
+
+	/** One row per ACTIVE membership of the user whose role is ACTIVE and not a portal role, with the campus it is
+	 * tied to (null = organisation-wide) and ALL_FUNCTIONS if the role holds it. Backs {@link CampusScope}. */
+	@Query("""
+			SELECT new com.operion.authorization.CampusGrant(m.owner, m.campus.id, p.code)
+			FROM OrganisationMembership m
+			JOIN m.role r
+			LEFT JOIN r.permissions p ON p.code = 'ALL_FUNCTIONS'
+			WHERE m.user.id = :userId AND m.status = com.operion.authorization.MembershipStatus.ACTIVE
+			  AND r.status = com.operion.authorization.RoleStatus.ACTIVE AND r.portal = false
+			""")
+	List<CampusGrant> findCampusGrantsForUser(@Param("userId") Long userId);
 }

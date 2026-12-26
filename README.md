@@ -12,7 +12,7 @@ directly (no BFF).
 Ten backend modules are built end to end: Foundation, Academic Foundation, Student
 Management, Attendance, Fees, Examinations, Communication, Transportation, Library,
 Inventory, and HR — each with a matching frontend module under `web/src/modules/`.
-See `ai-context/erp-system-plan.md` and `ai-context/load-context.md` for the full
+See `ai-context/erp-system-plan.md` and `ai-context/project-state.md` for the full
 design and current status.
 
 ## Prerequisites
@@ -66,11 +66,18 @@ Run the test suite:
 ### First login
 
 Every organisation is a tenant, and its first admin account is created together with
-it — there's no separate signup flow. Provision one, then log in:
+it. There is no public signup: only a platform admin can create an organisation. Log in as
+the platform admin (the dev seed account below; rotate it before any real deployment),
+then provision the organisation with the returned token and log in as its new admin:
 
 ```bash
-curl -X POST http://localhost:8080/api/v1/organisations \
+curl -X POST http://localhost:8080/api/v1/platform/auth/login \
   -H "Content-Type: application/json" \
+  -d '{"email": "admin@operion.platform", "password": "ChangeMe123!"}'
+
+curl -X POST http://localhost:8080/api/v1/platform/organisations \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer <platform token>" \
   -d '{
     "name": "Demo School",
     "legalName": "Demo School Trust",
@@ -140,7 +147,7 @@ web/src/
 - No SaaS/billing layer (`Organisation → Subscription → Plan → Usage → Billing`),
   deliberately deferred.
 
-See `ai-context/load-context.md` for the full, current list.
+See `ai-context/project-state.md` for the full, current list.
 
 ## Codebase knowledge graph (graphify)
 

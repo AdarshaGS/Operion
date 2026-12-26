@@ -31,7 +31,7 @@ jobs:
           java-version: "17"
 
       - name: Build and test
-        run: ./gradlew --no-daemon build
+        run: ./gradlew --no-daemon build -PskipWeb # the frontend job builds the web app
         env:
           DB_URL: jdbc:mysql://localhost:3306/operion
           DB_USERNAME: root

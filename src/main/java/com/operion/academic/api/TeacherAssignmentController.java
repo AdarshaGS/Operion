@@ -10,7 +10,11 @@ import com.operion.academic.SubjectRepository;
 import com.operion.academic.TeacherAssignment;
 import com.operion.academic.TeacherAssignmentRepository;
 import com.operion.academic.TeacherAssignmentType;
+import com.operion.authorization.CampusScope;
 import com.operion.authorization.RequirePermission;
+import com.operion.common.EnumParam;
+import com.operion.common.InvalidRequestException;
+import jakarta.validation.Valid;
 import com.operion.identity.Person;
 import com.operion.identity.PersonRepository;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -28,29 +32,34 @@ public class TeacherAssignmentController {
 	private final SectionRepository sectionRepository;
 	private final SubjectRepository subjectRepository;
 	private final PersonRepository personRepository;
+	private final CampusScope campusScope;
 
 	public TeacherAssignmentController(AcademicService academicService,
 			TeacherAssignmentRepository teacherAssignmentRepository, SectionRepository sectionRepository,
-			SubjectRepository subjectRepository, PersonRepository personRepository) {
+			SubjectRepository subjectRepository, PersonRepository personRepository, CampusScope campusScope) {
 		this.academicService = academicService;
 		this.teacherAssignmentRepository = teacherAssignmentRepository;
 		this.sectionRepository = sectionRepository;
 		this.subjectRepository = subjectRepository;
 		this.personRepository = personRepository;
+		this.campusScope = campusScope;
 	}
 
 	@PostMapping("/api/v1/sections/{sectionId}/teacher-assignments")
 	@RequirePermission("TEACHER_ASSIGNMENT_MANAGE")
-	public TeacherAssignmentResponse assign(@PathVariable Long sectionId, @RequestBody AssignTeacherRequest request) {
+	public TeacherAssignmentResponse assign(@PathVariable Long sectionId, @Valid @RequestBody AssignTeacherRequest request) {
 		Section section = sectionRepository.findById(sectionId)
 				.orElseThrow(() -> new IllegalArgumentException("No section with id " + sectionId));
+		TeacherAssignmentType assignmentType = EnumParam.parse(TeacherAssignmentType.class, request.assignmentType());
+		if (assignmentType != TeacherAssignmentType.HOMEROOM && request.subjectId() == null) {
+			throw new InvalidRequestException("A " + assignmentType + " assignment needs a subject");
+		}
 		Subject subject = request.subjectId() != null
 				? subjectRepository.findById(request.subjectId())
 						.orElseThrow(() -> new IllegalArgumentException("No subject with id " + request.subjectId()))
 				: null;
 		Person teacherPerson = personRepository.findById(request.teacherPersonId())
 				.orElseThrow(() -> new IllegalArgumentException("No person with id " + request.teacherPersonId()));
-		TeacherAssignmentType assignmentType = TeacherAssignmentType.valueOf(request.assignmentType());
 
 		return TeacherAssignmentResponse.from(
 				academicService.assignTeacher(section, subject, teacherPerson, assignmentType, request.startDate()));
@@ -64,15 +73,21 @@ public class TeacherAssignmentController {
 	@GetMapping("/api/v1/teachers/{personId}/assignments")
 	public List<TeacherAssignmentResponse> listForTeacher(@PathVariable Long personId) {
 		return teacherAssignmentRepository.findByTeacherPersonId(personId).stream()
+				.filter(assignment -> campusScope.allows(campusIdOf(assignment)))
 				.map(TeacherAssignmentResponse::from)
 				.toList();
 	}
 
 	@PostMapping("/api/v1/teacher-assignments/{id}/end")
 	@RequirePermission("TEACHER_ASSIGNMENT_MANAGE")
-	public TeacherAssignmentResponse end(@PathVariable Long id, @RequestBody EndTeacherAssignmentRequest request) {
+	public TeacherAssignmentResponse end(@PathVariable Long id, @Valid @RequestBody EndTeacherAssignmentRequest request) {
 		TeacherAssignment assignment = teacherAssignmentRepository.findById(id)
 				.orElseThrow(() -> new IllegalArgumentException("No teacher assignment with id " + id));
+		campusScope.requireCampus(campusIdOf(assignment), "No teacher assignment with id " + id);
 		return TeacherAssignmentResponse.from(academicService.endTeacherAssignment(assignment, request.endDate()));
+	}
+
+	private static Long campusIdOf(TeacherAssignment assignment) {
+		return assignment.getSection().getSchoolClass().getCampus().getId();
 	}
 }

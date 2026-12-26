@@ -11,6 +11,7 @@ import com.operion.audit.AuditLogRepository;
 import com.operion.audit.AuditLogService;
 import com.operion.common.JpaConfig;
 import com.operion.common.MultiTenancyConfig;
+import com.operion.common.InvalidRequestException;
 import com.operion.common.TenantContext;
 import com.operion.identity.Person;
 import com.operion.identity.PersonRepository;
@@ -25,6 +26,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.transaction.annotation.Propagation;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.ObjectMapper;
 
@@ -40,7 +42,7 @@ import tools.jackson.databind.ObjectMapper;
  * constructed by hand rather than pulled in via @Import.
  */
 @DataJpaTest
-@Import({ MultiTenancyConfig.class, JpaConfig.class })
+@Import({ MultiTenancyConfig.class, JpaConfig.class, BillingTestConfig.class })
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 class SubscriptionLifecycleTest {
 
@@ -65,13 +67,16 @@ class SubscriptionLifecycleTest {
 	@Autowired
 	private AuditLogRepository auditLogRepository;
 
+	@Autowired
+	private PlatformInvoiceService platformInvoiceService;
+
 	private BillingService billingService;
 
 	@BeforeEach
 	void setUpBillingService() {
 		AuditLogService auditLogService = new AuditLogService(auditLogRepository, new ObjectMapper());
 		billingService = new BillingService(planRepository, subscriptionRepository, platformInvoiceRepository,
-				organisationRepository, studentRepository, auditLogService, auditLogRepository);
+				organisationRepository, studentRepository, auditLogService, auditLogRepository, platformInvoiceService);
 	}
 
 	@AfterEach
@@ -118,12 +123,12 @@ class SubscriptionLifecycleTest {
 		TenantContext.set(organisation.getId(), null);
 
 		assertThatThrownBy(() -> billingService.generateInvoice(
-				organisation.getId(), LocalDate.of(2026, 4, 1), LocalDate.of(2027, 3, 31), LocalDate.of(2026, 4, 15)))
+				organisation.getId(), LocalDate.of(2026, 4, 1), LocalDate.of(2027, 3, 31), LocalDate.of(2026, 4, 15), new BigDecimal("100.00")))
 				.isInstanceOf(IllegalStateException.class);
 	}
 
 	@Test
-	void invoiceAmountIsComputedFromTheLiveActiveStudentCountAtTheSubscribedRate() {
+	void invoiceBillsTheEnteredAmountAndSnapshotsTheLiveActiveStudentCount() {
 		Organisation organisation = newOrganisation("headcount-school");
 		TenantContext.set(organisation.getId(), null);
 		addActiveStudent("HC-1");
@@ -134,11 +139,11 @@ class SubscriptionLifecycleTest {
 		billingService.subscribe(organisation.getId(), plan.getId(), LocalDate.of(2026, 4, 1));
 
 		PlatformInvoice invoice = billingService.generateInvoice(
-				organisation.getId(), LocalDate.of(2026, 4, 1), LocalDate.of(2027, 3, 31), LocalDate.of(2026, 4, 15));
+				organisation.getId(), LocalDate.of(2026, 4, 1), LocalDate.of(2027, 3, 31), LocalDate.of(2026, 4, 15), new BigDecimal("450.00"));
 
 		assertThat(invoice.getStudentCountAtBilling()).isEqualTo(3);
 		assertThat(invoice.getAmount()).isEqualByComparingTo("450.00");
-		assertThat(invoice.getStatus()).isEqualTo(PlatformInvoiceStatus.ISSUED);
+		assertThat(invoice.getStatus()).isEqualTo(PlatformInvoiceStatus.DRAFT);
 	}
 
 	@Test
@@ -146,14 +151,45 @@ class SubscriptionLifecycleTest {
 		Organisation organisation = newOrganisation("markpaid-school");
 		TenantContext.set(organisation.getId(), null);
 		Plan plan = billingService.createPlan("PAID-" + organisation.getId(), "Paid Plan", new BigDecimal("100.00"));
-		billingService.subscribe(organisation.getId(), plan.getId(), LocalDate.of(2026, 4, 1));
-		PlatformInvoice invoice = billingService.generateInvoice(
-				organisation.getId(), LocalDate.of(2026, 4, 1), LocalDate.of(2027, 3, 31), LocalDate.of(2026, 4, 15));
+		Subscription subscription = billingService.subscribe(organisation.getId(), plan.getId(), LocalDate.of(2026, 4, 1));
+		// generateInvoice now makes a DRAFT (which cannot be paid); an ISSUED legacy row is what markPaid still serves.
+		PlatformInvoice legacy = new PlatformInvoice(organisation, subscription, LocalDate.of(2026, 4, 1), LocalDate.of(2027, 3, 31), 0,
+				new BigDecimal("100.00"), LocalDate.of(2026, 4, 15));
+		ReflectionTestUtils.setField(legacy, "legacy", true);
+		PlatformInvoice invoice = platformInvoiceRepository.save(legacy);
 
 		PlatformInvoice paid = billingService.markPaid(invoice.getId());
 		assertThat(paid.getStatus()).isEqualTo(PlatformInvoiceStatus.PAID);
 		assertThat(paid.getPaidAt()).isNotNull();
 
 		assertThatThrownBy(() -> billingService.markPaid(invoice.getId())).isInstanceOf(IllegalStateException.class);
+	}
+
+	@Test
+	void anExplicitAmountOverridesTheCalculationEvenWithNoStudents() {
+		Organisation organisation = newOrganisation("manual-amount-school");
+		TenantContext.set(organisation.getId(), null);
+		Plan plan = billingService.createPlan("MAN-" + organisation.getId(), "Manual Plan", new BigDecimal("150.00"));
+		billingService.subscribe(organisation.getId(), plan.getId(), LocalDate.of(2026, 4, 1));
+
+		PlatformInvoice invoice = billingService.generateInvoice(
+				organisation.getId(), LocalDate.of(2026, 4, 1), LocalDate.of(2027, 3, 31), LocalDate.of(2026, 4, 15), new BigDecimal("5000"));
+
+		assertThat(invoice.getStudentCountAtBilling()).isZero();
+		assertThat(invoice.getAmount()).isEqualByComparingTo("5000.00");
+	}
+
+	@Test
+	void aMissingZeroOrNegativeAmountIsRefused() {
+		Organisation organisation = newOrganisation("zero-school");
+		TenantContext.set(organisation.getId(), null);
+		Plan plan = billingService.createPlan("ZERO-" + organisation.getId(), "Zero Plan", new BigDecimal("150.00"));
+		billingService.subscribe(organisation.getId(), plan.getId(), LocalDate.of(2026, 4, 1));
+
+		for (BigDecimal bad : new BigDecimal[] { null, BigDecimal.ZERO, new BigDecimal("-5"), new BigDecimal("0.004") }) {
+			assertThatThrownBy(() -> billingService.generateInvoice(
+					organisation.getId(), LocalDate.of(2026, 4, 1), LocalDate.of(2027, 3, 31), LocalDate.of(2026, 4, 15), bad))
+					.isInstanceOf(InvalidRequestException.class);
+		}
 	}
 }

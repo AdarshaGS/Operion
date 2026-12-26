@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
-test("guardian storageState lands authenticated (no ORGANISATION_MANAGE, so index redirects to /students)", async ({ page }) => {
+test("guardian storageState lands authenticated on the parent portal", async ({ page }) => {
 	await page.goto("/");
-	await expect(page).not.toHaveURL(/\/login/);
-	await expect(page).toHaveURL(/\/students/);
+	await expect(page).toHaveURL(/\/portal\/guardian$/);
+	await expect(page.getByRole("heading", { name: "Parent portal" })).toBeVisible();
 });

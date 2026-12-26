@@ -65,6 +65,10 @@ public class StaffProfile extends TenantScopedEntity {
 	@Column(name = "date_of_joining", nullable = false)
 	private LocalDate dateOfJoining;
 
+	/** Nullable - set when an exit is recorded (the last working day); drives payroll proration. */
+	@Column(name = "date_of_leaving")
+	private LocalDate dateOfLeaving;
+
 	@Enumerated(EnumType.STRING)
 	@Column(name = "employment_type", nullable = false, length = 20)
 	private EmploymentType employmentType;
@@ -87,6 +91,15 @@ public class StaffProfile extends TenantScopedEntity {
 
 	public void changeStatus(StaffProfileStatus status) {
 		this.status = status;
+	}
+
+	/** RESIGNED/TERMINATED always come with the date the person left. */
+	public void markLeft(StaffProfileStatus status, LocalDate dateOfLeaving) {
+		if (dateOfLeaving == null) {
+			throw new com.operion.common.InvalidRequestException("A date of leaving is required to set status " + status);
+		}
+		this.status = status;
+		this.dateOfLeaving = dateOfLeaving;
 	}
 
 	public void setReportingManager(StaffProfile reportingManager) {

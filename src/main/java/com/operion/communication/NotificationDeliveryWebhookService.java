@@ -32,11 +32,14 @@ public class NotificationDeliveryWebhookService {
 	private final String resendWebhookSecret;
 	private final String brevoEmailWebhookSecret;
 	private final String brevoSmsWebhookSecret;
+	private final com.operion.common.persistence.CrossDatabaseLookup crossDatabaseLookup;
 
 	public NotificationDeliveryWebhookService(NotificationRecipientRepository notificationRecipientRepository,
 			ResendWebhookVerifier resendWebhookVerifier, @Value("${app.email.resend.webhook-secret:}") String resendWebhookSecret,
 			@Value("${app.email.brevo.webhook-secret:}") String brevoEmailWebhookSecret,
-			@Value("${app.sms.brevo.webhook-secret:}") String brevoSmsWebhookSecret) {
+			@Value("${app.sms.brevo.webhook-secret:}") String brevoSmsWebhookSecret,
+			com.operion.common.persistence.CrossDatabaseLookup crossDatabaseLookup) {
+		this.crossDatabaseLookup = crossDatabaseLookup;
 		this.notificationRecipientRepository = notificationRecipientRepository;
 		this.resendWebhookVerifier = resendWebhookVerifier;
 		this.resendWebhookSecret = resendWebhookSecret;
@@ -83,7 +86,9 @@ public class NotificationDeliveryWebhookService {
 			return;
 		}
 		Long organisationId =
-				notificationRecipientRepository.findOrganisationIdByProviderAndProviderMessageId(provider, providerMessageId).orElse(null);
+				crossDatabaseLookup.findOrganisationAcrossDatabases(
+						() -> notificationRecipientRepository.findOrganisationIdByProviderAndProviderMessageId(provider, providerMessageId))
+				.orElse(null);
 		if (organisationId == null) {
 			return;
 		}

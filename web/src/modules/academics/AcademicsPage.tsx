@@ -1,182 +1,135 @@
-import { useEffect, useState, type ReactNode } from "react";
-import Alert from "@mui/material/Alert";
-import MenuItem from "@mui/material/MenuItem";
+import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import ToggleButton from "@mui/material/ToggleButton";
+import ToggleButtonGroup from "@mui/material/ToggleButtonGroup";
 import Stack from "@mui/material/Stack";
 import Tab from "@mui/material/Tab";
 import Tabs from "@mui/material/Tabs";
-import TextField from "@mui/material/TextField";
-import { type GradeLevelResponse, listGradeLevels } from "../../api/gradeLevels";
-import { listSchoolClasses, type SchoolClassResponse } from "../../api/schoolClasses";
-import { listSections, type SectionResponse } from "../../api/sections";
-import { ClassSubjectsPanel } from "./ClassSubjectsPanel";
+import MoreVertIcon from "@mui/icons-material/MoreVert";
+import { listUncoveredSlots } from "../../api/timetable";
+import { useCan } from "../../auth/useCan";
+import { useSelectedCampusId } from "../../layout/selectedCampus";
+import { resolveTab, type AcademicsGroup } from "./academicsTabs";
+import { ConflictsPanel } from "./ConflictsPanel";
 import { GradeLevelsPanel } from "./GradeLevelsPanel";
-import { SchoolClassesPanel } from "./SchoolClassesPanel";
 import { PeriodsPanel } from "./PeriodsPanel";
-import { SectionsPanel } from "./SectionsPanel";
+import { RoomsPanel } from "./RoomsPanel";
+import { SchoolClassesPanel } from "./SchoolClassesPanel";
+import { SectionScopedPicker } from "./SectionScopedPicker";
 import { SectionTimetablePanel } from "./SectionTimetablePanel";
 import { SubjectsPanel } from "./SubjectsPanel";
-import { TeacherAssignmentsPanel } from "./TeacherAssignmentsPanel";
+import { SubstitutionsPanel } from "./SubstitutionsPanel";
+import { UncoveredPeriodsPanel } from "./UncoveredPeriodsPanel";
 
-const TABS = ["gradeLevels", "sections", "subjects", "classOfferings", "teacherAssignments", "periods", "timetable"] as const;
-type TabKey = (typeof TABS)[number];
+const MORE_TABS = [
+	{ key: "gradeLevels", label: "Grade levels" },
+	{ key: "subjects", label: "Subject catalogue" },
+	{ key: "periods", label: "School day & periods" },
+	{ key: "rooms", label: "Rooms" },
+] as const;
 
-const TAB_LABELS: Record<TabKey, string> = {
-	gradeLevels: "Grade levels",
-	sections: "Sections",
-	subjects: "Subjects",
-	classOfferings: "Class offerings",
-	teacherAssignments: "Teacher assignments",
-	periods: "Periods",
-	timetable: "Timetable",
-};
-
-function classLabel(schoolClass: SchoolClassResponse, gradeLevelsById: Map<number, GradeLevelResponse>): string {
-	return schoolClass.displayName ?? gradeLevelsById.get(schoolClass.gradeLevelId)?.name ?? `Class #${schoolClass.id}`;
+function isoDate(offsetDays: number): string {
+	const date = new Date();
+	date.setDate(date.getDate() + offsetDays);
+	return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 }
 
-/** Class-offering selector shared by the Sections and Teacher assignments tabs (#246) -
- * both concepts are inherently scoped to a class (a section belongs to one, a teacher
- * assignment belongs to one of its sections), so each tab asks "which class" via this
- * selector instead of the old drill-down-to-a-separate-route navigation. */
-function useSchoolClassOptions() {
-	const [schoolClasses, setSchoolClasses] = useState<SchoolClassResponse[]>([]);
-	const [gradeLevels, setGradeLevels] = useState<GradeLevelResponse[]>([]);
+/** How many periods today/tomorrow still lack cover - the badge on "Needs cover". Null until loaded or when unavailable. */
+function useUncoveredCount(enabled: boolean) {
+	const campusId = useSelectedCampusId();
+	const [count, setCount] = useState<number | null>(null);
 
 	useEffect(() => {
-		listSchoolClasses().then(setSchoolClasses).catch(() => {});
-		listGradeLevels().then(setGradeLevels).catch(() => {});
-	}, []);
+		if (!enabled) return;
+		let cancelled = false;
+		listUncoveredSlots({ from: isoDate(0), to: isoDate(1), campusId, uncoveredOnly: true })
+			.then((slots) => !cancelled && setCount(slots.length))
+			.catch(() => !cancelled && setCount(null));
+		return () => {
+			cancelled = true;
+		};
+	}, [enabled, campusId]);
 
-	const gradeLevelsById = new Map(gradeLevels.map((level) => [level.id, level]));
-	return { schoolClasses, gradeLevelsById };
+	return enabled ? count : null;
 }
 
-function SectionsTab() {
-	const { schoolClasses, gradeLevelsById } = useSchoolClassOptions();
-	const [schoolClassId, setSchoolClassId] = useState("");
-
-	return (
-		<Stack spacing={2}>
-			<TextField select label="Class offering" value={schoolClassId} onChange={(e) => setSchoolClassId(e.target.value)} sx={{ maxWidth: 320 }}>
-				{schoolClasses.map((schoolClass) => (
-					<MenuItem key={schoolClass.id} value={schoolClass.id}>
-						{classLabel(schoolClass, gradeLevelsById)}
-					</MenuItem>
-				))}
-			</TextField>
-
-			{!schoolClassId && <Alert severity="info">Select a class offering to view and manage its sections.</Alert>}
-			{schoolClassId && <SectionsPanel classId={Number(schoolClassId)} />}
-		</Stack>
-	);
-}
-
-function ClassOfferingsTab() {
-	const { schoolClasses, gradeLevelsById } = useSchoolClassOptions();
-	const [schoolClassId, setSchoolClassId] = useState("");
-
-	return (
-		<Stack spacing={2}>
-			<SchoolClassesPanel />
-
-			<TextField select label="Class offering" value={schoolClassId} onChange={(e) => setSchoolClassId(e.target.value)} sx={{ maxWidth: 320 }}>
-				{schoolClasses.map((schoolClass) => (
-					<MenuItem key={schoolClass.id} value={schoolClass.id}>
-						{classLabel(schoolClass, gradeLevelsById)}
-					</MenuItem>
-				))}
-			</TextField>
-
-			{!schoolClassId && <Alert severity="info">Select a class offering above to manage its subject assignments.</Alert>}
-			{schoolClassId && <ClassSubjectsPanel classId={Number(schoolClassId)} />}
-		</Stack>
-	);
-}
-
-/** Class-offering + section picker around a per-section panel - shared by the Teacher
- * assignments and Timetable tabs, since both are scoped to one section. */
-function SectionScopedTab({ noun, render }: { noun: string; render: (sectionId: number) => ReactNode }) {
-	const { schoolClasses, gradeLevelsById } = useSchoolClassOptions();
-	const [schoolClassId, setSchoolClassId] = useState("");
-	const [sectionId, setSectionId] = useState("");
-	const [sections, setSections] = useState<SectionResponse[]>([]);
-
-	useEffect(() => {
-		setSectionId("");
-		setSections([]);
-		if (!schoolClassId) return;
-		listSections(Number(schoolClassId)).then(setSections).catch(() => {});
-	}, [schoolClassId]);
-
-	return (
-		<Stack spacing={2}>
-			<Stack direction="row" spacing={2} sx={{ flexWrap: "wrap" }}>
-				<TextField
-					select
-					label="Class offering"
-					value={schoolClassId}
-					onChange={(e) => setSchoolClassId(e.target.value)}
-					sx={{ minWidth: 220 }}
-				>
-					{schoolClasses.map((schoolClass) => (
-						<MenuItem key={schoolClass.id} value={schoolClass.id}>
-							{classLabel(schoolClass, gradeLevelsById)}
-						</MenuItem>
-					))}
-				</TextField>
-				<TextField
-					select
-					label="Section"
-					value={sectionId}
-					onChange={(e) => setSectionId(e.target.value)}
-					disabled={!schoolClassId}
-					sx={{ minWidth: 160 }}
-				>
-					{sections.map((section) => (
-						<MenuItem key={section.id} value={section.id}>
-							{section.name}
-						</MenuItem>
-					))}
-				</TextField>
-			</Stack>
-
-			{!sectionId && <Alert severity="info">Select a class offering and section to view and manage {noun}.</Alert>}
-			{sectionId && render(Number(sectionId))}
-		</Stack>
-	);
-}
-
-function TeacherAssignmentsTab() {
-	return <SectionScopedTab noun="teacher assignments" render={(sectionId) => <TeacherAssignmentsPanel sectionId={sectionId} />} />;
-}
-
-function TimetableTab() {
-	return <SectionScopedTab noun="its timetable" render={(sectionId) => <SectionTimetablePanel sectionId={sectionId} />} />;
-}
-
-/** Tabbed configuration area (#246) - Grade levels -> Sections -> Subjects -> Class
- * offerings -> Teacher assignments read as one place instead of scattered
- * panels/drill-downs (Timetable is a future tab, tracked separately under #212-#216).
- * Every tab reuses the same panels/APIs SchoolClassSectionsPage/SectionDetailPage/
- * Settings already use - no data-model changes, no duplicated logic. */
+/** Academics: Classes (default) / Timetable (+ cover) / More (grade levels, subjects, school day, rooms). The active
+ * tab lives in ?tab= so other screens (e.g. a leave's "Assign cover") can deep-link to one; the pre-restructure
+ * tab keys are redirected by resolveTab. */
 export function AcademicsPage() {
-	const [tab, setTab] = useState<TabKey>("gradeLevels");
+	const [searchParams, setSearchParams] = useSearchParams();
+	const canViewTimetable = useCan("TIMETABLE_VIEW");
+	const { tab, group, redirect } = resolveTab(searchParams, canViewTimetable);
+	const uncoveredCount = useUncoveredCount(canViewTimetable);
+
+	useEffect(() => {
+		if (redirect) setSearchParams(redirect, { replace: true });
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [searchParams, canViewTimetable]);
+
+	const coverView = searchParams.get("cover") === "substitutions" || !canViewTimetable ? "substitutions" : "uncovered";
+
+	function selectGroup(next: AcademicsGroup) {
+		setSearchParams({ tab: next === "classes" ? "classes" : next === "timetable" ? "timetable" : "gradeLevels" });
+	}
 
 	return (
 		<Stack spacing={3}>
-			<Tabs value={tab} onChange={(_, value) => setTab(value)}>
-				{TABS.map((t) => (
-					<Tab key={t} label={TAB_LABELS[t]} value={t} />
-				))}
+			<Tabs value={group} onChange={(_, value: AcademicsGroup) => selectGroup(value)}>
+				<Tab label="Classes" value="classes" />
+				<Tab label="Timetable" value="timetable" />
+				<Tab label="More" value="more" icon={<MoreVertIcon fontSize="small" />} iconPosition="end" />
 			</Tabs>
 
-			{tab === "gradeLevels" && <GradeLevelsPanel />}
-			{tab === "sections" && <SectionsTab />}
-			{tab === "subjects" && <SubjectsPanel />}
-			{tab === "classOfferings" && <ClassOfferingsTab />}
-			{tab === "teacherAssignments" && <TeacherAssignmentsTab />}
-			{tab === "periods" && <PeriodsPanel />}
-			{tab === "timetable" && <TimetableTab />}
+			{group === "classes" && <SchoolClassesPanel />}
+
+			{group === "timetable" && (
+				<Stack spacing={2}>
+					<ToggleButtonGroup
+						exclusive
+						size="small"
+						aria-label="Timetable or cover"
+						value={tab}
+						onChange={(_, value: string | null) => value && setSearchParams({ tab: value })}
+						sx={{ alignSelf: "flex-start" }}
+					>
+						<ToggleButton value="timetable">Timetable</ToggleButton>
+						<ToggleButton value="cover">Cover</ToggleButton>
+						{canViewTimetable && <ToggleButton value="conflicts">Conflicts</ToggleButton>}
+					</ToggleButtonGroup>
+
+					{tab === "timetable" && (
+						<SectionScopedPicker noun="its timetable" render={(sectionId, classId) => <SectionTimetablePanel sectionId={sectionId} classId={classId} />} />
+					)}
+
+					{tab === "conflicts" && canViewTimetable && <ConflictsPanel />}
+
+					{tab === "cover" && (
+						<Stack spacing={2}>
+							<Tabs value={coverView} onChange={(_, value: string) => setSearchParams({ tab: "cover", cover: value })}>
+								{canViewTimetable && <Tab label={uncoveredCount === null ? "Needs cover" : `Needs cover (${uncoveredCount})`} value="uncovered" />}
+								<Tab label="Substitutions" value="substitutions" />
+							</Tabs>
+							{coverView === "uncovered" && <UncoveredPeriodsPanel />}
+							{coverView === "substitutions" && <SubstitutionsPanel />}
+						</Stack>
+					)}
+				</Stack>
+			)}
+
+			{group === "more" && (
+				<Stack spacing={2}>
+					<Tabs value={tab} onChange={(_, value: string) => setSearchParams({ tab: value })}>
+						{MORE_TABS.map((t) => (
+							<Tab key={t.key} label={t.label} value={t.key} />
+						))}
+					</Tabs>
+					{tab === "gradeLevels" && <GradeLevelsPanel />}
+					{tab === "subjects" && <SubjectsPanel />}
+					{tab === "periods" && <PeriodsPanel />}
+					{tab === "rooms" && <RoomsPanel />}
+				</Stack>
+			)}
 		</Stack>
 	);
 }

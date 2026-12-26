@@ -12,11 +12,14 @@ import com.operion.identity.Person;
 import com.operion.identity.PersonRepository;
 import com.operion.identity.User;
 import com.operion.identity.UserRepository;
+import com.operion.identity.UserStatus;
 import com.operion.organisation.Campus;
 import com.operion.organisation.CampusRepository;
 import com.operion.organisation.DepartmentRepository;
 import com.operion.organisation.Organisation;
 import com.operion.organisation.OrganisationRepository;
+import java.util.List;
+
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -58,6 +61,9 @@ class MembershipServiceTest {
 	@Autowired
 	private AuditLogRepository auditLogRepository;
 
+	@Autowired
+	private PermissionRepository permissionRepository;
+
 	private Organisation organisation;
 
 	@BeforeEach
@@ -89,6 +95,108 @@ class MembershipServiceTest {
 		assertThat(membership.getStatus()).isEqualTo(MembershipStatus.ACTIVE);
 		assertThat(membership.getMemberId()).isNull();
 		assertThat(membership.getJoiningDate()).isNull();
+	}
+
+	/** A member who manages memberships, holding {@code actorCodes}, plus a target role carrying {@code targetCodes}. */
+	private Long actorHolding(String... actorCodes) {
+		Role actorRole = new Role("Office " + System.nanoTime(), "manages members", false);
+		for (String code : actorCodes) {
+			actorRole.grant(permission(code));
+		}
+		actorRole = roleRepository.save(actorRole);
+		User actor = userRepository.save(new User("actor-" + System.nanoTime() + "@example.com", null, "hash"));
+		Person person = personRepository.save(new Person("Office", "Manager"));
+		membershipRepository.save(new OrganisationMembership(actor, person, actorRole, null));
+		return actor.getId();
+	}
+
+	private Permission permission(String code) {
+		return permissionRepository.findAll().stream().filter(p -> p.getCode().equals(code)).findFirst()
+				.orElseGet(() -> permissionRepository.save(new Permission(code, "test", null)));
+	}
+
+	@Test
+	void evenAFullAccessHolderCannotAddARoleToTheirOwnLogin() {
+		Long actorId = actorHolding("ALL_FUNCTIONS");
+		Long ownPersonId = membershipRepository.findByUserId(actorId).get(0).getPerson().getId();
+		Role extra = new Role("Extra " + System.nanoTime(), "anything", false);
+		extra.grant(permission("MS_LOW"));
+		Long roleId = roleRepository.save(extra).getId();
+
+		assertThatThrownBy(() -> membershipService.grant(actorId, ownPersonId, roleId, null, null, null, null, actorId))
+				.isInstanceOf(AuthorizationDeniedException.class)
+				.hasMessage("You cannot assign a role to yourself - ask another administrator to do it");
+		assertThat(membershipRepository.findByUserId(actorId)).hasSize(1);
+	}
+
+	@Test
+	void anActorCannotGiveThemselvesASecondLoginWithARole() {
+		Long actorId = actorHolding("ALL_FUNCTIONS");
+		Long ownPersonId = membershipRepository.findByUserId(actorId).get(0).getPerson().getId();
+		Role extra = new Role("Extra " + System.nanoTime(), "anything", false);
+		extra.grant(permission("MS_LOW"));
+		Long roleId = roleRepository.save(extra).getId();
+		User secondLogin = userRepository.save(new User("second-self-" + System.nanoTime() + "@example.com", null, "hash"));
+
+		assertThatThrownBy(() -> membershipService.grant(secondLogin.getId(), ownPersonId, roleId, null, null, null, null, actorId))
+				.isInstanceOf(AuthorizationDeniedException.class);
+		assertThat(membershipRepository.findByUserId(secondLogin.getId())).isEmpty();
+	}
+
+	@Test
+	void internalCallersWithNoActorAreNotTreatedAsSelfGrants() {
+		Role extra = new Role("Extra " + System.nanoTime(), "anything", false);
+		extra.grant(permission("MS_LOW"));
+		Long roleId = roleRepository.save(extra).getId();
+		User target = userRepository.save(new User("internal-" + System.nanoTime() + "@example.com", null, "hash"));
+		Person person = personRepository.save(new Person("In", "Ternal"));
+
+		membershipService.grant(target.getId(), person.getId(), roleId, null, null, null, null, null);
+
+		assertThat(membershipRepository.findByUserId(target.getId())).hasSize(1);
+	}
+
+	@Test
+	void anActorCannotGrantARoleCarryingPermissionsTheyDoNotHold() {
+		Long actorId = actorHolding("MEMBERSHIP_MANAGE", "MS_LOW");
+		Role adminLike = new Role("Admin-like", "more than the actor has", false);
+		adminLike.grant(permission("MS_LOW"));
+		adminLike.grant(permission("ALL_FUNCTIONS"));
+		Long roleId = roleRepository.save(adminLike).getId();
+		User target = userRepository.save(new User("escalate@example.com", null, "hash"));
+		Person person = personRepository.save(new Person("Esca", "Late"));
+
+		assertThatThrownBy(() -> membershipService.grant(target.getId(), person.getId(), roleId, null, null, null, null, actorId))
+				.isInstanceOf(AuthorizationDeniedException.class);
+		assertThat(membershipRepository.findByUserId(target.getId())).isEmpty();
+	}
+
+	@Test
+	void anActorCanGrantARoleWhosePermissionsTheyHold() {
+		Long actorId = actorHolding("MEMBERSHIP_MANAGE", "MS_LOW", "MS_MID");
+		Role teacher = new Role("Teacher", "teaches", false);
+		teacher.grant(permission("MS_LOW"));
+		Long roleId = roleRepository.save(teacher).getId();
+		User target = userRepository.save(new User("allowed@example.com", null, "hash"));
+		Person person = personRepository.save(new Person("Al", "Lowed"));
+
+		membershipService.grant(target.getId(), person.getId(), roleId, null, null, null, null, actorId);
+
+		assertThat(membershipRepository.findByUserId(target.getId())).hasSize(1);
+	}
+
+	@Test
+	void anAllFunctionsHolderCanGrantAnyRole() {
+		Long actorId = actorHolding("ALL_FUNCTIONS");
+		Role role = new Role("Bursar", "money", false);
+		role.grant(permission("MS_HIGH"));
+		Long roleId = roleRepository.save(role).getId();
+		User target = userRepository.save(new User("bursar@example.com", null, "hash"));
+		Person person = personRepository.save(new Person("Bur", "Sar"));
+
+		membershipService.grant(target.getId(), person.getId(), roleId, null, null, null, null, actorId);
+
+		assertThat(membershipRepository.findByUserId(target.getId())).hasSize(1);
 	}
 
 	@Test
@@ -185,5 +293,54 @@ class MembershipServiceTest {
 		membershipService.grant(secondAdminUser.getId(), secondAdminPerson.getId(), adminRole.getId(), null, null);
 
 		assertThatThrownBy(() -> membershipService.revoke(ownerMembershipId)).isInstanceOf(IllegalStateException.class);
+	}
+
+	/** Two org admins, the second one's login in {@code otherStatus}; returns the first admin's membership id. */
+	private Long twoAdminsWhereTheOtherIs(UserStatus otherStatus, String emailPrefix) {
+		Role adminRole = roleRepository.save(new Role("Org Admin", "system default", true));
+
+		User firstAdminUser = userRepository.save(new User(emailPrefix + "-1@example.com", null, "hash"));
+		Person firstAdminPerson = personRepository.save(new Person("First", "Admin"));
+		Long firstMembershipId = membershipService.grant(firstAdminUser.getId(), firstAdminPerson.getId(), adminRole.getId(), null, null).getId();
+
+		User otherAdminUser = new User(emailPrefix + "-2@example.com", null, "hash");
+		otherAdminUser.setStatus(otherStatus);
+		otherAdminUser = userRepository.save(otherAdminUser);
+		Person otherAdminPerson = personRepository.save(new Person("Other", "Admin"));
+		membershipService.grant(otherAdminUser.getId(), otherAdminPerson.getId(), adminRole.getId(), null, null);
+		return firstMembershipId;
+	}
+
+	@Test
+	void anotherAdminWhoseLoginIsStillPendingDoesNotCountAsAnActiveAdmin() {
+		Long membershipId = twoAdminsWhereTheOtherIs(UserStatus.PENDING, "pending-other");
+
+		assertThatThrownBy(() -> membershipService.revoke(membershipId))
+				.isInstanceOf(IllegalStateException.class).hasMessageContaining("last active Org Admin");
+		assertThat(membershipRepository.findById(membershipId).orElseThrow().getStatus()).isEqualTo(MembershipStatus.ACTIVE);
+	}
+
+	@Test
+	void anotherAdminWhoseLoginIsDisabledDoesNotCountAsAnActiveAdmin() {
+		Long membershipId = twoAdminsWhereTheOtherIs(UserStatus.DISABLED, "disabled-other");
+
+		assertThatThrownBy(() -> membershipService.revoke(membershipId))
+				.isInstanceOf(IllegalStateException.class).hasMessageContaining("last active Org Admin");
+		assertThat(membershipRepository.findById(membershipId).orElseThrow().getStatus()).isEqualTo(MembershipStatus.ACTIVE);
+	}
+
+	@Test
+	void requireRevocableTreatsAWholeSetTogetherSoTwoAdminsCannotRevokeEachOther() {
+		Role adminRole = roleRepository.save(new Role("Org Admin", "system default", true));
+		User firstUser = userRepository.save(new User("set-1@example.com", null, "hash"));
+		User secondUser = userRepository.save(new User("set-2@example.com", null, "hash"));
+		OrganisationMembership first = membershipService.grant(firstUser.getId(), personRepository.save(new Person("A", "One")).getId(),
+				adminRole.getId(), null, null);
+		OrganisationMembership second = membershipService.grant(secondUser.getId(), personRepository.save(new Person("B", "Two")).getId(),
+				adminRole.getId(), null, null);
+
+		membershipService.requireRevocable(List.of(first));
+		assertThatThrownBy(() -> membershipService.requireRevocable(List.of(first, second)))
+				.isInstanceOf(IllegalStateException.class).hasMessageContaining("last active Org Admin");
 	}
 }

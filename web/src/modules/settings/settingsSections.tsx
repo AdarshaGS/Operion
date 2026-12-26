@@ -1,4 +1,6 @@
-import type { ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useAuth } from "../../auth/AuthContext";
+import { listExternalServices } from "../../api/externalServices";
 import ApartmentIcon from "@mui/icons-material/Apartment";
 import BadgeIcon from "@mui/icons-material/Badge";
 import BrushIcon from "@mui/icons-material/Brush";
@@ -14,21 +16,27 @@ import ImportExportIcon from "@mui/icons-material/ImportExport";
 import LocationCityIcon from "@mui/icons-material/LocationCity";
 import NotificationsIcon from "@mui/icons-material/Notifications";
 import RuleIcon from "@mui/icons-material/Rule";
+import SupportAgentIcon from "@mui/icons-material/SupportAgent";
 import SecurityIcon from "@mui/icons-material/Security";
-import TuneIcon from "@mui/icons-material/Tune";
+import SettingsApplicationsIcon from "@mui/icons-material/SettingsApplications";
 import GavelIcon from "@mui/icons-material/Gavel";
 import PrivacyTipIcon from "@mui/icons-material/PrivacyTip";
 import SyncAltIcon from "@mui/icons-material/SyncAlt";
 import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
 import WorkIcon from "@mui/icons-material/Work";
+import WorkspacePremiumIcon from "@mui/icons-material/WorkspacePremium";
 import { AcademicYearsPanel } from "./AcademicYearsPanel";
 import { AuditLogsPanel } from "./AuditLogsPanel";
+import { CertificateTypesPanel } from "./CertificateTypesPanel";
+import Stack from "@mui/material/Stack";
 import { BusinessSettingsPanel } from "./BusinessSettingsPanel";
+import { SectionBackContext } from "./PanelTitle";
 import { CampusesPanel } from "./CampusesPanel";
 import { CustomFieldsPanel } from "./CustomFieldsPanel";
 import { DepartmentsPanel } from "./DepartmentsPanel";
 import { DesignationsPanel } from "./DesignationsPanel";
 import { SchoolTemplatePanel } from "./SchoolTemplatePanel";
+import { GlobalConfigurationsPanel } from "./GlobalConfigurationsPanel";
 import { ExternalServicesPanel } from "./ExternalServicesPanel";
 import { IdCardStudioPanel } from "./IdCardStudioPanel";
 import { ImportsExportsPanel } from "./ImportsExportsPanel";
@@ -40,6 +48,7 @@ import { ProfileChangeRequestsPanel } from "./ProfileChangeRequestsPanel";
 import { PrivacyConsolePanel } from "./PrivacyConsolePanel";
 import { RegulatoryExportsPanel } from "./RegulatoryExportsPanel";
 import { RolesPanel } from "./RolesPanel";
+import { SupportTicketsPanel } from "./SupportTicketsPanel";
 import { TransferConnectorsPanel } from "./TransferConnectorsPanel";
 import { UsersPanel } from "./UsersPanel";
 import { WorkingCalendarPanel } from "./WorkingCalendarPanel";
@@ -50,6 +59,14 @@ export interface SettingsSection {
 	description: string;
 	icon: ReactNode;
 	panel: ReactNode;
+	/** The panel renders its own title through PanelTitle, so SettingsSectionPage must not render a header row. */
+	selfTitled?: boolean;
+	/** Backend module code (e.g. "COMMUNICATION") this section depends on; the section is hidden when the module is switched off for the organisation. */
+	module?: string;
+	/** Hidden when the platform has enabled no third-party integration for the organisation (nothing to configure). */
+	needsIntegrations?: boolean;
+	/** Hidden unless the user holds at least one of these permission codes (the backend still enforces 403). */
+	requiredPermissions?: string[];
 }
 
 export interface SettingsGroup {
@@ -61,7 +78,7 @@ export interface SettingsGroup {
 /** Single source of truth for both the Settings landing page (SettingsPage) and each
  * section's own page (SettingsSectionPage) - one list drives the grouped tile grid and
  * the /settings/:section route so the two can't drift out of sync. Sections are grouped
- * under five labeled groups (Organisation / Access & Security / Configuration / Compliance / System);
+ * under five labeled groups (Organisation / Access & security / Configuration / Compliance / System);
  * a not-yet-built section slots into the group it belongs to as soon as it ships. */
 export const SETTINGS_GROUPS: SettingsGroup[] = [
 	{
@@ -69,25 +86,28 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
 		label: "Organisation",
 		sections: [
 			{
-				key: "business",
-				label: "Business settings",
-				description: "Timezone, currency, date format, and working days",
-				icon: <TuneIcon />,
-				panel: <BusinessSettingsPanel />,
-			},
-			{
 				key: "profile",
 				label: "Organisation profile",
-				description: "Name, logo, primary contact, address, and tax identifiers",
+				description: "Name, logo, contact, address, tax identifiers, timezone, currency, date format, and working days",
 				icon: <BadgeIcon />,
-				panel: <OrganisationProfilePanel />,
+				panel: (
+					<Stack spacing={4}>
+						<OrganisationProfilePanel />
+						{/* Second panel on the page: the back arrow belongs only to the first title. */}
+						<SectionBackContext.Provider value={null}>
+							<BusinessSettingsPanel />
+						</SectionBackContext.Provider>
+					</Stack>
+				),
+				selfTitled: true,
 			},
 			{
 				key: "campuses",
 				label: "Campuses",
-				description: "Add or manage branch and location campuses",
+				description: "Add or manage campuses",
 				icon: <LocationCityIcon />,
 				panel: <CampusesPanel />,
+				selfTitled: true,
 			},
 			{
 				key: "departments",
@@ -95,6 +115,7 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
 				description: "Manage the organisation's departments",
 				icon: <ApartmentIcon />,
 				panel: <DepartmentsPanel />,
+				selfTitled: true,
 			},
 			{
 				key: "designations",
@@ -102,22 +123,24 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
 				description: "Manage staff designations",
 				icon: <WorkIcon />,
 				panel: <DesignationsPanel />,
+				selfTitled: true,
 			},
 			{
 				key: "school-template",
 				label: "School setup template",
-				description: "Pre-fill grades, departments, designations, roles, fee and inventory categories, and a default grading scale",
+				description: "Pre-fill grade levels, departments, designations, roles, fee and inventory categories, and a default grading scale",
 				icon: <AutoAwesomeIcon />,
 				panel: <SchoolTemplatePanel />,
+				selfTitled: true,
 			},
 		],
 	},
 	{
 		key: "access-security",
-		label: "Access & Security",
+		label: "Access & security",
 		sections: [
 			{
-				key: "users",
+				key: "members",
 				label: "Members",
 				description: "Manage member accounts and role assignments",
 				icon: <GroupIcon />,
@@ -129,6 +152,7 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
 				description: "Define roles and their permissions",
 				icon: <SecurityIcon />,
 				panel: <RolesPanel />,
+				selfTitled: true,
 			},
 			{
 				key: "audit-logs",
@@ -136,6 +160,7 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
 				description: "Who changed roles, fee records, marks, student data, and settings",
 				icon: <HistoryIcon />,
 				panel: <AuditLogsPanel />,
+				selfTitled: true,
 			},
 			{
 				key: "profile-change-requests",
@@ -151,11 +176,21 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
 		label: "Configuration",
 		sections: [
 			{
+				key: "global-configurations",
+				label: "Global configurations",
+				description: "Organisation-wide on/off settings, such as whether payroll needs a second approver",
+				icon: <SettingsApplicationsIcon />,
+				panel: <GlobalConfigurationsPanel />,
+				selfTitled: true,
+				requiredPermissions: ["ORGANISATION_MANAGE"],
+			},
+			{
 				key: "academic-years",
 				label: "Academic years",
 				description: "Manage academic year periods",
 				icon: <CalendarMonthIcon />,
 				panel: <AcademicYearsPanel />,
+				selfTitled: true,
 			},
 			{
 				key: "working-calendar",
@@ -170,6 +205,7 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
 				description: "Logo, stamp, signature, footer text, and numbering formats for printed documents",
 				icon: <BrushIcon />,
 				panel: <OrganisationBrandingPanel />,
+				selfTitled: true,
 			},
 			{
 				key: "letter-formats",
@@ -177,6 +213,13 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
 				description: "Branded header/footer template for question papers and report cards",
 				icon: <DescriptionIcon />,
 				panel: <LetterFormatsPanel />,
+			},
+			{
+				key: "certificate-types",
+				label: "Certificate types",
+				description: "Transfer, bonafide and other certificates: wording, numbering and approval rules",
+				icon: <WorkspacePremiumIcon />,
+				panel: <CertificateTypesPanel />,
 			},
 			{
 				key: "id-card-studio",
@@ -188,9 +231,10 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
 			{
 				key: "notifications",
 				label: "Notifications",
-				description: "Message templates - channel credentials and who may send live under Integrations & Roles",
+				description: "Notification templates - channel credentials and who may send live under Integrations & Roles",
 				icon: <NotificationsIcon />,
 				panel: <NotificationSettingsPanel />,
+				module: "COMMUNICATION",
 			},
 			{
 				key: "custom-fields",
@@ -198,6 +242,7 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
 				description: "Add your own extra fields to records like Student, without a code change",
 				icon: <DynamicFormIcon />,
 				panel: <CustomFieldsPanel />,
+				selfTitled: true,
 			},
 		],
 	},
@@ -211,6 +256,8 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
 				description: "Track consent, and handle requests to access, correct, export or delete personal data",
 				icon: <PrivacyTipIcon />,
 				panel: <PrivacyConsolePanel />,
+				module: "COMPLIANCE",
+				requiredPermissions: ["PRIVACY_MANAGE"],
 			},
 			{
 				key: "regulatory-exports",
@@ -218,6 +265,8 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
 				description: "Map student or staff records onto an external reporting layout and download it as CSV",
 				icon: <GavelIcon />,
 				panel: <RegulatoryExportsPanel />,
+				module: "COMPLIANCE",
+				requiredPermissions: ["REGULATORY_EXPORT_MANAGE"],
 			},
 			{
 				key: "transfer-connectors",
@@ -225,6 +274,8 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
 				description: "Prepare and track a transferred student's record for an external system",
 				icon: <SyncAltIcon />,
 				panel: <TransferConnectorsPanel />,
+				module: "COMPLIANCE",
+				requiredPermissions: ["REGULATORY_EXPORT_MANAGE"],
 			},
 		],
 	},
@@ -238,6 +289,7 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
 				description: "Bulk import school data from Excel/CSV, or export existing records",
 				icon: <ImportExportIcon />,
 				panel: <ImportsExportsPanel />,
+				selfTitled: true,
 			},
 			{
 				key: "integrations",
@@ -245,6 +297,16 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
 				description: "Connect your own accounts for 3rd-party services like email and SMS delivery",
 				icon: <CableIcon />,
 				panel: <ExternalServicesPanel />,
+				needsIntegrations: true,
+			},
+			{
+				key: "support",
+				label: "Support",
+				description: "Report an issue to the Operion team and track its status",
+				icon: <SupportAgentIcon />,
+				panel: <SupportTicketsPanel />,
+				selfTitled: true,
+				requiredPermissions: ["ORGANISATION_MANAGE"],
 			},
 		],
 	},
@@ -253,3 +315,45 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
 /** Flattened view of SETTINGS_GROUPS, for lookups that don't care about grouping (the
  * /settings/:section route). */
 export const SETTINGS_SECTIONS: SettingsSection[] = SETTINGS_GROUPS.flatMap((group) => group.sections);
+
+/** Whether the platform has enabled at least one integration for this organisation. null until known; an
+ * unreadable answer (e.g. no permission, network) also stays null so the section is never hidden on a guess.
+ * Kept at module level so revisiting Settings doesn't flash the section while the answer reloads. */
+let lastIntegrationsAvailable: boolean | null = null;
+
+function useIntegrationsAvailable(): boolean | null {
+	const [available, setAvailable] = useState<boolean | null>(lastIntegrationsAvailable);
+	useEffect(() => {
+		let cancelled = false;
+		listExternalServices()
+			.then((services) => {
+				lastIntegrationsAvailable = services.some((service) => service.enabled);
+				if (!cancelled) setAvailable(lastIntegrationsAvailable);
+			})
+			.catch(() => {});
+		return () => {
+			cancelled = true;
+		};
+	}, []);
+	return available;
+}
+
+/** SETTINGS_GROUPS minus sections whose module is switched off, that need an integration none of which is
+ * enabled, or whose requiredPermissions the user holds none of (and any group left empty). */
+export function useVisibleSettingsGroups(): SettingsGroup[] {
+	const { isModuleEnabled, hasAnyPermission } = useAuth();
+	const integrationsAvailable = useIntegrationsAvailable();
+	return useMemo(
+		() =>
+			SETTINGS_GROUPS.map((group) => ({
+				...group,
+				sections: group.sections.filter(
+					(section) =>
+						(!section.module || isModuleEnabled(section.module)) &&
+						!(section.needsIntegrations && integrationsAvailable === false) &&
+						(!section.requiredPermissions || hasAnyPermission(section.requiredPermissions)),
+				),
+			})).filter((group) => group.sections.length > 0),
+		[isModuleEnabled, hasAnyPermission, integrationsAvailable],
+	);
+}

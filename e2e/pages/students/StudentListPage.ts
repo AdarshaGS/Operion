@@ -8,7 +8,8 @@ export class StudentListPage {
 	}
 
 	async admitStudent() {
-		await this.page.getByRole("button", { name: "Admit student" }).click();
+		await this.page.getByRole("button", { name: "Student actions" }).click();
+		await this.page.getByRole("menuitem", { name: "Admit student" }).click();
 	}
 
 	row(admissionNumber: string) {

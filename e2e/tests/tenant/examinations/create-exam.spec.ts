@@ -15,5 +15,5 @@ test("creating an exam through the real UI", async ({ page }) => {
 
 	await examinations.addExam({ name: examName, examType: "MID_TERM" });
 	await expect(examinations.examRow(examName)).toBeVisible();
-	await expect(examinations.examRow(examName)).toContainText("MID_TERM");
+	await expect(examinations.examRow(examName)).toContainText("Mid Term");
 });

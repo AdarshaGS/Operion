@@ -1,5 +1,6 @@
 package com.operion.examination;
 
+import com.operion.academic.AcademicTerm;
 import com.operion.common.TenantScopedEntity;
 import com.operion.organisation.AcademicYear;
 import jakarta.persistence.Column;
@@ -34,6 +35,16 @@ public class Exam extends TenantScopedEntity {
 	@Enumerated(EnumType.STRING)
 	@Column(nullable = false, length = 20)
 	private ExamStatus status;
+
+	/** Optional: the term of {@link #academicYear} this exam belongs to. */
+	@ManyToOne
+	@JoinColumn(name = "term_id")
+	private AcademicTerm term;
+
+	public Exam(AcademicYear academicYear, String name, ExamType examType, AcademicTerm term) {
+		this(academicYear, name, examType);
+		this.term = term;
+	}
 
 	public Exam(AcademicYear academicYear, String name, ExamType examType) {
 		this.academicYear = academicYear;

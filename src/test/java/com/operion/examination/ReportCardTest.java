@@ -1,5 +1,7 @@
 package com.operion.examination;
 
+import com.operion.examination.api.ExamOverviewController;
+import com.operion.examination.api.ExamOverviewResponse;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.within;
@@ -40,6 +42,8 @@ import com.operion.student.StudentExitRepository;
 import com.operion.student.StudentIdGenerator;
 import com.operion.student.StudentRepository;
 import com.operion.student.StudentService;
+import com.operion.modules.ModuleAccessService;
+import com.operion.student.AdmissionFeeGate;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -56,9 +60,11 @@ import tools.jackson.databind.ObjectMapper;
  * and rejects a duplicate publish. Per ai-context/erp-system-plan.md §3.3.
  */
 @DataJpaTest
-@Import({ MultiTenancyConfig.class, JpaConfig.class, StudentIdGenerator.class })
+@Import({ MultiTenancyConfig.class, JpaConfig.class, StudentIdGenerator.class, AdmissionFeeGate.class, ModuleAccessService.class })
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 class ReportCardTest {
+
+	@Autowired private AdmissionFeeGate admissionFeeGate;
 
 	private ExaminationService examinationService;
 
@@ -137,9 +143,9 @@ class ReportCardTest {
 	void setUpExaminationService() {
 		examinationService = new ExaminationService(examRepository, examScheduleRepository, gradingScaleRepository,
 				gradingScaleBandRepository, marksEntryRepository, marksEntryRegisterRepository, reportCardRepository,
-				examinationSettingsRepository, new AuditLogService(auditLogRepository, new ObjectMapper()));
+				examinationSettingsRepository, new AuditLogService(auditLogRepository, new ObjectMapper()), admissionFeeGate);
 		studentService = new StudentService(studentRepository, studentEnrollmentRepository, studentDocumentRepository,
-			studentExitRepository, null, null, studentIdGenerator, new AuditLogService(auditLogRepository, new ObjectMapper()),
+			studentExitRepository, sectionRepository, gradeLevelRepository, null, null, studentIdGenerator, new AuditLogService(auditLogRepository, new ObjectMapper()),
 			new CustomFieldService(customFieldDefinitionRepository, new ObjectMapper()));
 	}
 
@@ -168,7 +174,7 @@ class ReportCardTest {
 
 		Student student = studentService.admit(
 				person, admissionNumber, LocalDate.of(2025, 5, 1), null, null, null, null, null, null, "Indian", null, null, null, null);
-		StudentEnrollment enrollment = studentService.enroll(student, academicYear, section, 12, LocalDate.of(2025, 6, 1));
+		StudentEnrollment enrollment = studentService.enroll(student, academicYear, section, nextRollNumber++, LocalDate.of(2025, 6, 1));
 
 		Exam exam = examinationService.createExam(academicYear, "Half Yearly", ExamType.MID_TERM);
 		ExamSchedule mathsSchedule = examinationService.addSchedule(exam, schoolClass, maths, LocalDate.of(2025, 9, 1), 100.0, 35.0);
@@ -181,6 +187,28 @@ class ReportCardTest {
 				new BandInput("F", 0.0, "Fail")));
 
 		return new Fixture(exam, mathsSchedule, scienceSchedule, enrollment, gradingScale);
+	}
+
+	@Test
+	void everyStudentOfTheClassGetsMarksAndAReportCardLineForEveryClassSubject() {
+		Fixture fixture = setUpFixture("class-subjects-school", "ADM-510");
+		StudentEnrollment second = admitAndEnroll(fixture.enrollment().getAcademicYear(), fixture.enrollment().getSection(),
+				"Isha", "Menon", "ADM-511");
+
+		examinationService.enterMarks(fixture.mathsSchedule(), List.of(
+				new MarkInput(fixture.enrollment(), 80.0, false, null), new MarkInput(second, 70.0, false, null)));
+		examinationService.enterMarks(fixture.scienceSchedule(), List.of(
+				new MarkInput(fixture.enrollment(), 60.0, false, null), new MarkInput(second, 50.0, false, null)));
+		approveRegister(fixture.mathsSchedule());
+		approveRegister(fixture.scienceSchedule());
+
+		ReportCard first = examinationService.publishReportCard(fixture.exam(), fixture.enrollment(), fixture.gradingScale());
+		ReportCard other = examinationService.publishReportCard(fixture.exam(), second, fixture.gradingScale());
+
+		assertThat(first.getTotalMaxMarks()).isEqualTo(200.0);
+		assertThat(first.getTotalMarksObtained()).isEqualTo(140.0);
+		assertThat(other.getTotalMaxMarks()).isEqualTo(200.0);
+		assertThat(other.getTotalMarksObtained()).isEqualTo(120.0);
 	}
 
 	@Test
@@ -246,6 +274,48 @@ class ReportCardTest {
 
 		ReportCard supersededOriginal = reportCardRepository.findById(firstPublish.getId()).orElseThrow();
 		assertThat(supersededOriginal.getStatus()).isEqualTo(ReportCardStatus.SUPERSEDED);
+	}
+
+	@Test
+	void examOverviewRollsUpExamStatusMarksProgressAndPublishedResults() {
+		Fixture fixture = setUpFixture("exam-overview-school", "ADM-506");
+		examinationService.enterMarks(fixture.mathsSchedule(), List.of(new MarkInput(fixture.enrollment(), 90.0, false, null)));
+		examinationService.enterMarks(fixture.scienceSchedule(), List.of(new MarkInput(fixture.enrollment(), 85.0, false, null)));
+		approveRegister(fixture.mathsSchedule());
+		approveRegister(fixture.scienceSchedule());
+		examinationService.publishReportCard(fixture.exam(), fixture.enrollment(), fixture.gradingScale());
+
+		// A second exam whose paper date has passed but nobody has submitted marks for it.
+		Exam unitTest = examinationService.createExam(fixture.exam().getAcademicYear(), "Unit Test", ExamType.UNIT_TEST);
+		examinationService.addSchedule(unitTest, fixture.mathsSchedule().getSchoolClass(), fixture.mathsSchedule().getSubject(), LocalDate.of(2025, 7, 1), 50.0, 20.0);
+		// And one with no schedule yet.
+		examinationService.createExam(fixture.exam().getAcademicYear(), "Final", ExamType.FINAL);
+
+		ExamOverviewResponse overview = new ExamOverviewController(examRepository, examScheduleRepository, marksEntryRegisterRepository, reportCardRepository)
+				.overview(fixture.exam().getAcademicYear().getId());
+
+		assertThat(overview.totalExams()).isEqualTo(3);
+		assertThat(overview.upcomingExams()).isZero();
+		assertThat(overview.nextExam()).isNull();
+		assertThat(overview.marksPendingSubjects()).isEqualTo(1);
+		assertThat(overview.marksPendingClasses()).isEqualTo(1);
+		assertThat(overview.resultsPublishedExams()).isEqualTo(1);
+		assertThat(overview.lastPublished().name()).isEqualTo("Half Yearly");
+
+		ExamOverviewResponse.ExamRow halfYearly = overview.exams().stream().filter(row -> row.name().equals("Half Yearly")).findFirst().orElseThrow();
+		assertThat(halfYearly.resultStatus()).isEqualTo("PUBLISHED");
+		assertThat(halfYearly.marksEntryPercent()).isEqualTo(100);
+		assertThat(halfYearly.classes()).isEqualTo("Grade 5");
+		assertThat(halfYearly.startDate()).isEqualTo(LocalDate.of(2025, 9, 1));
+		assertThat(halfYearly.endDate()).isEqualTo(LocalDate.of(2025, 9, 3));
+		assertThat(overview.exams().stream().filter(row -> row.name().equals("Unit Test")).findFirst().orElseThrow().resultStatus()).isEqualTo("NOT_STARTED");
+		assertThat(overview.exams().stream().filter(row -> row.name().equals("Final")).findFirst().orElseThrow().resultStatus()).isEqualTo("DRAFT");
+
+		// 3 of 3 schedules in Grade 5 exist; 2 submitted+approved, 1 (Unit Test) not entered.
+		assertThat(overview.marksByClass()).hasSize(1);
+		assertThat(overview.marksByClass().get(0).percent()).isEqualTo(67);
+		assertThat(overview.resultSummary().passRate()).isEqualTo(100);
+		assertThat(overview.resultSummary().grades()).extracting(ExamOverviewResponse.GradeCount::grade).containsExactly("A");
 	}
 
 	private void approveRegister(ExamSchedule schedule) {
@@ -335,11 +405,13 @@ class ReportCardTest {
 		assertThat(lastCard.getClassRank()).isEqualTo(3);
 	}
 
+	private int nextRollNumber = 1;
+
 	private StudentEnrollment admitAndEnroll(AcademicYear academicYear, Section section, String firstName, String lastName, String admissionNumber) {
 		Person person = personRepository.save(new Person(firstName, lastName));
 		Student student = studentService.admit(
 				person, admissionNumber, LocalDate.of(2025, 5, 1), null, null, null, null, null, null, "Indian", null, null, null, null);
-		return studentService.enroll(student, academicYear, section, 12, LocalDate.of(2025, 6, 1));
+		return studentService.enroll(student, academicYear, section, nextRollNumber++, LocalDate.of(2025, 6, 1));
 	}
 
 	private void saveSettings(boolean rankingEnabled, PassFailStrategy passFailStrategy, double minimumAggregatePercentage) {

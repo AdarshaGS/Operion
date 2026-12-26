@@ -10,14 +10,15 @@ import com.operion.authorization.Permission;
 import com.operion.authorization.PermissionRepository;
 import com.operion.authorization.Role;
 import com.operion.authorization.RoleRepository;
+import com.operion.common.SlidingWindowRateLimiter;
 import com.operion.common.TenantContext;
 import com.operion.identity.Person;
 import com.operion.identity.User;
 import com.operion.identity.UserRepository;
+import com.operion.identity.UserStatus;
 import com.operion.identity.auth.AuthenticationFailedException;
-import com.operion.identity.auth.JwtService;
 import com.operion.identity.auth.LoginResult;
-import com.operion.identity.auth.RefreshTokenService;
+import com.operion.identity.auth.UserSessionService;
 import com.operion.organisation.Organisation;
 import com.operion.organisation.OrganisationRepository;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -41,6 +42,11 @@ public class PortalInviteService {
 
 	private static final Duration INVITE_VALIDITY = Duration.ofDays(7);
 
+	/** Claims against an account that already exists are a password check, so cap them per account - otherwise a
+	 * valid invite would be an unthrottled password oracle that bypasses the normal login lockout. */
+	private static final int MAX_EXISTING_ACCOUNT_CLAIMS = 5;
+	private static final Duration EXISTING_ACCOUNT_CLAIM_WINDOW = Duration.ofMinutes(15);
+
 	private static final String GUARDIAN_ROLE_NAME = "Guardian";
 	private static final String PARENT_PORTAL_ACCESS_CODE = "PARENT_PORTAL_ACCESS";
 
@@ -52,14 +58,15 @@ public class PortalInviteService {
 	private final OrganisationRepository organisationRepository;
 	private final MembershipService membershipService;
 	private final PasswordEncoder passwordEncoder;
-	private final JwtService jwtService;
-	private final RefreshTokenService refreshTokenService;
+	private final UserSessionService userSessionService;
 	private final SecureRandom secureRandom = new SecureRandom();
+	private final SlidingWindowRateLimiter existingAccountClaims = new SlidingWindowRateLimiter(MAX_EXISTING_ACCOUNT_CLAIMS,
+			EXISTING_ACCOUNT_CLAIM_WINDOW, 10_000);
 
 	public PortalInviteService(PortalInviteRepository portalInviteRepository, GuardianRepository guardianRepository,
 			UserRepository userRepository, RoleRepository roleRepository, PermissionRepository permissionRepository,
 			OrganisationRepository organisationRepository, MembershipService membershipService, PasswordEncoder passwordEncoder,
-			JwtService jwtService, RefreshTokenService refreshTokenService) {
+			UserSessionService userSessionService) {
 		this.portalInviteRepository = portalInviteRepository;
 		this.guardianRepository = guardianRepository;
 		this.userRepository = userRepository;
@@ -68,8 +75,7 @@ public class PortalInviteService {
 		this.organisationRepository = organisationRepository;
 		this.membershipService = membershipService;
 		this.passwordEncoder = passwordEncoder;
-		this.jwtService = jwtService;
-		this.refreshTokenService = refreshTokenService;
+		this.userSessionService = userSessionService;
 	}
 
 	/** Staff-facing - runs with TenantContext already set by JwtAuthenticationInterceptor,
@@ -106,13 +112,20 @@ public class PortalInviteService {
 					.filter(candidate -> candidate.getExpiresAt().isAfter(Instant.now()))
 					.orElseThrow(() -> invalidInvite);
 
-			// A guardian who already has a User from another context (e.g. also staff
-			// somewhere) is reused as-is rather than having their existing password
-			// silently overwritten - the password argument only takes effect for a
-			// brand-new User.
+			// A guardian whose email already belongs to a User at this school (e.g. also staff here) reuses that
+			// account - but only once the claimer proves they own it by supplying its current password. Without
+			// that, whoever can set a guardian's email (GUARDIAN_MANAGE) could point it at the Owner's login, issue
+			// an invite, claim it and receive the Owner's session. The password argument never changes an
+			// existing account's password, and every failure here is the same generic invalidInvite.
 			Person person = invite.getPerson();
-			User user = userRepository.findByEmail(person.getEmail())
-					.orElseGet(() -> userRepository.save(new User(person.getEmail(), person.getPhone(), passwordEncoder.encode(password))));
+			User user = userRepository.findByEmail(person.getEmail()).orElse(null);
+			if (user == null) {
+				user = userRepository.save(new User(person.getEmail(), person.getPhone(), passwordEncoder.encode(password)));
+			} else if (user.getStatus() != UserStatus.ACTIVE
+					|| !existingAccountClaims.tryAcquire(organisation.getId() + "|" + user.getId())
+					|| password == null || !passwordEncoder.matches(password, user.getPasswordHash())) {
+				throw invalidInvite;
+			}
 
 			Role guardianRole = roleRepository.findFirstByManaged(true).orElseGet(this::createGuardianPortalRole);
 			membershipService.grant(user.getId(), person.getId(), guardianRole.getId(), null, null);
@@ -120,10 +133,9 @@ public class PortalInviteService {
 			invite.claim();
 			portalInviteRepository.save(invite);
 
-			JwtService.IssuedToken issued = jwtService.issue(user.getId(), organisation.getId());
-			RefreshTokenService.IssuedRefreshToken refresh = refreshTokenService.issue(user.getId());
-			return new LoginResult(issued.token(), issued.expiresAt(), refresh.rawToken(), refresh.expiresAt(), user.getId(),
-					organisation.getId());
+			// Session + SUCCESS login event like any other sign-in. mustChangePassword: a new guardian chose their own
+			// password just now and an existing account proved theirs, so the User flag is the truth either way.
+			return userSessionService.signIn(user, organisation.getId());
 		} finally {
 			TenantContext.clear();
 		}
@@ -136,7 +148,7 @@ public class PortalInviteService {
 	private Role createGuardianPortalRole() {
 		Permission portalAccess = permissionRepository.findByCode(PARENT_PORTAL_ACCESS_CODE)
 				.orElseThrow(() -> new IllegalStateException(PARENT_PORTAL_ACCESS_CODE + " permission is not seeded"));
-		Role role = new Role(GUARDIAN_ROLE_NAME, "Parent portal access - created automatically, system-managed", false, true);
+		Role role = new Role(GUARDIAN_ROLE_NAME, "Parent portal access - created automatically, system-managed", false, true, true);
 		role.grant(portalAccess);
 		return roleRepository.save(role);
 	}

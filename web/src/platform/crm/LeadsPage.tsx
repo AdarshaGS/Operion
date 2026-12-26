@@ -27,6 +27,7 @@ import {
 } from "../api/crm";
 import { PlatformApiError } from "../api/platformClient";
 import { STAGE_COLOR, STAGE_LABEL, titleCase } from "./crmFormat";
+import { PlatformPageTitle } from "../layout/PlatformPageTitle";
 
 const EMPTY_FORM = { schoolName: "", source: "INBOUND", estimatedStudentCount: "", ownerId: "", notes: "" };
 
@@ -90,19 +91,14 @@ export function LeadsPage() {
 
 	return (
 		<Stack spacing={2}>
-			<Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end" }}>
-				<Stack spacing={0.5}>
-					<Typography variant="overline" color="text.secondary">
-						Sales
-					</Typography>
-					<Typography variant="h4" component="h1">
-						Leads
-					</Typography>
-				</Stack>
-				<Button variant="contained" startIcon={<AddIcon />} onClick={() => setDialogOpen(true)}>
-					New lead
-				</Button>
-			</Box>
+			<PlatformPageTitle
+				title="Leads"
+				actions={
+					<Button variant="contained" startIcon={<AddIcon />} onClick={() => setDialogOpen(true)}>
+						New lead
+					</Button>
+				}
+			/>
 
 			{error && <Alert severity="error">{error}</Alert>}
 			{leads && leads.length === 0 && <Alert severity="info">No leads yet — add the first prospective school.</Alert>}

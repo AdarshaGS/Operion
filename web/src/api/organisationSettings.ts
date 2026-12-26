@@ -14,7 +14,8 @@ export interface UpdateOrganisationConfigurationRequest {
 	defaultCurrency: string | null;
 	dateFormat: string | null;
 	workingDaysMask: number;
-	logoUrl: string | null;
+	/** Optional: the logo is edited on the Organisation profile; leave unset so this save doesn't touch it. */
+	logoUrl?: string | null;
 	primaryColor: string | null;
 }
 

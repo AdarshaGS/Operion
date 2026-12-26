@@ -1,0 +1,129 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<html xmlns="http://www.w3.org/1999/xhtml" xmlns:th="http://www.thymeleaf.org">
+<head>
+<meta charset="UTF-8"/>
+<title th:text="${v.title()} + ' ' + ${v.number()}">Tax Invoice</title>
+<style>
+@page { size: A4; margin: 12mm; }
+body { font-family: 'Noto Sans', sans-serif; font-size: 9px; color: #1f2933; }
+table { width: 100%; border-collapse: collapse; }
+.logo { max-height: 55px; max-width: 130px; }
+.name { font-size: 15px; font-weight: bold; }
+.muted { color: #52606d; }
+.title { margin: 10px 0 6px 0; font-size: 16px; font-weight: bold; letter-spacing: 1px; text-align: center; border-top: 1px solid #1f2933; border-bottom: 1px solid #1f2933; padding: 4px 0; }
+.parties td { vertical-align: top; width: 50%; padding: 4px 6px; border: 1px solid #9aa5b1; }
+.label { color: #52606d; font-size: 8px; }
+.meta td { padding: 2px 4px; }
+.lines { margin-top: 8px; }
+.lines th { text-align: left; border: 1px solid #9aa5b1; background: #f0f4f8; padding: 3px; font-size: 8px; }
+.lines td { padding: 3px; border: 1px solid #cbd2d9; }
+.num, .lines th.num { text-align: right; white-space: nowrap; }
+.totals { width: 45%; margin-left: 55%; margin-top: 6px; }
+.totals td { padding: 2px 4px; }
+.grand td { font-weight: bold; border-top: 1px solid #1f2933; border-bottom: 1px solid #1f2933; font-size: 11px; }
+.words { margin-top: 6px; font-style: italic; }
+.section { margin-top: 10px; }
+.signatures { margin-top: 28px; }
+.signatures td { vertical-align: bottom; }
+.footer { margin-top: 14px; text-align: center; color: #52606d; font-size: 8px; }
+</style>
+</head>
+<body>
+<table>
+  <tr>
+    <td style="width: 140px;" th:if="${v.logo() != null}"><img class="logo" th:src="${v.logo()}" alt=""/></td>
+    <td>
+      <div class="name" th:text="${v.supplier().name()}">Supplier</div>
+      <div class="muted" th:text="${v.supplier().address()}">Address</div>
+      <div>GSTIN: <span th:text="${v.supplier().gstin()}">GSTIN</span><span th:if="${v.supplier().pan() != null}"> &#160;|&#160; PAN: <span th:text="${v.supplier().pan()}">PAN</span></span></div>
+    </td>
+  </tr>
+</table>
+
+<div class="title" th:text="${v.title()}">Tax Invoice</div>
+
+<table class="meta">
+  <tr><td class="label">Number</td><td th:text="${v.number()}">OP/26-27/0001</td>
+      <td class="label">Date</td><td th:text="${v.date()}">date</td></tr>
+  <tr><td class="label">Place of supply</td><td th:text="${v.placeOfSupply()}">Karnataka (29)</td>
+      <td class="label" th:if="${v.dueDate() != null}">Due date</td><td th:if="${v.dueDate() != null}" th:text="${v.dueDate()}">due</td></tr>
+  <tr th:if="${v.creditNote()}"><td class="label">Against invoice</td>
+      <td colspan="3" th:text="${v.againstNumber()} + ' dated ' + ${v.againstDate()}">OP/26-27/0001 dated 10 Apr 2026</td></tr>
+  <tr th:if="${v.creditNote()}"><td class="label">Reason</td><td colspan="3" th:text="${v.reason()}">reason</td></tr>
+  <tr th:if="${v.poNumber() != null}"><td class="label">PO number</td><td colspan="3" th:text="${v.poNumber()}">PO</td></tr>
+</table>
+
+<table class="parties" style="margin-top: 6px;">
+  <tr>
+    <td>
+      <div class="label">Billed to</div>
+      <div><b th:text="${v.recipient().name()}">School</b></div>
+      <div th:text="${v.recipient().address()}">Address</div>
+      <div>GSTIN: <span th:text="${v.recipient().gstin()}">Unregistered</span></div>
+      <div th:if="${v.recipient().contact() != null}">Attn: <span th:text="${v.recipient().contact()}">contact</span></div>
+    </td>
+    <td>
+      <div class="label">Whether tax is payable on reverse charge</div>
+      <div>No</div>
+    </td>
+  </tr>
+</table>
+
+<table class="lines">
+  <tr>
+    <th>#</th><th>Description</th><th>SAC</th><th class="num">Qty</th><th class="num">Rate</th><th class="num">Discount</th><th class="num">Taxable value</th>
+    <th class="num" th:if="${v.intra()}">CGST rate</th><th class="num" th:if="${v.intra()}">CGST amt</th>
+    <th class="num" th:if="${v.intra()}">SGST rate</th><th class="num" th:if="${v.intra()}">SGST amt</th>
+    <th class="num" th:unless="${v.intra()}">IGST rate</th><th class="num" th:unless="${v.intra()}">IGST amt</th>
+    <th class="num">Total</th>
+  </tr>
+  <tr th:each="row : ${v.rows()}">
+    <td th:text="${row.no()}">1</td>
+    <td th:text="${row.description()}">desc</td>
+    <td th:text="${row.sac()}">998314</td>
+    <td class="num" th:text="${row.quantity()}">1</td>
+    <td class="num" th:text="${row.rate()}">0.00</td>
+    <td class="num" th:text="${row.discount()}">0.00</td>
+    <td class="num" th:text="${row.taxable()}">0.00</td>
+    <td class="num" th:if="${v.intra()}" th:text="${row.halfRate()}">9%</td>
+    <td class="num" th:if="${v.intra()}" th:text="${row.cgst()}">0.00</td>
+    <td class="num" th:if="${v.intra()}" th:text="${row.halfRate()}">9%</td>
+    <td class="num" th:if="${v.intra()}" th:text="${row.sgst()}">0.00</td>
+    <td class="num" th:unless="${v.intra()}" th:text="${row.gstRate()}">18%</td>
+    <td class="num" th:unless="${v.intra()}" th:text="${row.igst()}">0.00</td>
+    <td class="num" th:text="${row.total()}">0.00</td>
+  </tr>
+</table>
+
+<table class="totals">
+  <tr><td>Taxable value</td><td class="num" th:text="${v.taxable()}">0.00</td></tr>
+  <tr th:if="${v.intra()}"><td>CGST</td><td class="num" th:text="${v.cgst()}">0.00</td></tr>
+  <tr th:if="${v.intra()}"><td>SGST</td><td class="num" th:text="${v.sgst()}">0.00</td></tr>
+  <tr th:unless="${v.intra()}"><td>IGST</td><td class="num" th:text="${v.igst()}">0.00</td></tr>
+  <tr><td>Round off</td><td class="num" th:text="${v.roundOff()}">0.00</td></tr>
+  <tr class="grand"><td>Grand total (INR)</td><td class="num" th:text="${v.grandTotal()}">0.00</td></tr>
+</table>
+
+<div class="words"><b>Amount in words:</b> <span th:text="${v.amountInWords()}">Rupees ... Only</span></div>
+<div class="section" th:if="${v.notes() != null}"><b>Notes:</b> <span th:text="${v.notes()}">notes</span></div>
+
+<div class="section" th:if="${v.bankName() != null or v.bankAccount() != null}">
+  <div class="label">Bank details</div>
+  <div>Bank: <span th:text="${v.bankName()}">bank</span> &#160;|&#160; A/c no.: <span th:text="${v.bankAccount()}">acct</span>
+    &#160;|&#160; IFSC: <span th:text="${v.bankIfsc()}">ifsc</span> &#160;|&#160; Branch: <span th:text="${v.bankBranch()}">branch</span></div>
+</div>
+
+<table class="signatures">
+  <tr>
+    <td></td>
+    <td style="text-align: right;">
+      <div>For <span th:text="${v.signatory()}">Operion</span></div>
+      <div style="height: 35px;"></div>
+      <div>Authorised signatory</div>
+    </td>
+  </tr>
+</table>
+
+<div class="footer" th:if="${v.footer() != null}" th:text="${v.footer()}">Thank you</div>
+</body>
+</html>

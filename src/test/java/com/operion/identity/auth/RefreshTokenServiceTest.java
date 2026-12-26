@@ -46,6 +46,12 @@ class RefreshTokenServiceTest {
 	@Autowired
 	private OrganisationMembershipRepository membershipRepository;
 
+	@Autowired
+	private UserSessionRepository userSessionRepository;
+
+	@Autowired
+	private LoginEventRepository loginEventRepository;
+
 	private RefreshTokenService refreshTokenService() {
 		return new RefreshTokenService(refreshTokenRepository, ENCODER);
 	}
@@ -88,7 +94,9 @@ class RefreshTokenServiceTest {
 
 		AuthenticationService authenticationService = new AuthenticationService(organisationRepository, userRepository,
 				membershipRepository, ENCODER, new JwtService("test-only-secret-not-for-real-use-but-still-32-bytes-min", 480),
-				service, new LoginAttemptService(loginAttemptRepository, 5, 15));
+				service, new LoginAttemptService(loginAttemptRepository, 5, 15),
+				new UserSessionService(userSessionRepository, loginEventRepository, service,
+						new JwtService("test-only-secret-not-for-real-use-but-still-32-bytes-min", 480)));
 
 		assertThatThrownBy(() -> authenticationService.refresh(organisation.getSlug(), issued.rawToken()))
 				.isInstanceOf(AuthenticationFailedException.class);

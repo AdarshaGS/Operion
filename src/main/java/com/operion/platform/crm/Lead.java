@@ -1,5 +1,6 @@
 package com.operion.platform.crm;
 
+import com.operion.common.persistence.PlatformPlane;
 import com.operion.common.BaseEntity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -20,6 +21,7 @@ import lombok.NoArgsConstructor;
 @Entity
 @Table(name = "crm_leads")
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
+@PlatformPlane
 public class Lead extends BaseEntity {
 
 	@Column(name = "school_name", nullable = false)
@@ -46,6 +48,10 @@ public class Lead extends BaseEntity {
 	@Column(name = "converted_organisation_id")
 	private Long convertedOrganisationId;
 
+	/** Comma-separated price-list pack codes the visitor was interested in (walkthrough request); null when none. */
+	@Column(name = "interested_packs", length = 300)
+	private String interestedPacks;
+
 	public Lead(String schoolName, LeadSource source, Integer estimatedStudentCount, Long ownerId, String notes) {
 		this.schoolName = schoolName;
 		this.source = source;
@@ -61,6 +67,10 @@ public class Lead extends BaseEntity {
 		this.estimatedStudentCount = estimatedStudentCount;
 		this.ownerId = ownerId;
 		this.notes = notes;
+	}
+
+	public void setInterestedPacks(String interestedPacks) {
+		this.interestedPacks = interestedPacks;
 	}
 
 	public void changeStage(LeadStage target) {

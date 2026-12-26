@@ -1,27 +1,21 @@
-// The app has no purpose-built guardian/parent screens yet (guardian shares the same
-// AppLayout and routes as staff - see IndexRedirect and load-context.md's Milestone 3
-// notes on the "Guardian" managed role only carrying PARENT_PORTAL_ACCESS). This spec
-// documents the current, real boundary: a guardian is NOT shown the student roster or
-// any other staff module, because they hold no STUDENT_VIEW (or any other module)
-// permission - the backend blocks the underlying API calls, which surfaces as an error
-// state on whatever staff screen they land on, not a friendly "nothing here yet" page.
+// A guardian has their own portal, separate from the staff app: they see their linked
+// child's records there, and staff screens and staff endpoints stay closed to them.
 
 import { expect, test } from "@playwright/test";
-import { AppLayoutPage } from "../../pages/AppLayoutPage";
+import { API_BASE_URL } from "../../api/client";
+import { tokenFor } from "../../support/auth";
 
-test("a guardian lands on /students (per IndexRedirect) but cannot see the roster - no STUDENT_VIEW", async ({ page }) => {
-	await page.goto("/");
-	await expect(page).toHaveURL(/\/students/);
-	await expect(page.getByRole("alert")).toBeVisible();
+test("staff screens send a guardian back to the parent portal", async ({ page }) => {
+	for (const path of ["/students", "/fees", "/hr", "/settings", "/dashboard"]) {
+		await page.goto(path);
+		await expect(page, `${path} should not open for a guardian`).toHaveURL(/\/portal\/guardian$/);
+	}
+	await expect(page.getByRole("button", { name: "Students", exact: true })).toHaveCount(0); // no staff sidebar
 });
 
-test("a guardian cannot reach any other staff module either - every nav item but Settings is disabled", async ({ page }) => {
-	const layout = new AppLayoutPage(page);
-	await layout.open();
-
-	await expect(layout.navItem("Students")).toBeVisible();
-	expect(await layout.isNavItemEnabled("Students")).toBe(false);
-	expect(await layout.isNavItemEnabled("Fees")).toBe(false);
-	expect(await layout.isNavItemEnabled("HR")).toBe(false);
-	expect(await layout.isNavItemEnabled("Settings")).toBe(true);
+test("the backend refuses staff endpoints to a guardian", async ({ request }) => {
+	const headers = { Authorization: `Bearer ${tokenFor("guardian")}` };
+	for (const path of ["/api/v1/students", "/api/v1/hr/staff", "/api/v1/dashboard/summary"]) {
+		expect((await request.get(`${API_BASE_URL}${path}`, { headers })).status(), path).toBe(403);
+	}
 });

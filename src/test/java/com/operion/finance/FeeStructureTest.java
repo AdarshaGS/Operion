@@ -1,5 +1,6 @@
 package com.operion.finance;
 
+import com.operion.common.InvalidRequestException;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -59,6 +60,9 @@ class FeeStructureTest {
 	@Autowired
 	private FeeStructureInstallmentRepository feeStructureInstallmentRepository;
 
+	@Autowired
+	private FeeCategoryRepository feeCategoryRepository;
+
 	@AfterEach
 	void clearTenant() {
 		TenantContext.clear();
@@ -103,6 +107,53 @@ class FeeStructureTest {
 
 		assertThatThrownBy(() -> feeService.createFeeStructure(
 				fixture.feeStructureGroup(), fixture.feeCategory(), new BigDecimal("10000.00"), mismatchedInstallments))
-				.isInstanceOf(IllegalArgumentException.class);
+				.isInstanceOf(InvalidRequestException.class);
+	}
+
+	@Test
+	void aCategoryCanBeRenamedAndKeepsItsCodeAndType() {
+		Fixture fixture = setUpFixture("category-edit-" + System.nanoTime());
+		String code = fixture.feeCategory().getCode();
+
+		feeService.updateCategory(fixture.feeCategory(), " Annual Fee ", " ", true);
+
+		FeeCategory saved = feeCategoryRepository.findById(fixture.feeCategory().getId()).orElseThrow();
+		assertThat(saved.getName()).isEqualTo("Annual Fee");
+		assertThat(saved.getDescription()).isNull();
+		assertThat(saved.isRequiredAtAdmission()).isTrue();
+		assertThat(saved.getCode()).isEqualTo(code);
+	}
+
+	@Test
+	void savingACategoryKeepsAChangeMadeSinceItWasOpened() {
+		Fixture fixture = setUpFixture("category-stale-" + System.nanoTime());
+		FeeCategory opened = org.springframework.beans.BeanUtils.instantiateClass(FeeCategory.class);
+		org.springframework.test.util.ReflectionTestUtils.setField(opened, "id", fixture.feeCategory().getId());
+
+		FeeCategory saved = feeService.setCategoryRequiredAtAdmission(opened, true);
+
+		assertThat(saved.getName()).isEqualTo(fixture.feeCategory().getName());
+		assertThat(saved.isRequiredAtAdmission()).isTrue();
+	}
+
+	@Test
+	void anEmptyInstallmentIsRefused() {
+		assertThatThrownBy(() -> FeeService.validateStructureInput(new BigDecimal("100.00"), java.util.Collections.singletonList(null), null))
+				.isInstanceOf(InvalidRequestException.class);
+	}
+
+	@Test
+	void anUnusedCategoryCanBeDeletedButOneInUseCannot() {
+		Fixture fixture = setUpFixture("category-delete-" + System.nanoTime());
+		FeeCategory unused = feeService.createCategory("SPARE", "Spare Fee", null, FeeCategoryType.GENERAL);
+		feeService.createFeeStructure(fixture.feeStructureGroup(), fixture.feeCategory(), new java.math.BigDecimal("100.00"),
+				List.of(new InstallmentInput(1, LocalDate.of(2025, 7, 1), new java.math.BigDecimal("100.00"))));
+
+		feeService.deleteCategory(unused);
+
+		assertThat(feeCategoryRepository.findById(unused.getId())).isEmpty();
+		org.assertj.core.api.Assertions.assertThatThrownBy(() -> feeService.deleteCategory(fixture.feeCategory()))
+				.isInstanceOf(IllegalStateException.class).hasMessageContaining("already used");
+		assertThat(feeCategoryRepository.findById(fixture.feeCategory().getId())).isPresent();
 	}
 }

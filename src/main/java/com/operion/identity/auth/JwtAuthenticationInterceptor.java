@@ -1,9 +1,16 @@
 package com.operion.identity.auth;
 
+import com.operion.authorization.MembershipStatus;
+import com.operion.authorization.OrganisationMembershipRepository;
 import com.operion.common.TenantContext;
+import com.operion.identity.User;
+import com.operion.identity.UserRepository;
+import com.operion.identity.UserStatus;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.slf4j.Logger;
+import com.operion.organisation.Organisation;
+import com.operion.organisation.OrganisationRepository;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpMethod;
 import org.springframework.stereotype.Component;
@@ -21,9 +28,19 @@ public class JwtAuthenticationInterceptor implements HandlerInterceptor {
 	private static final Logger log = LoggerFactory.getLogger(JwtAuthenticationInterceptor.class);
 
 	private final JwtService jwtService;
+	private final UserRepository userRepository;
+	private final OrganisationRepository organisationRepository;
+	private final OrganisationMembershipRepository membershipRepository;
+	private final UserSessionRepository userSessionRepository;
 
-	public JwtAuthenticationInterceptor(JwtService jwtService) {
+	public JwtAuthenticationInterceptor(JwtService jwtService, UserRepository userRepository,
+			OrganisationRepository organisationRepository, OrganisationMembershipRepository membershipRepository,
+			UserSessionRepository userSessionRepository) {
+		this.userSessionRepository = userSessionRepository;
 		this.jwtService = jwtService;
+		this.userRepository = userRepository;
+		this.organisationRepository = organisationRepository;
+		this.membershipRepository = membershipRepository;
 	}
 
 	@Override
@@ -46,12 +63,95 @@ public class JwtAuthenticationInterceptor implements HandlerInterceptor {
 		try {
 			JwtService.TokenPrincipal principal = jwtService.decodeToPrincipal(header.substring(BEARER_PREFIX.length()));
 			TenantContext.set(principal.organisationId(), principal.userId());
+			TenantContext.setSessionId(principal.sessionId());
+			// A signature-valid token outlives the account state it was issued under - disabling
+			// a user has to cut off tokens already in their hands, not just future logins.
+			User user = userRepository.findById(principal.userId()).orElse(null);
+			if (user == null || user.getStatus() != UserStatus.ACTIVE) {
+				return reject(response, "a user who is no longer active", principal, request);
+			}
+			// A password change/reset bumps the user's credential version; a token issued under an
+			// older version (e.g. one a thief is holding) stops working at once. A token with no
+			// version claim counts as version 0 - see JwtService.
+			if (principal.credentialVersion() != user.getCredentialVersion()) {
+				return reject(response, "a token issued before the user's last password change", principal, request);
+			}
+			// A token tied to a session ("sid") dies with it: signing that device out, or "sign out
+			// everywhere", must cut off its access token too. Tokens without a "sid" (issued before
+			// sessions existed) skip this. Read-only: last-seen is updated on refresh, not per request.
+			if (principal.sessionId() != null) {
+				boolean sessionActive = userSessionRepository.findByIdAndUserId(principal.sessionId(), principal.userId())
+						.map(session -> !session.isRevoked())
+						.orElse(false);
+				if (!sessionActive) {
+					return reject(response, "a revoked or unknown session", principal, request);
+				}
+			}
+			// Same gates login() and refresh() apply, re-checked per request: suspending or
+			// archiving the org, or revoking the caller's last membership, must cut off access
+			// tokens already issued, not wait out their expiry.
+			boolean orgOpen = organisationRepository.findById(principal.organisationId())
+					.map(Organisation::isOpenForSignIn)
+					.orElse(false);
+			if (!orgOpen) {
+				return reject(response, "a suspended or archived organisation", principal, request);
+			}
+			boolean hasActiveMembership = membershipRepository.findByUserId(principal.userId()).stream()
+					.anyMatch(membership -> membership.getStatus() == MembershipStatus.ACTIVE);
+			if (!hasActiveMembership) {
+				return reject(response, "a user with no active membership", principal, request);
+			}
+			// A login whose password someone else chose may do nothing but read who it is, change the
+			// password, sign out or refresh until it has set its own.
+			if (user.isMustChangePassword() && !isAllowedWhilePasswordChangeRequired(request)) {
+				log.warn("Refused request until password is changed: userId={} {} {}", principal.userId(), request.getMethod(),
+						request.getRequestURI());
+				TenantContext.clear();
+				return rejectPasswordChangeRequired(response);
+			}
 			return true;
 		} catch (InvalidTokenException ex) {
 			log.warn("Rejected request with invalid/expired token: {} {} ({})", request.getMethod(), request.getRequestURI(), ex.getMessage());
 			response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
 			return false;
+		} catch (RuntimeException | Error ex) {
+			// Spring does not call afterCompletion() for an interceptor whose preHandle threw, and
+			// TenantContext is set part-way through this method - so a failure in one of the lookups
+			// above (a DB error, say) would otherwise leave this request's tenant on a pooled thread
+			// for the next request to inherit.
+			TenantContext.clear();
+			throw ex;
 		}
+	}
+
+	private static boolean reject(HttpServletResponse response, String reason, JwtService.TokenPrincipal principal,
+			HttpServletRequest request) {
+		log.warn("Rejected request from {}: userId={} orgId={} {} {}", reason, principal.userId(), principal.organisationId(),
+				request.getMethod(), request.getRequestURI());
+		TenantContext.clear();
+		response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+		return false;
+	}
+
+	private static boolean isAllowedWhilePasswordChangeRequired(HttpServletRequest request) {
+		String path = request.getRequestURI();
+		String method = request.getMethod();
+		return ("GET".equalsIgnoreCase(method) && path.equals("/api/v1/auth/me"))
+				|| ("PUT".equalsIgnoreCase(method) && path.equals("/api/v1/auth/password"))
+				|| ("POST".equalsIgnoreCase(method) && (path.equals("/api/v1/auth/logout") || path.equals("/api/v1/auth/logout-all")
+						|| path.equals("/api/v1/auth/refresh")));
+	}
+
+	private static boolean rejectPasswordChangeRequired(HttpServletResponse response) {
+		response.setStatus(HttpServletResponse.SC_FORBIDDEN);
+		response.setContentType("application/json");
+		response.setCharacterEncoding("UTF-8");
+		try {
+			response.getWriter().write("{\"error\":\"You must change your password before continuing\",\"code\":\"PASSWORD_CHANGE_REQUIRED\"}");
+		} catch (java.io.IOException ex) {
+			throw new java.io.UncheckedIOException(ex);
+		}
+		return false;
 	}
 
 	@Override
@@ -63,9 +163,9 @@ public class JwtAuthenticationInterceptor implements HandlerInterceptor {
 		TenantContext.clear();
 	}
 
-	// Organisation creation is the bootstrap step - there is no token to send before the
-	// org (and its first admin login) exists yet, so it alone stays unauthenticated.
-	// claim-invite is the same shape of bootstrap for a Guardian: PortalInviteService
+	// Organisation creation is NOT public: only a platform admin may create one, through
+	// /api/v1/platform/organisations (PlatformAuthenticationInterceptor).
+	// claim-invite is the bootstrap shape for a Guardian: PortalInviteService
 	// resolves the org from the request body's slug itself, exactly like login() does,
 	// since there is no token yet to carry it. claim-staff-invite is the identical shape for
 	// StaffInviteService. password-reset/request+confirm and verify-email are the same
@@ -101,7 +201,16 @@ public class JwtAuthenticationInterceptor implements HandlerInterceptor {
 		if (path.matches("/api/v1/public/orgs/[^/]+/admission-inquiries(/form-options)?")) {
 			return true;
 		}
-		if (path.equals("/api/v1/organisations") && "POST".equalsIgnoreCase(request.getMethod())) {
+		// Marketing home page "book a walkthrough" form: creates an unowned CRM lead; POST only, rate limited.
+		if (path.equals("/api/v1/public/walkthrough-requests") && "POST".equalsIgnoreCase(request.getMethod())) {
+			return true;
+		}
+		// Marketing price card: the current published price list; GET only (a read-only, cached projection with no internal fields).
+		if (path.equals("/api/v1/public/price-list") && "GET".equalsIgnoreCase(request.getMethod())) {
+			return true;
+		}
+		// Certificate verification (target of the QR on a certificate): org by slug, unguessable token, minimal fields.
+		if (path.matches("/api/v1/public/orgs/[^/]+/certificates/[^/]+") && "GET".equalsIgnoreCase(request.getMethod())) {
 			return true;
 		}
 		if (path.equals("/api/v1/job-applications") && "POST".equalsIgnoreCase(request.getMethod())) {

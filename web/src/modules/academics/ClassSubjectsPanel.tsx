@@ -19,6 +19,7 @@ import TableRow from "@mui/material/TableRow";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import AddIcon from "@mui/icons-material/Add";
+import { Can } from "../../auth/Can";
 import {
 	assignSubjectToClass,
 	changeClassSubjectStatus,
@@ -40,10 +41,10 @@ export function ClassSubjectsPanel({ classId }: { classId: number }) {
 
 	const [assignDialogOpen, setAssignDialogOpen] = useState(false);
 	const [subjectId, setSubjectId] = useState("");
-	const [mandatory, setMandatory] = useState(true);
+	const [weeklyPeriods, setWeeklyPeriods] = useState("");
 
 	const [editTarget, setEditTarget] = useState<ClassSubjectResponse | null>(null);
-	const [editMandatory, setEditMandatory] = useState(true);
+	const [editWeeklyPeriods, setEditWeeklyPeriods] = useState("");
 
 	function refresh() {
 		listClassSubjects(classId)
@@ -67,9 +68,9 @@ export function ClassSubjectsPanel({ classId }: { classId: number }) {
 		event.preventDefault();
 		setSubmitting(true);
 		try {
-			await assignSubjectToClass(classId, { subjectId: Number(subjectId), mandatory });
+			await assignSubjectToClass(classId, { subjectId: Number(subjectId), weeklyPeriods: weeklyPeriods ? Number(weeklyPeriods) : null });
 			setSubjectId("");
-			setMandatory(true);
+			setWeeklyPeriods("");
 			setAssignDialogOpen(false);
 			refresh();
 		} catch (err) {
@@ -90,7 +91,7 @@ export function ClassSubjectsPanel({ classId }: { classId: number }) {
 
 	function openEdit(classSubject: ClassSubjectResponse) {
 		setEditTarget(classSubject);
-		setEditMandatory(classSubject.mandatory);
+		setEditWeeklyPeriods(classSubject.weeklyPeriods === null ? "" : String(classSubject.weeklyPeriods));
 	}
 
 	async function handleEditSave(event: FormEvent) {
@@ -98,7 +99,9 @@ export function ClassSubjectsPanel({ classId }: { classId: number }) {
 		if (!editTarget) return;
 		setSubmitting(true);
 		try {
-			await updateClassSubject(classId, editTarget.id, editMandatory);
+			// Blank clears an existing quota (0); with none set there is nothing to send.
+			const quota = editWeeklyPeriods ? Number(editWeeklyPeriods) : editTarget.weeklyPeriods === null ? undefined : 0;
+			await updateClassSubject(classId, editTarget.id, quota);
 			setEditTarget(null);
 			refresh();
 		} catch (err) {
@@ -113,9 +116,11 @@ export function ClassSubjectsPanel({ classId }: { classId: number }) {
 			<Stack spacing={2}>
 				<Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
 					<Typography variant="h6">Class subjects</Typography>
-					<Button size="small" startIcon={<AddIcon />} onClick={openAssignDialog}>
-						Assign subject
-					</Button>
+					<Can anyOf={["CLASS_MANAGE"]}>
+						<Button size="small" startIcon={<AddIcon />} onClick={openAssignDialog}>
+							Assign subject
+						</Button>
+					</Can>
 				</Box>
 
 				{error && <Alert severity="error">{error}</Alert>}
@@ -128,7 +133,7 @@ export function ClassSubjectsPanel({ classId }: { classId: number }) {
 							<TableHead>
 								<TableRow>
 									<TableCell>Subject</TableCell>
-									<TableCell>Mandatory</TableCell>
+									<TableCell>Periods / week</TableCell>
 									<TableCell>Status</TableCell>
 									<TableCell />
 								</TableRow>
@@ -137,17 +142,19 @@ export function ClassSubjectsPanel({ classId }: { classId: number }) {
 								{classSubjects.map((classSubject) => (
 									<TableRow key={classSubject.id}>
 										<TableCell>{subjects.find((s) => s.id === classSubject.subjectId)?.name ?? `Subject #${classSubject.subjectId}`}</TableCell>
-										<TableCell>{classSubject.mandatory ? "Yes" : "No"}</TableCell>
+										<TableCell>{classSubject.weeklyPeriods ?? "—"}</TableCell>
 										<TableCell>
 											<Chip label={classSubject.status} size="small" />
 										</TableCell>
 										<TableCell>
-											<Button size="small" onClick={() => openEdit(classSubject)}>
-												Edit
-											</Button>
-											<Button size="small" onClick={() => handleToggleStatus(classSubject)}>
-												{classSubject.status === "ACTIVE" ? "Deactivate" : "Reactivate"}
-											</Button>
+											<Can anyOf={["CLASS_MANAGE"]}>
+												<Button size="small" onClick={() => openEdit(classSubject)}>
+													Edit
+												</Button>
+												<Button size="small" onClick={() => handleToggleStatus(classSubject)}>
+													{classSubject.status === "ACTIVE" ? "Deactivate" : "Reactivate"}
+												</Button>
+											</Can>
 										</TableCell>
 									</TableRow>
 								))}
@@ -168,10 +175,15 @@ export function ClassSubjectsPanel({ classId }: { classId: number }) {
 								</MenuItem>
 							))}
 						</TextField>
-						<TextField select label="Mandatory" value={mandatory ? "yes" : "no"} onChange={(e) => setMandatory(e.target.value === "yes")} fullWidth>
-							<MenuItem value="yes">Yes</MenuItem>
-							<MenuItem value="no">No (elective)</MenuItem>
-						</TextField>
+						<TextField
+							label="Periods per week"
+							type="number"
+							value={weeklyPeriods}
+							onChange={(e) => setWeeklyPeriods(e.target.value)}
+							helperText="How many timetable slots this subject should get in a week; blank for no quota"
+							slotProps={{ htmlInput: { min: 1 } }}
+							fullWidth
+						/>
 					</Stack>
 				</DialogContent>
 				<DialogActions>
@@ -187,15 +199,14 @@ export function ClassSubjectsPanel({ classId }: { classId: number }) {
 				<DialogContent>
 					<Stack spacing={2} sx={{ mt: 1 }}>
 						<TextField
-							select
-							label="Mandatory"
-							value={editMandatory ? "yes" : "no"}
-							onChange={(e) => setEditMandatory(e.target.value === "yes")}
+							label="Periods per week"
+							type="number"
+							value={editWeeklyPeriods}
+							onChange={(e) => setEditWeeklyPeriods(e.target.value)}
+							helperText="How many timetable slots this subject should get in a week; blank for no quota"
+							slotProps={{ htmlInput: { min: 1 } }}
 							fullWidth
-						>
-							<MenuItem value="yes">Yes</MenuItem>
-							<MenuItem value="no">No (elective)</MenuItem>
-						</TextField>
+						/>
 					</Stack>
 				</DialogContent>
 				<DialogActions>

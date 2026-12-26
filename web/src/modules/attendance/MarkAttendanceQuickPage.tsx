@@ -15,7 +15,10 @@ import TableContainer from "@mui/material/TableContainer";
 import TableHead from "@mui/material/TableHead";
 import TableRow from "@mui/material/TableRow";
 import TextField from "@mui/material/TextField";
+import IconButton from "@mui/material/IconButton";
+import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
+import ArrowBackIcon from "@mui/icons-material/ArrowBack";
 import { useNavigate } from "react-router-dom";
 import { getRegister, markAttendance } from "../../api/attendance";
 import { ApiError } from "../../api/client";
@@ -24,6 +27,13 @@ import { type PersonResponse, listPersons } from "../../api/persons";
 import { listSchoolClasses, type SchoolClassResponse } from "../../api/schoolClasses";
 import { listSections, type SectionResponse } from "../../api/sections";
 import { listStudents, type StudentResponse } from "../../api/students";
+import { listSuspendedInSection, suspensionLabel, type SuspensionKind } from "../../api/studentSuspensions";
+import Chip from "@mui/material/Chip";
+import { useSelectedCampusId } from "../../layout/selectedCampus";
+import { useCampusAndYearFiltered } from "../../layout/scopedSchoolClasses";
+import { useSelectedAcademicYearId } from "../../layout/selectedAcademicYear";
+import { useSchoolClassLabel } from "../../utils/useSchoolClassLabel";
+import { useMarkableSections } from "./useMarkableSections";
 
 const STATUS_OPTIONS = ["PRESENT", "ABSENT", "LATE", "HALF_DAY", "LEAVE"];
 
@@ -36,6 +46,8 @@ interface DraftRow {
 	status: string;
 	excused: boolean;
 	remarks: string;
+	/** Set when the student is suspended / on long leave that day; status is pre-filled but can be overridden. */
+	suspendedKind?: SuspensionKind;
 }
 
 /** Focused "mark today's attendance for a class" entry point (#204) - distinct from
@@ -47,9 +59,18 @@ export function MarkAttendanceQuickPage() {
 	const today = todayIso();
 
 	const [classes, setClasses] = useState<SchoolClassResponse[]>([]);
+	const classLabel = useSchoolClassLabel();
+	const selectedCampusId = useSelectedCampusId();
+	const selectedYearId = useSelectedAcademicYearId();
+	const campusClasses = useCampusAndYearFiltered(classes);
 	const [sections, setSections] = useState<SectionResponse[]>([]);
 	const [classId, setClassId] = useState("");
 	const [sectionId, setSectionId] = useState("");
+	const { markable, canMarkSection } = useMarkableSections();
+	// A class teacher (scope OWN) only sees the classes/sections they're homeroom teacher of; everyone sees only
+	// the selected campus's classes.
+	const visibleClasses = markable?.scope === "OWN" ? campusClasses.filter((c) => markable.schoolClassIds.includes(c.id)) : campusClasses;
+	const visibleSections = markable?.scope === "OWN" ? sections.filter((s) => markable.sectionIds.includes(s.id)) : sections;
 
 	const [loading, setLoading] = useState(false);
 	const [error, setError] = useState<string | null>(null);
@@ -64,6 +85,12 @@ export function MarkAttendanceQuickPage() {
 	useEffect(() => {
 		listSchoolClasses().then(setClasses).catch(() => {});
 	}, []);
+
+	// A class picked under another campus is dropped when the campus changes (which also clears its section and register).
+	useEffect(() => {
+		const picked = classes.find((c) => String(c.id) === classId);
+		if (picked && ((selectedCampusId !== null && picked.campusId !== selectedCampusId) || (selectedYearId !== null && picked.academicYearId !== selectedYearId))) setClassId("");
+	}, [classes, classId, selectedCampusId, selectedYearId]);
 
 	useEffect(() => {
 		setSectionId("");
@@ -85,17 +112,21 @@ export function MarkAttendanceQuickPage() {
 			students.length ? Promise.resolve(students) : listStudents(),
 			persons.length ? Promise.resolve(persons) : listPersons(),
 			getRegister(Number(sectionId), today),
+			listSuspendedInSection(Number(sectionId), today).catch(() => []),
 		])
-			.then(([enrollmentList, studentList, personList, existingRegister]) => {
+			.then(([enrollmentList, studentList, personList, existingRegister, suspendedList]) => {
 				setEnrollments(enrollmentList);
 				setStudents(studentList);
 				setPersons(personList);
 				if (existingRegister) {
 					setAlreadyMarked(true);
 				} else {
-					setRows(enrollmentList.map((enrollment) => ({
-						enrollmentId: enrollment.id, status: "PRESENT", excused: false, remarks: "",
-					})));
+					setRows(enrollmentList.map((enrollment) => {
+						const suspended = suspendedList.find((s) => s.studentEnrollmentId === enrollment.id);
+						return suspended
+							? { enrollmentId: enrollment.id, status: suspended.status, excused: suspended.excused, remarks: suspended.remarks, suspendedKind: suspended.kind }
+							: { enrollmentId: enrollment.id, status: "PRESENT", excused: false, remarks: "" };
+					}));
 				}
 			})
 			.catch((err) => setError(err instanceof ApiError ? err.message : "Failed to load section"))
@@ -112,6 +143,9 @@ export function MarkAttendanceQuickPage() {
 		return person ? `${person.firstName} ${person.lastName}` : `Student #${student.id}`;
 	}
 
+	// The register POST needs ATTENDANCE_MARK (own sections) or ATTENDANCE_MARK_ANY_SECTION; the markable-sections scope reflects both.
+	const canMark = !!sectionId && canMarkSection(sectionId);
+
 	function rollNumberFor(enrollmentId: number): number | null {
 		return enrollments.find((e) => e.id === enrollmentId)?.rollNumber ?? null;
 	}
@@ -121,7 +155,7 @@ export function MarkAttendanceQuickPage() {
 	}
 
 	function handleMarkAllPresent() {
-		setRows((current) => (current ? current.map((row) => ({ ...row, status: "PRESENT" })) : current));
+		setRows((current) => (current ? current.map((row) => (row.suspendedKind ? row : { ...row, status: "PRESENT" })) : current));
 	}
 
 	async function handleSubmit() {
@@ -151,12 +185,28 @@ export function MarkAttendanceQuickPage() {
 		<Stack spacing={3}>
 			<Paper sx={{ p: 3 }}>
 				<Stack spacing={2}>
-					<Typography variant="h6">Mark attendance — {today}</Typography>
+					<Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
+						<Tooltip title="Back to attendance">
+							<IconButton onClick={() => navigate("/attendance")} aria-label="Back to attendance" sx={{ ml: -1 }}>
+								<ArrowBackIcon />
+							</IconButton>
+						</Tooltip>
+						<Typography variant="h6" component="h1">
+							Mark attendance — {today}
+						</Typography>
+					</Stack>
+					{markable?.scope === "OWN" && markable.sectionIds.length === 0 && (
+						<Alert severity="info">You are not the class teacher of any section, so there is nothing for you to mark.</Alert>
+					)}
+					{markable?.scope === "NONE" && <Alert severity="warning">You don't have permission to mark attendance.</Alert>}
+					{(selectedCampusId !== null || selectedYearId !== null) && classes.length > 0 && campusClasses.length === 0 && (
+						<Alert severity="info">No classes in the selected campus and academic year.</Alert>
+					)}
 					<Box sx={{ display: "flex", gap: 2 }}>
 						<TextField select label="Class" value={classId} onChange={(e) => setClassId(e.target.value)} sx={{ minWidth: 200 }}>
-							{classes.map((schoolClass) => (
+							{visibleClasses.map((schoolClass) => (
 								<MenuItem key={schoolClass.id} value={schoolClass.id}>
-									{schoolClass.displayName ?? `Class #${schoolClass.id}`}
+									{classLabel(schoolClass)}
 								</MenuItem>
 							))}
 						</TextField>
@@ -168,7 +218,7 @@ export function MarkAttendanceQuickPage() {
 							disabled={!classId}
 							sx={{ minWidth: 160 }}
 						>
-							{sections.map((section) => (
+							{visibleSections.map((section) => (
 								<MenuItem key={section.id} value={section.id}>
 									{section.name}
 								</MenuItem>
@@ -211,12 +261,16 @@ export function MarkAttendanceQuickPage() {
 						<Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
 							<Typography variant="subtitle1">{rows.length} student{rows.length === 1 ? "" : "s"}</Typography>
 							<Stack direction="row" spacing={1}>
-								<Button onClick={handleMarkAllPresent} disabled={loading || rows.length === 0}>
+								<Button onClick={handleMarkAllPresent} disabled={loading || rows.length === 0 || !canMark}>
 									Mark all present
 								</Button>
-								<Button variant="contained" onClick={handleSubmit} disabled={loading || rows.length === 0}>
-									Submit
-								</Button>
+								<Tooltip title={canMark ? "" : "You don't have permission to mark attendance for this section"}>
+									<span>
+										<Button variant="contained" onClick={handleSubmit} disabled={loading || rows.length === 0 || !canMark}>
+											Submit
+										</Button>
+									</span>
+								</Tooltip>
 							</Stack>
 						</Box>
 
@@ -238,7 +292,10 @@ export function MarkAttendanceQuickPage() {
 										{rows.map((row) => (
 											<TableRow key={row.enrollmentId}>
 												<TableCell>{rollNumberFor(row.enrollmentId) ?? "—"}</TableCell>
-												<TableCell>{studentName(row.enrollmentId)}</TableCell>
+												<TableCell>
+													{studentName(row.enrollmentId)}
+													{row.suspendedKind && <Chip size="small" color="warning" label={suspensionLabel(row.suspendedKind)} sx={{ ml: 1 }} />}
+												</TableCell>
 												<TableCell>
 													<TextField
 														select

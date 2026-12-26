@@ -31,22 +31,25 @@ export class PlatformOrganisationDetailPage {
 		await this.page.getByRole("button", { name: "Start" }).click();
 	}
 
-	subscriptionRow(planName: string) {
-		return this.page.getByRole("table").nth(0).getByRole("row").filter({ hasText: planName });
+	/** The active subscription is a "Current plan" banner; the table below it only lists past ones. */
+	currentPlan(planName: string) {
+		return this.page.getByRole("heading", { name: planName });
 	}
 
-	async generateInvoice(input: { periodStart: string; periodEnd: string; dueDate: string }) {
+	async generateInvoice(input: { periodStart: string; periodEnd: string; dueDate: string; amount: string }) {
 		await this.page.getByRole("button", { name: "Generate invoice" }).click();
 		await this.page.getByLabel("Period start").fill(input.periodStart);
 		await this.page.getByLabel("Period end").fill(input.periodEnd);
 		await this.page.getByLabel("Due date").fill(input.dueDate);
+		await this.page.getByLabel("Amount").fill(input.amount);
 		await this.page.getByRole("button", { name: "Generate" }).click();
 	}
 
 	invoiceRow(periodStart: string) {
-		return this.page.getByRole("table").nth(1).getByRole("row").filter({ hasText: periodStart });
+		return this.page.getByRole("row").filter({ hasText: periodStart });
 	}
 
+	/** Generating now creates a DRAFT and opens its page (/platform/invoices/:id); Mark paid only exists on issued invoices. */
 	async markInvoicePaid(periodStart: string) {
 		await this.invoiceRow(periodStart).getByRole("button", { name: "Mark paid" }).click();
 	}

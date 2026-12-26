@@ -22,6 +22,8 @@ export interface LeadResponse {
 	ownerName: string | null;
 	notes: string | null;
 	convertedOrganisationId: number | null;
+	/** Pack codes the lead asked about on the public pricing card; may be empty or missing. */
+	interestedPacks?: string[] | null;
 	createdAt: string;
 	updatedAt: string;
 }

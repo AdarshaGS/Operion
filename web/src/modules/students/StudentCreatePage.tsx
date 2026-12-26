@@ -9,18 +9,27 @@ import MenuItem from "@mui/material/MenuItem";
 import Paper from "@mui/material/Paper";
 import Stack from "@mui/material/Stack";
 import TextField from "@mui/material/TextField";
+import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import { getAcademicSetupStatus } from "../../api/academicSetupStatus";
 import { CustomFieldsFormSection } from "../../components/CustomFieldsFormSection";
 import { listAcademicYears, type AcademicYearResponse } from "../../api/academicYears";
+import { useAuth } from "../../auth/AuthContext";
+import { Can } from "../../auth/Can";
+import { useCan } from "../../auth/useCan";
 import { ApiError } from "../../api/client";
 import { createEnrollment } from "../../api/enrollments";
 import { createOrGetGuardian } from "../../api/guardians";
-import { createPerson } from "../../api/persons";
+import { createPerson, GENDER_OPTIONS } from "../../api/persons";
 import { listSchoolClasses, type SchoolClassResponse } from "../../api/schoolClasses";
 import { listSections, type SectionResponse } from "../../api/sections";
-import { admitStudent } from "../../api/students";
+import { admitStudent, searchStudents } from "../../api/students";
+import { useSuccessStamp } from "../../components/SuccessStampProvider";
 import { GUARDIAN_RELATIONSHIP_TYPES, linkGuardian, type GuardianRelationshipType } from "../../api/studentGuardians";
+import { useSelectedAcademicYearId } from "../../layout/selectedAcademicYear";
+import { useCampusFiltered, useSelectedCampusId } from "../../layout/selectedCampus";
+import { useSchoolClassLabel } from "../../utils/useSchoolClassLabel";
+import { AdmissionFeePreview } from "./AdmissionFeePreview";
 
 const ACADEMIC_SETUP_REQUIRED_MESSAGE = "Complete Academic Setup before adding a student.";
 
@@ -49,6 +58,7 @@ interface FormState {
 	guardianFirstName: string;
 	guardianLastName: string;
 	guardianPhone: string;
+	guardianGender: string;
 	guardianRelationshipType: string;
 }
 
@@ -77,6 +87,7 @@ const EMPTY_FORM: FormState = {
 	guardianFirstName: "",
 	guardianLastName: "",
 	guardianPhone: "",
+	guardianGender: "",
 	guardianRelationshipType: "FATHER",
 };
 
@@ -84,13 +95,31 @@ const EMPTY_FORM: FormState = {
  * identity model) - this form creates both in sequence, same as a real admissions desk
  * flow would: register the person, then admit them as a student. */
 export function StudentCreatePage() {
+	const { hasAnyPermission } = useAuth();
+	if (!hasAnyPermission(["STUDENT_MANAGE"])) {
+		return <Alert severity="warning">You do not have permission to admit students.</Alert>;
+	}
+	return <StudentCreateForm />;
+}
+
+function StudentCreateForm() {
 	const navigate = useNavigate();
+	const successStamp = useSuccessStamp();
+	const classLabel = useSchoolClassLabel();
+	const selectedCampusId = useSelectedCampusId();
+	const topBarYearId = useSelectedAcademicYearId();
+	// Admitting writes the student (STUDENT_MANAGE) then enrols them in the chosen section (STUDENT_ENROLLMENT_MANAGE);
+	// without both the submit would admit the student and then 403 on the enrolment.
+	const canManageStudents = useCan("STUDENT_MANAGE");
+	const canManageEnrollments = useCan("STUDENT_ENROLLMENT_MANAGE");
+	const canAdmit = canManageStudents && canManageEnrollments;
 	const [form, setForm] = useState<FormState>(EMPTY_FORM);
 	const [error, setError] = useState<string | null>(null);
 	const [submitting, setSubmitting] = useState(false);
 	const [checkingPrerequisite, setCheckingPrerequisite] = useState(true);
 	const [academicYears, setAcademicYears] = useState<AcademicYearResponse[]>([]);
 	const [schoolClasses, setSchoolClasses] = useState<SchoolClassResponse[]>([]);
+	const campusClasses = useCampusFiltered(schoolClasses);
 	const [sections, setSections] = useState<SectionResponse[]>([]);
 	const [customFields, setCustomFields] = useState<Record<string, unknown>>({});
 
@@ -98,7 +127,7 @@ export function StudentCreatePage() {
 		getAcademicSetupStatus()
 			.then((status) => {
 				if (!status.configured) {
-					navigate("/academics/setup", { replace: true, state: { blockedMessage: ACADEMIC_SETUP_REQUIRED_MESSAGE } });
+					navigate("/academics/setup", { replace: true, state: { blockedMessage: ACADEMIC_SETUP_REQUIRED_MESSAGE, backTo: "/students" } });
 					return;
 				}
 				setCheckingPrerequisite(false);
@@ -112,6 +141,11 @@ export function StudentCreatePage() {
 		listAcademicYears().then(setAcademicYears).catch(() => {});
 	}, []);
 
+	// Default the admission year to the one picked in the top bar (classes then list for that year and the top-bar campus).
+	useEffect(() => {
+		if (topBarYearId !== null) setForm((prev) => (prev.academicYearId ? prev : { ...prev, academicYearId: String(topBarYearId) }));
+	}, [topBarYearId]);
+
 	useEffect(() => {
 		setForm((prev) => ({ ...prev, schoolClassId: "", sectionId: "" }));
 		setSchoolClasses([]);
@@ -119,6 +153,13 @@ export function StudentCreatePage() {
 		listSchoolClasses(Number(form.academicYearId)).then(setSchoolClasses).catch(() => {});
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [form.academicYearId]);
+
+	// A class picked under another campus is dropped when the campus changes (which also clears its section).
+	useEffect(() => {
+		if (form.schoolClassId && !campusClasses.some((c) => String(c.id) === String(form.schoolClassId))) {
+			setForm((prev) => ({ ...prev, schoolClassId: "", sectionId: "" }));
+		}
+	}, [campusClasses, form.schoolClassId]);
 
 	useEffect(() => {
 		setForm((prev) => ({ ...prev, sectionId: "" }));
@@ -141,7 +182,7 @@ export function StudentCreatePage() {
 				firstName: form.firstName,
 				lastName: form.lastName,
 				dateOfBirth: form.dateOfBirth || null,
-				gender: form.gender || null,
+				gender: form.gender,
 				phone: form.phone || null,
 				email: form.email || null,
 				address: form.address || null,
@@ -170,6 +211,7 @@ export function StudentCreatePage() {
 				const guardianPerson = await createPerson({
 					firstName: form.guardianFirstName,
 					lastName: form.guardianLastName,
+					gender: form.guardianGender,
 					phone: form.guardianPhone || null,
 				});
 				const guardian = await createOrGetGuardian({ personId: guardianPerson.id });
@@ -183,6 +225,11 @@ export function StudentCreatePage() {
 					contactPriority: 1,
 				});
 			}
+			searchStudents({ page: 0, size: 1 })
+				.then((res) => {
+					if (res.totalElements === 1) successStamp.show("First student admitted");
+				})
+				.catch(() => {});
 			navigate(`/students/${student.id}`, { replace: true });
 		} catch (err) {
 			setError(err instanceof ApiError ? err.message : "Failed to admit student");
@@ -218,7 +265,13 @@ export function StudentCreatePage() {
 							slotProps={{ inputLabel: { shrink: true } }}
 							fullWidth
 						/>
-						<TextField label="Gender" value={form.gender} onChange={set("gender")} fullWidth />
+						<TextField select label="Gender" value={form.gender} onChange={set("gender")} required fullWidth>
+							{GENDER_OPTIONS.map((option) => (
+								<MenuItem key={option} value={option}>
+									{option}
+								</MenuItem>
+							))}
+						</TextField>
 					</Box>
 					<Box sx={{ display: "flex", gap: 2 }}>
 						<TextField label="Phone" value={form.phone} onChange={set("phone")} fullWidth />
@@ -226,28 +279,45 @@ export function StudentCreatePage() {
 					</Box>
 					<TextField label="Home address" value={form.address} onChange={set("address")} multiline rows={2} fullWidth />
 
-					<Divider />
-					<Typography variant="subtitle1">Primary guardian</Typography>
-					<Box sx={{ display: "flex", gap: 2 }}>
-						<TextField label="Guardian first name" value={form.guardianFirstName} onChange={set("guardianFirstName")} fullWidth />
-						<TextField label="Guardian last name" value={form.guardianLastName} onChange={set("guardianLastName")} fullWidth />
-					</Box>
-					<Box sx={{ display: "flex", gap: 2 }}>
-						<TextField label="Guardian mobile" value={form.guardianPhone} onChange={set("guardianPhone")} fullWidth />
-						<TextField
-							select
-							label="Relationship"
-							value={form.guardianRelationshipType}
-							onChange={set("guardianRelationshipType")}
-							fullWidth
-						>
-							{GUARDIAN_RELATIONSHIP_TYPES.map((type) => (
-								<MenuItem key={type} value={type}>
-									{type.replaceAll("_", " ")}
-								</MenuItem>
-							))}
-						</TextField>
-					</Box>
+					<Can anyOf={["GUARDIAN_MANAGE"]}>
+						<Divider />
+						<Typography variant="subtitle1">Primary guardian</Typography>
+						<Box sx={{ display: "flex", gap: 2 }}>
+							<TextField label="Guardian first name" value={form.guardianFirstName} onChange={set("guardianFirstName")} fullWidth />
+							<TextField label="Guardian last name" value={form.guardianLastName} onChange={set("guardianLastName")} fullWidth />
+							<TextField
+								select
+								label="Guardian gender"
+								value={form.guardianGender}
+								onChange={set("guardianGender")}
+								required={Boolean(form.guardianFirstName || form.guardianLastName)}
+								fullWidth
+							>
+								{GENDER_OPTIONS.map((option) => (
+									<MenuItem key={option} value={option}>
+										{option}
+									</MenuItem>
+								))}
+							</TextField>
+						</Box>
+						<Box sx={{ display: "flex", gap: 2 }}>
+							<TextField label="Guardian mobile" value={form.guardianPhone} onChange={set("guardianPhone")} fullWidth />
+							<TextField
+								select
+								label="Relationship"
+								value={form.guardianRelationshipType}
+								onChange={set("guardianRelationshipType")}
+								fullWidth
+							>
+								{GUARDIAN_RELATIONSHIP_TYPES.map((type) => (
+									<MenuItem key={type} value={type}>
+										{type.replaceAll("_", " ")}
+									</MenuItem>
+								))}
+							</TextField>
+						</Box>
+
+					</Can>
 
 					<Divider />
 					<Typography variant="subtitle1">Admission details</Typography>
@@ -286,9 +356,9 @@ export function StudentCreatePage() {
 							fullWidth
 							disabled={!form.academicYearId}
 						>
-							{schoolClasses.map((schoolClass) => (
+							{campusClasses.map((schoolClass) => (
 								<MenuItem key={schoolClass.id} value={schoolClass.id}>
-									{schoolClass.displayName ?? `Class #${schoolClass.id}`}
+									{classLabel(schoolClass)}
 								</MenuItem>
 							))}
 						</TextField>
@@ -309,6 +379,10 @@ export function StudentCreatePage() {
 						</TextField>
 						<TextField label="Roll number" type="number" value={form.rollNumber} onChange={set("rollNumber")} fullWidth />
 					</Box>
+					{selectedCampusId !== null && schoolClasses.length > 0 && campusClasses.length === 0 && (
+						<Alert severity="info">No classes in the selected campus.</Alert>
+					)}
+					<AdmissionFeePreview academicYearId={form.academicYearId} sectionId={form.sectionId} />
 					<TextField label="Previous school" value={form.previousSchool} onChange={set("previousSchool")} fullWidth />
 					<Box sx={{ display: "flex", gap: 2 }}>
 						<TextField label="Blood group" value={form.bloodGroup} onChange={set("bloodGroup")} fullWidth />
@@ -344,9 +418,13 @@ export function StudentCreatePage() {
 
 					<Box sx={{ display: "flex", gap: 2, justifyContent: "flex-end" }}>
 						<Button onClick={() => navigate("/students")}>Cancel</Button>
-						<Button type="submit" variant="contained" disabled={submitting}>
-							{submitting ? "Admitting..." : "Admit student"}
-						</Button>
+						<Tooltip title={canAdmit ? "" : "You don't have permission to admit and enrol students"}>
+							<span>
+								<Button type="submit" variant="contained" disabled={submitting || !canAdmit}>
+									{submitting ? "Admitting..." : "Admit student"}
+								</Button>
+							</span>
+						</Tooltip>
 					</Box>
 				</Stack>
 			</Paper>

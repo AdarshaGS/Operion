@@ -9,6 +9,7 @@ import Dialog from "@mui/material/Dialog";
 import DialogActions from "@mui/material/DialogActions";
 import DialogContent from "@mui/material/DialogContent";
 import DialogTitle from "@mui/material/DialogTitle";
+import IconButton from "@mui/material/IconButton";
 import MenuItem from "@mui/material/MenuItem";
 import Paper from "@mui/material/Paper";
 import Stack from "@mui/material/Stack";
@@ -19,10 +20,12 @@ import TableContainer from "@mui/material/TableContainer";
 import TableHead from "@mui/material/TableHead";
 import TableRow from "@mui/material/TableRow";
 import TextField from "@mui/material/TextField";
+import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import AddIcon from "@mui/icons-material/Add";
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
 import { ApiError } from "../../api/client";
+import { Can } from "../../auth/Can";
 import { getDriverProfile, upsertDriverProfile, type DriverProfileResponse } from "../../api/driverProfiles";
 import { listPersons, type PersonResponse } from "../../api/persons";
 import { listVehicleRoster, type RouteRosterEntryResponse } from "../../api/transportAssignments";
@@ -204,15 +207,16 @@ export function VehicleDetailPage() {
 
 	return (
 		<Stack spacing={2}>
-			<Box>
-				<Button startIcon={<ArrowBackIcon />} onClick={() => navigate("/transport")}>
-					Back to transport
-				</Button>
-			</Box>
-
-			<Typography variant="h4" component="h1">
-				{vehicle?.registrationNumber ?? `Vehicle #${vehicleId}`}
-			</Typography>
+			<Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
+				<Tooltip title="Back to transport">
+					<IconButton onClick={() => navigate("/transport")} aria-label="Back to transport" sx={{ ml: -1 }}>
+						<ArrowBackIcon />
+					</IconButton>
+				</Tooltip>
+				<Typography variant="h4" component="h1">
+					{vehicle?.registrationNumber ?? `Vehicle #${vehicleId}`}
+				</Typography>
+			</Stack>
 
 			{error && <Alert severity="error">{error}</Alert>}
 
@@ -220,16 +224,18 @@ export function VehicleDetailPage() {
 				<Stack spacing={2}>
 					<Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
 						<Typography variant="h6">Crew</Typography>
-						<Button
-							size="small"
-							onClick={() => {
-								setCrewDriverPersonId(vehicle?.driverPersonId ? String(vehicle.driverPersonId) : "");
-								setCrewAttendantPersonId(vehicle?.attendantPersonId ? String(vehicle.attendantPersonId) : "");
-								setCrewDialogOpen(true);
-							}}
-						>
-							Reassign crew
-						</Button>
+						<Can anyOf={["TRANSPORT_VEHICLE_MANAGE"]}>
+							<Button
+								size="small"
+								onClick={() => {
+									setCrewDriverPersonId(vehicle?.driverPersonId ? String(vehicle.driverPersonId) : "");
+									setCrewAttendantPersonId(vehicle?.attendantPersonId ? String(vehicle.attendantPersonId) : "");
+									setCrewDialogOpen(true);
+								}}
+							>
+								Reassign crew
+							</Button>
+						</Can>
 					</Box>
 
 					<Box sx={{ display: "flex", alignItems: "center", gap: 2 }}>
@@ -237,9 +243,11 @@ export function VehicleDetailPage() {
 						<Typography>{personName(vehicle?.driverPersonId ?? null)}</Typography>
 						{licenceChip(driverProfile)}
 						{vehicle?.driverPersonId && (
-							<Button size="small" onClick={() => openLicenceDialog(vehicle.driverPersonId!, driverProfile)}>
-								Edit licence
-							</Button>
+							<Can anyOf={["TRANSPORT_VEHICLE_MANAGE"]}>
+								<Button size="small" onClick={() => openLicenceDialog(vehicle.driverPersonId!, driverProfile)}>
+									Edit licence
+								</Button>
+							</Can>
 						)}
 					</Box>
 					<Box sx={{ display: "flex", alignItems: "center", gap: 2 }}>
@@ -247,9 +255,11 @@ export function VehicleDetailPage() {
 						<Typography>{personName(vehicle?.attendantPersonId ?? null)}</Typography>
 						{licenceChip(attendantProfile)}
 						{vehicle?.attendantPersonId && (
-							<Button size="small" onClick={() => openLicenceDialog(vehicle.attendantPersonId!, attendantProfile)}>
-								Edit licence
-							</Button>
+							<Can anyOf={["TRANSPORT_VEHICLE_MANAGE"]}>
+								<Button size="small" onClick={() => openLicenceDialog(vehicle.attendantPersonId!, attendantProfile)}>
+									Edit licence
+								</Button>
+							</Can>
 						)}
 					</Box>
 				</Stack>
@@ -298,9 +308,11 @@ export function VehicleDetailPage() {
 				<Stack spacing={2}>
 					<Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
 						<Typography variant="h6">Documents</Typography>
-						<Button size="small" startIcon={<AddIcon />} onClick={() => setDocumentDialogOpen(true)}>
-							Add document
-						</Button>
+						<Can anyOf={["TRANSPORT_VEHICLE_MANAGE"]}>
+							<Button size="small" startIcon={<AddIcon />} onClick={() => setDocumentDialogOpen(true)}>
+								Add document
+							</Button>
+						</Can>
 					</Box>
 
 					{documents.length === 0 && <Alert severity="info">No documents on file.</Alert>}
@@ -328,14 +340,14 @@ export function VehicleDetailPage() {
 											</TableCell>
 											<TableCell>
 												{doc.verificationStatus === "PENDING" && (
-													<>
+													<Can anyOf={["TRANSPORT_VEHICLE_MANAGE"]}>
 														<Button size="small" onClick={() => handleVerifyDocument(doc.id, "VERIFIED")}>
 															Verify
 														</Button>
 														<Button size="small" color="error" onClick={() => handleVerifyDocument(doc.id, "REJECTED")}>
 															Reject
 														</Button>
-													</>
+													</Can>
 												)}
 											</TableCell>
 										</TableRow>

@@ -1,58 +1,59 @@
-import type { Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 
 export class FeesPage {
 	constructor(private readonly page: Page) {}
 
 	async open() {
-		await this.page.goto("/fees");
+		await this.page.goto("/fees/setup");
 	}
 
-	async addCategory(input: { code: string; name: string; description?: string }) {
-		await this.page.getByRole("button", { name: "Add category" }).click();
-		await this.page.getByLabel("Code").fill(input.code);
+	private async chooseAction(name: string) {
+		await this.page.getByRole("button", { name: "Fee structure actions" }).click();
+		await this.page.getByRole("menuitem", { name }).click();
+	}
+
+	async addCategory(input: { name: string; description?: string }) {
+		await this.chooseAction("Add category");
 		await this.page.getByLabel("Name").fill(input.name);
 		if (input.description) await this.page.getByLabel("Description").fill(input.description);
 		await this.page.getByRole("button", { name: "Add", exact: true }).click();
 	}
 
-	// FeesPage renders FeeCategoriesPanel then FeeStructuresPanel (see FeesPage.tsx), so
-	// their tables are reliably the 1st and 2nd <table> on the page - scoping by table
-	// index avoids the two panels' rows colliding when a category/structure share text
-	// (e.g. the same fee category name shows in both).
+	// Scoped by table name: the same fee category name shows in both tables.
 	private categoriesTable() {
-		return this.page.getByRole("table").nth(0);
+		return this.page.getByRole("table", { name: "Fee categories" });
 	}
 
 	private structuresTable() {
-		return this.page.getByRole("table").nth(1);
+		return this.page.getByRole("table", { name: "Class fees" });
 	}
 
-	categoryRow(code: string) {
-		return this.categoriesTable().getByRole("row").filter({ hasText: code });
+	categoryRow(name: string) {
+		return this.categoriesTable().getByRole("row").filter({ hasText: name });
 	}
 
 	async selectStructureScope(academicYearName: string, className: string) {
-		await this.page.getByRole("combobox", { name: "Academic year" }).click();
-		await this.page.getByRole("option", { name: academicYearName }).click();
-		await this.page.getByRole("combobox", { name: "Class", exact: true }).click();
-		await this.page.getByRole("option", { name: className }).click();
+		// The year comes from the top bar.
+		await this.page.getByRole("button", { name: "Academic year" }).click();
+		await this.page.getByRole("menuitem", { name: academicYearName }).click();
+		await this.chooseAction("Filter by class");
+		await this.page.getByRole("menu", { name: "Classes" }).getByRole("menuitem", { name: className }).first().click();
 	}
 
-	/** Only needed the first time a class/year has no fee structure group yet. */
-	async setUpStructure(name: string) {
-		await this.page.getByRole("button", { name: "Set up" }).click();
-		await this.page.getByLabel("Name").fill(name);
-		await this.page.getByRole("button", { name: "Create" }).click();
-	}
-
-	async addStructure(input: { categoryName: string; amount: number; installmentDueDate: string }) {
-		await this.page.getByRole("button", { name: "Add component" }).click();
-		await this.page.getByRole("combobox", { name: "Fee category" }).click();
+	/** A one-time fee applied to one class: the full amount falls due on one date, so there is no per-instalment amount to fill. */
+	async addStructure(input: { categoryName: string; amount: number; installmentDueDate: string; className: string }) {
+		await this.chooseAction("Add fee");
+		const dialog = this.page.getByRole("dialog", { name: "Add fee" });
+		await dialog.getByRole("combobox", { name: "Fee" }).click();
 		await this.page.getByRole("option", { name: input.categoryName }).click();
-		await this.page.getByLabel("Total amount").fill(String(input.amount));
-		await this.page.getByLabel("Due date").fill(input.installmentDueDate);
-		await this.page.getByLabel("Amount", { exact: true }).fill(String(input.amount));
-		await this.page.getByRole("button", { name: "Add", exact: true }).click();
+		await dialog.getByLabel("Total amount").fill(String(input.amount));
+		await dialog.getByLabel("Due date").fill(input.installmentDueDate);
+		await dialog.getByRole("radio", { name: "Class" }).check();
+		await dialog.getByRole("combobox", { name: "Classes" }).click();
+		await this.page.getByRole("option", { name: input.className }).first().click();
+		await dialog.getByRole("button", { name: "Next" }).click();
+		await dialog.getByRole("button", { name: "Apply" }).click();
+		await expect(dialog).toBeHidden();
 	}
 
 	structureRow(categoryName: string) {

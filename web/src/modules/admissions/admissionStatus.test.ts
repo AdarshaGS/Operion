@@ -1,19 +1,36 @@
 import { describe, expect, it } from "vitest";
-import { allowedActions, docLabel, publicFormUrl, statusLabel } from "./admissionStatus";
+import { allowedNextStages, stageNeedsReason, docLabel, publicFormUrl, statusLabel } from "./admissionStatus";
 
 describe("admissionStatus", () => {
 	it("maps backend statuses to UI labels", () => {
-		expect(statusLabel("INQUIRY")).toBe("Pending");
-		expect(statusLabel("UNDER_REVIEW")).toBe("Under Review");
+		expect(statusLabel("ENQUIRY")).toBe("Enquiry");
+		expect(statusLabel("APPLICATION")).toBe("Application");
 		expect(statusLabel("CONVERTED")).toBe("Approved");
 		expect(statusLabel("REJECTED")).toBe("Rejected");
 		expect(statusLabel("WHATEVER")).toBe("WHATEVER");
 	});
 
-	it("gates actions by status", () => {
-		expect(allowedActions("INQUIRY")).toEqual({ startReview: true, approve: true, reject: true });
-		expect(allowedActions("UNDER_REVIEW")).toEqual({ startReview: false, approve: true, reject: true });
-		expect(allowedActions("CONVERTED")).toEqual({ startReview: false, approve: false, reject: false });
+	it("labels every stage", () => {
+		for (const [code, label] of Object.entries({ OFFERED: "Offered", WAITLISTED: "Waitlisted", WITHDRAWN: "Withdrawn", ASSESSMENT: "Assessment" })) {
+			expect(statusLabel(code)).toBe(label);
+		}
+	});
+
+	it("mirrors the backend stage-move table", () => {
+		expect(allowedNextStages("ENQUIRY")).toEqual(["APPLICATION", "WAITLISTED", "REJECTED", "WITHDRAWN"]);
+		expect(allowedNextStages("APPLICATION")).toEqual(["ASSESSMENT", "OFFERED", "WAITLISTED", "REJECTED", "WITHDRAWN"]);
+		expect(allowedNextStages("OFFERED")).not.toContain("CONVERTED");
+		expect(allowedNextStages("WAITLISTED")).toContain("OFFERED");
+		expect(allowedNextStages("CONVERTED")).toEqual([]);
+		expect(allowedNextStages("REJECTED")).toEqual([]);
+		expect(allowedNextStages("WITHDRAWN")).toEqual([]);
+		expect(allowedNextStages("UNKNOWN")).toEqual([]);
+	});
+
+	it("asks for a reason only when ending the application", () => {
+		expect(stageNeedsReason("REJECTED")).toBe(true);
+		expect(stageNeedsReason("WITHDRAWN")).toBe(true);
+		expect(stageNeedsReason("OFFERED")).toBe(false);
 	});
 
 	it("builds the public link and doc labels", () => {

@@ -20,6 +20,7 @@ import Typography from "@mui/material/Typography";
 import AddIcon from "@mui/icons-material/Add";
 import { changePlanStatus, createPlan, listPlans, type PlanResponse } from "./api/plans";
 import { PlatformApiError } from "./api/platformClient";
+import { PlatformPageTitle } from "./layout/PlatformPageTitle";
 
 function currency(amount: number): string {
 	return `₹${amount.toLocaleString("en-IN")}`;
@@ -71,14 +72,7 @@ export function PlansPage() {
 
 	return (
 		<Stack spacing={2}>
-			<Stack spacing={0.5}>
-				<Typography variant="overline" color="text.secondary">
-					Billing catalog
-				</Typography>
-				<Typography variant="h4" component="h1">
-					Plans
-				</Typography>
-			</Stack>
+			<PlatformPageTitle title="Plans" />
 
 			{error && <Alert severity="error">{error}</Alert>}
 

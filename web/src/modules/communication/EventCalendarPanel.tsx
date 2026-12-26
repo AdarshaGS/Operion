@@ -26,6 +26,7 @@ import { listAcademicYears, type AcademicYearResponse } from "../../api/academic
 import { listCampuses, type CampusResponse } from "../../api/campuses";
 import { listWorkingCalendarEntries, type WorkingCalendarEntryResponse } from "../../api/workingCalendar";
 import { createSchoolEvent, deleteSchoolEvent, listSchoolEvents, type SchoolEventResponse } from "../../api/schoolEvents";
+import { SHOW_EMPTY_OPTION } from "../../components/showEmptyOption";
 
 const WEEKDAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
@@ -261,7 +262,7 @@ export function EventCalendarPanel() {
 			</Stack>
 
 			<Dialog open={dialogOpen} onClose={() => setDialogOpen(false)} component="form" onSubmit={handleSubmit} fullWidth maxWidth="xs">
-				<DialogTitle>Add school event</DialogTitle>
+				<DialogTitle>Add event</DialogTitle>
 				<DialogContent>
 					<Stack spacing={2} sx={{ mt: 1 }}>
 						<TextField
@@ -292,6 +293,7 @@ export function EventCalendarPanel() {
 						/>
 						<TextField
 							select
+							slotProps={SHOW_EMPTY_OPTION}
 							label="Campus"
 							value={form.campusId}
 							onChange={(e) => setForm((prev) => ({ ...prev, campusId: e.target.value }))}

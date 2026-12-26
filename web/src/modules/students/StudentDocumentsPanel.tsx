@@ -20,7 +20,7 @@ import TableRow from "@mui/material/TableRow";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import AddIcon from "@mui/icons-material/Add";
-import { resolveAssetUrl, uploadAsset } from "../../api/assets";
+import { uploadAsset } from "../../api/assets";
 import { ApiError } from "../../api/client";
 import { getSession } from "../../api/tokenStore";
 import {
@@ -29,6 +29,7 @@ import {
 	verifyStudentDocument,
 	type StudentDocumentResponse,
 } from "../../api/studentDocuments";
+import { AssetLink } from "../../components/AssetLink";
 import { Can } from "../../auth/Can";
 
 const DOCUMENT_TYPES = ["BIRTH_CERTIFICATE", "TRANSFER_CERTIFICATE", "ID_PROOF", "OTHER"] as const;
@@ -129,9 +130,7 @@ export function StudentDocumentsPanel({ studentId }: { studentId: number }) {
 									<TableRow key={doc.id}>
 										<TableCell>{doc.documentType.replaceAll("_", " ")}</TableCell>
 										<TableCell>
-											<a href={resolveAssetUrl(doc.fileUrl)} target="_blank" rel="noreferrer">
-												{doc.fileName}
-											</a>
+											<AssetLink url={doc.fileUrl}>{doc.fileName}</AssetLink>
 										</TableCell>
 										<TableCell>
 											<Chip label={doc.verificationStatus} size="small" color={VERIFICATION_COLOR[doc.verificationStatus]} />

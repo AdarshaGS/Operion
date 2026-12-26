@@ -11,7 +11,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Creates an INQUIRY applicant from the public form. The caller (the public controller)
+ * Creates an ENQUIRY applicant from the public form. The caller (the public controller)
  * must have set TenantContext BEFORE invoking this - the transaction opens here, and the
  * tenant identifier resolves once per session (see ai-context/load-context.md).
  */

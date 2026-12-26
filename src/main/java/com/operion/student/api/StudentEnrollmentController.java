@@ -1,5 +1,6 @@
 package com.operion.student.api;
 
+import jakarta.validation.Valid;
 import java.util.List;
 
 import com.operion.academic.Section;
@@ -7,7 +8,9 @@ import com.operion.academic.SectionRepository;
 import com.operion.authorization.RequirePermission;
 import com.operion.organisation.AcademicYear;
 import com.operion.organisation.AcademicYearRepository;
+import com.operion.student.AdmissionEnrollmentPort;
 import com.operion.student.Student;
+import com.operion.student.StudentCampusAccess;
 import com.operion.student.StudentEnrollment;
 import com.operion.student.StudentEnrollmentRepository;
 import com.operion.student.StudentRepository;
@@ -25,49 +28,55 @@ import org.springframework.web.bind.annotation.RestController;
 public class StudentEnrollmentController {
 
 	private final StudentService studentService;
+	private final AdmissionEnrollmentPort admissionEnrollmentPort;
 	private final StudentRepository studentRepository;
 	private final StudentEnrollmentRepository studentEnrollmentRepository;
 	private final AcademicYearRepository academicYearRepository;
 	private final SectionRepository sectionRepository;
+	private final StudentCampusAccess campusAccess;
 
-	public StudentEnrollmentController(StudentService studentService, StudentRepository studentRepository,
+	public StudentEnrollmentController(StudentService studentService, AdmissionEnrollmentPort admissionEnrollmentPort,
+			StudentRepository studentRepository,
 			StudentEnrollmentRepository studentEnrollmentRepository, AcademicYearRepository academicYearRepository,
-			SectionRepository sectionRepository) {
+			SectionRepository sectionRepository, StudentCampusAccess campusAccess) {
 		this.studentService = studentService;
+		this.admissionEnrollmentPort = admissionEnrollmentPort;
 		this.studentRepository = studentRepository;
 		this.studentEnrollmentRepository = studentEnrollmentRepository;
 		this.academicYearRepository = academicYearRepository;
 		this.sectionRepository = sectionRepository;
+		this.campusAccess = campusAccess;
 	}
 
 	@PostMapping
 	@RequirePermission("STUDENT_ENROLLMENT_MANAGE")
-	public StudentEnrollmentResponse enroll(@PathVariable Long studentId, @RequestBody EnrollStudentRequest request) {
+	public StudentEnrollmentResponse enroll(@PathVariable Long studentId, @Valid @RequestBody EnrollStudentRequest request) {
 		Student student = findStudent(studentId);
 		AcademicYear academicYear = findAcademicYear(request.academicYearId());
 		Section section = findSection(request.sectionId());
 
 		StudentEnrollment enrollment =
-				studentService.enroll(student, academicYear, section, request.rollNumber(), request.enrolledDate());
+				admissionEnrollmentPort.enroll(student, academicYear, section, request.rollNumber(), request.enrolledDate());
 		return StudentEnrollmentResponse.from(enrollment);
 	}
 
 	@PostMapping("/promote")
 	@RequirePermission("STUDENT_ENROLLMENT_MANAGE")
-	public StudentEnrollmentResponse promote(@PathVariable Long studentId, @RequestBody PromoteStudentRequest request) {
+	public StudentEnrollmentResponse promote(@PathVariable Long studentId, @Valid @RequestBody PromoteStudentRequest request) {
 		Student student = findStudent(studentId);
 		AcademicYear academicYear = findAcademicYear(request.academicYearId());
 		Section section = findSection(request.sectionId());
 
 		StudentEnrollment enrollment = studentService.promote(
 				student, academicYear, section, request.rollNumber(), request.promotionDate(), request.repeated());
+		admissionEnrollmentPort.applyClassFees(enrollment);
 		return StudentEnrollmentResponse.from(enrollment);
 	}
 
 	@PostMapping("/reassign-section")
 	@RequirePermission("STUDENT_ENROLLMENT_MANAGE")
 	public StudentEnrollmentResponse reassignSection(
-			@PathVariable Long studentId, @RequestBody ReassignSectionRequest request) {
+			@PathVariable Long studentId, @Valid @RequestBody ReassignSectionRequest request) {
 		Student student = findStudent(studentId);
 		Section section = findSection(request.sectionId());
 
@@ -92,6 +101,7 @@ public class StudentEnrollmentController {
 	}
 
 	private Section findSection(Long sectionId) {
+		campusAccess.requireSection(sectionId);
 		return sectionRepository.findById(sectionId)
 				.orElseThrow(() -> new IllegalArgumentException("No section with id " + sectionId));
 	}

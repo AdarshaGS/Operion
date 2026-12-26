@@ -1,4 +1,5 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
+import { useSearchParams } from "react-router-dom";
 import Alert from "@mui/material/Alert";
 import Autocomplete from "@mui/material/Autocomplete";
 import Box from "@mui/material/Box";
@@ -18,9 +19,12 @@ import { colors } from "../theme";
  * (#286), but typing a value that isn't in the catalog is still allowed, since not
  * every org has one, and this pipeline covers non-teaching roles too. */
 export function JobApplicationPage() {
-	const [organisationSlug, setOrganisationSlug] = useState("");
+	// ?org=<slug> comes from the careers link an organisation shares (see careersUrl).
+	const [searchParams] = useSearchParams();
+	const [organisationSlug, setOrganisationSlug] = useState(searchParams.get("org") ?? "");
 	const [applicantName, setApplicantName] = useState("");
 	const [email, setEmail] = useState("");
+	const [phone, setPhone] = useState("");
 	const [specialization, setSpecialization] = useState("");
 	const [subjects, setSubjects] = useState<PublicSubjectResponse[]>([]);
 	const [yearsExperience, setYearsExperience] = useState("");
@@ -35,6 +39,9 @@ export function JobApplicationPage() {
 			.catch(() => setSubjects([]));
 	}
 
+	// eslint-disable-next-line react-hooks/exhaustive-deps
+	useEffect(loadSubjects, []);
+
 	async function handleSubmit(event: FormEvent) {
 		event.preventDefault();
 		setError(null);
@@ -44,6 +51,7 @@ export function JobApplicationPage() {
 				organisationSlug: organisationSlug.trim(),
 				applicantName,
 				email,
+				phone: phone.trim(),
 				specialization: specialization || null,
 				yearsExperience: yearsExperience ? Number(yearsExperience) : null,
 			});
@@ -91,6 +99,17 @@ export function JobApplicationPage() {
 							/>
 							<TextField label="Full name" value={applicantName} onChange={(e) => setApplicantName(e.target.value)} required />
 							<TextField label="Email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
+							<TextField
+								label="Mobile number"
+								type="tel"
+								autoComplete="tel"
+								value={phone}
+								onChange={(e) => setPhone(e.target.value)}
+								required
+								slotProps={{
+									htmlInput: { maxLength: 20, pattern: "\\s*\\+?[0-9][0-9 \\(\\)\\-]{5,19}", title: "Enter a phone number, for example +91 98765 43210" },
+								}}
+							/>
 							<Autocomplete
 								freeSolo
 								options={subjects.map((s) => s.name)}

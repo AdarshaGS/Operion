@@ -11,6 +11,7 @@ test("requesting a password reset always shows the same non-enumerable confirmat
 	const login = new LoginPage(page);
 	await login.open();
 	await login.goToForgotPassword();
+	await expect(page).toHaveURL(/\/forgot-password/); // the login form has the same field labels
 
 	await page.getByLabel("Organisation slug").fill(seed.organisationSlug);
 	await page.getByLabel("Email").fill(seed.ownerEmail);

@@ -8,6 +8,7 @@ import DialogActions from "@mui/material/DialogActions";
 import DialogContent from "@mui/material/DialogContent";
 import DialogTitle from "@mui/material/DialogTitle";
 import Divider from "@mui/material/Divider";
+import Grid from "@mui/material/Grid";
 import IconButton from "@mui/material/IconButton";
 import MenuItem from "@mui/material/MenuItem";
 import Paper from "@mui/material/Paper";
@@ -19,10 +20,13 @@ import TableContainer from "@mui/material/TableContainer";
 import TableHead from "@mui/material/TableHead";
 import TableRow from "@mui/material/TableRow";
 import TextField from "@mui/material/TextField";
+import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import AddIcon from "@mui/icons-material/Add";
 import DeleteIcon from "@mui/icons-material/Delete";
+import EditIcon from "@mui/icons-material/Edit";
 import { Can } from "../../auth/Can";
+import { useCan } from "../../auth/useCan";
 import { ApiError } from "../../api/client";
 import { listAcademicYears, type AcademicYearResponse } from "../../api/academicYears";
 import { listCampuses, type CampusResponse } from "../../api/campuses";
@@ -35,6 +39,16 @@ import {
 	type WorkingCalendarEntryResponse,
 	type WorkingCalendarEntryType,
 } from "../../api/workingCalendar";
+import { SHOW_EMPTY_OPTION } from "../../components/showEmptyOption";
+import { ViewField } from "./ViewField";
+
+/** "08:00" -> "8:00 AM" for the read-only view; anything unparseable is shown as-is. */
+function formatTime(value: string): string {
+	const match = /^(\d{1,2}):(\d{2})/.exec(value);
+	if (!match) return value;
+	const hours = Number(match[1]);
+	return `${hours % 12 === 0 ? 12 : hours % 12}:${match[2]} ${hours < 12 ? "AM" : "PM"}`;
+}
 
 const ENTRY_TYPE_LABELS: Record<WorkingCalendarEntryType, string> = {
 	HOLIDAY: "Holiday",
@@ -55,6 +69,8 @@ const EMPTY_ENTRY_FORM: EntryFormState = { date: "", label: "", type: "HOLIDAY",
  * (see #143). Entries are scoped to one academic year at a time, mirroring how the rest
  * of Academics (classes, etc.) resets per year. */
 export function WorkingCalendarPanel() {
+	// Timings save is ACADEMIC_CONFIGURATION_MANAGE (the calendar entries below use WORKING_CALENDAR_MANAGE).
+	const canEditTimings = useCan("ACADEMIC_CONFIGURATION_MANAGE");
 	const [academicYears, setAcademicYears] = useState<AcademicYearResponse[]>([]);
 	const [campuses, setCampuses] = useState<CampusResponse[]>([]);
 	const [academicYearId, setAcademicYearId] = useState<number | "">("");
@@ -69,6 +85,9 @@ export function WorkingCalendarPanel() {
 	const [timingsError, setTimingsError] = useState<string | null>(null);
 	const [timingsSaved, setTimingsSaved] = useState(false);
 	const [timingsSubmitting, setTimingsSubmitting] = useState(false);
+	// View-first: the timings show read-only until the pencil is pressed; Cancel restores the saved values.
+	const [editingTimings, setEditingTimings] = useState(false);
+	const [savedTimings, setSavedTimings] = useState({ start: "", end: "" });
 
 	useEffect(() => {
 		listAcademicYears()
@@ -87,6 +106,7 @@ export function WorkingCalendarPanel() {
 			.then((configuration) => {
 				setSchoolStartTime(configuration.schoolStartTime ?? "");
 				setSchoolEndTime(configuration.schoolEndTime ?? "");
+				setSavedTimings({ start: configuration.schoolStartTime ?? "", end: configuration.schoolEndTime ?? "" });
 			})
 			.catch((err) => setTimingsError(err instanceof ApiError ? err.message : "Failed to load school timings"));
 	}, []);
@@ -149,6 +169,8 @@ export function WorkingCalendarPanel() {
 				schoolEndTime: schoolEndTime || null,
 			});
 			setTimingsSaved(true);
+			setSavedTimings({ start: schoolStartTime, end: schoolEndTime });
+			setEditingTimings(false);
 		} catch (err) {
 			setTimingsError(err instanceof ApiError ? err.message : "Failed to update school timings");
 		} finally {
@@ -167,34 +189,69 @@ export function WorkingCalendarPanel() {
 		<Stack spacing={3}>
 			<Paper component="form" onSubmit={handleSaveTimings} sx={{ p: 3 }}>
 				<Stack spacing={2}>
-					<Typography variant="h6">School timings</Typography>
+					<Stack direction="row" sx={{ alignItems: "center", justifyContent: "space-between" }}>
+						<Typography variant="h6">School timings</Typography>
+						{canEditTimings && !editingTimings && (
+							<Tooltip title="Edit">
+								<IconButton
+									size="small"
+									aria-label="Edit school timings"
+									onClick={() => {
+										setTimingsSaved(false);
+										setTimingsError(null);
+										setEditingTimings(true);
+									}}
+								>
+									<EditIcon fontSize="small" />
+								</IconButton>
+							</Tooltip>
+						)}
+					</Stack>
 					{timingsError && <Alert severity="error">{timingsError}</Alert>}
 					{timingsSaved && <Alert severity="success">School timings updated</Alert>}
-					<Box sx={{ display: "flex", gap: 2 }}>
-						<TextField
-							label="Start time"
-							type="time"
-							value={schoolStartTime}
-							onChange={(e) => setSchoolStartTime(e.target.value)}
-							slotProps={{ inputLabel: { shrink: true } }}
-							fullWidth
-						/>
-						<TextField
-							label="End time"
-							type="time"
-							value={schoolEndTime}
-							onChange={(e) => setSchoolEndTime(e.target.value)}
-							slotProps={{ inputLabel: { shrink: true } }}
-							fullWidth
-						/>
-					</Box>
-					<Can anyOf={["ACADEMIC_CONFIGURATION_MANAGE"]}>
-						<Box sx={{ display: "flex", justifyContent: "flex-end" }}>
-							<Button type="submit" variant="contained" disabled={timingsSubmitting}>
-								{timingsSubmitting ? "Saving..." : "Save"}
-							</Button>
-						</Box>
-					</Can>
+					{editingTimings ? (
+						<>
+							<Box sx={{ display: "flex", gap: 2 }}>
+								<TextField
+									label="Start time"
+									type="time"
+									value={schoolStartTime}
+									onChange={(e) => setSchoolStartTime(e.target.value)}
+									slotProps={{ inputLabel: { shrink: true } }}
+									fullWidth
+								/>
+								<TextField
+									label="End time"
+									type="time"
+									value={schoolEndTime}
+									onChange={(e) => setSchoolEndTime(e.target.value)}
+									slotProps={{ inputLabel: { shrink: true } }}
+									fullWidth
+								/>
+							</Box>
+							<Box sx={{ display: "flex", justifyContent: "flex-end", gap: 1 }}>
+								<Button
+									onClick={() => {
+										setSchoolStartTime(savedTimings.start);
+										setSchoolEndTime(savedTimings.end);
+										setTimingsError(null);
+										setEditingTimings(false);
+									}}
+									disabled={timingsSubmitting}
+								>
+									Cancel
+								</Button>
+								<Button type="submit" variant="contained" disabled={timingsSubmitting}>
+									{timingsSubmitting ? "Saving..." : "Save"}
+								</Button>
+							</Box>
+						</>
+					) : (
+						<Grid container spacing={2}>
+							<ViewField label="Start time" value={savedTimings.start ? formatTime(savedTimings.start) : null} />
+							<ViewField label="End time" value={savedTimings.end ? formatTime(savedTimings.end) : null} />
+						</Grid>
+					)}
 				</Stack>
 			</Paper>
 
@@ -309,6 +366,7 @@ export function WorkingCalendarPanel() {
 						</TextField>
 						<TextField
 							select
+							slotProps={SHOW_EMPTY_OPTION}
 							label="Campus"
 							value={form.campusId}
 							onChange={(e) => setForm((prev) => ({ ...prev, campusId: e.target.value }))}

@@ -2,12 +2,11 @@ import { useEffect, useState } from "react";
 import Alert from "@mui/material/Alert";
 import Button from "@mui/material/Button";
 import Chip from "@mui/material/Chip";
-import Link from "@mui/material/Link";
+import { AssetLink } from "../../components/AssetLink";
 import Paper from "@mui/material/Paper";
 import Stack from "@mui/material/Stack";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
-import { resolveAssetUrl } from "../../api/assets";
 import { ApiError } from "../../api/client";
 import { getChildHomework, submitChildHomework, type ChildHomework } from "../../api/learning";
 import { AttachmentField } from "./AttachmentField";
@@ -75,9 +74,9 @@ function HomeworkCard({ studentId, homework, onChanged, onError }: { studentId: 
 				</Typography>
 				{homework.description && <Typography variant="body2">{homework.description}</Typography>}
 				{homework.attachmentUrl && (
-					<Link href={resolveAssetUrl(homework.attachmentUrl)} target="_blank" rel="noreferrer" variant="body2">
+					<AssetLink url={homework.attachmentUrl} variant="body2">
 						Attachment
-					</Link>
+					</AssetLink>
 				)}
 				{homework.feedback && <Alert severity="success">Teacher feedback: {homework.feedback}</Alert>}
 				{!reviewed && (

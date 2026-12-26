@@ -9,10 +9,10 @@ import TableCell from "@mui/material/TableCell";
 import TableContainer from "@mui/material/TableContainer";
 import TableHead from "@mui/material/TableHead";
 import TableRow from "@mui/material/TableRow";
-import Typography from "@mui/material/Typography";
 import { listOrganisations, type OrganisationResponse } from "./api/organisations";
 import { PlatformApiError } from "./api/platformClient";
 import { listAllInvoices, type PlatformInvoiceResponse } from "./api/platformInvoices";
+import { PlatformPageTitle } from "./layout/PlatformPageTitle";
 
 function currency(amount: number): string {
 	return `₹${amount.toLocaleString("en-IN")}`;
@@ -31,7 +31,7 @@ export function PaymentsPage() {
 	useEffect(() => {
 		Promise.all([listAllInvoices(), listOrganisations()])
 			.then(([inv, orgs]) => {
-				setInvoices(inv.filter((invoice) => invoice.status === "PAID"));
+				setInvoices(inv.filter((invoice) => invoice.status === "PAID" && invoice.documentType !== "CREDIT_NOTE"));
 				setOrganisations(orgs);
 			})
 			.catch((err) => setError(err instanceof PlatformApiError ? err.message : "Failed to load payments"));
@@ -41,14 +41,7 @@ export function PaymentsPage() {
 
 	return (
 		<Stack spacing={2}>
-			<Stack spacing={0.5}>
-				<Typography variant="overline" color="text.secondary">
-					Billing
-				</Typography>
-				<Typography variant="h4" component="h1">
-					Payments
-				</Typography>
-			</Stack>
+			<PlatformPageTitle title="Payments" />
 
 			{error && <Alert severity="error">{error}</Alert>}
 

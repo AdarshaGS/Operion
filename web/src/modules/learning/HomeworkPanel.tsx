@@ -6,7 +6,7 @@ import Dialog from "@mui/material/Dialog";
 import DialogActions from "@mui/material/DialogActions";
 import DialogContent from "@mui/material/DialogContent";
 import DialogTitle from "@mui/material/DialogTitle";
-import Link from "@mui/material/Link";
+import { AssetLink } from "../../components/AssetLink";
 import MenuItem from "@mui/material/MenuItem";
 import Paper from "@mui/material/Paper";
 import Stack from "@mui/material/Stack";
@@ -19,7 +19,6 @@ import TableRow from "@mui/material/TableRow";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import AddIcon from "@mui/icons-material/Add";
-import { resolveAssetUrl } from "../../api/assets";
 import { ApiError } from "../../api/client";
 import {
 	cancelHomework,
@@ -119,9 +118,9 @@ export function HomeworkPanel({ scope }: { scope: LearningScope }) {
 											{hw.title}
 											{hw.status === "CANCELLED" && <Chip label="Cancelled" size="small" sx={{ ml: 1 }} />}
 											{hw.attachmentUrl && (
-												<Link href={resolveAssetUrl(hw.attachmentUrl)} target="_blank" rel="noreferrer" sx={{ ml: 1 }} variant="caption">
+												<AssetLink url={hw.attachmentUrl} sx={{ ml: 1 }} variant="caption">
 													attachment
-												</Link>
+												</AssetLink>
 											)}
 										</TableCell>
 										<TableCell>{hw.className} – {hw.sectionName}</TableCell>
@@ -279,9 +278,9 @@ function TrackingDialog({ homework, canReview, onClose }: { homework: HomeworkRe
 									<TableCell sx={{ maxWidth: 260 }}>
 										{row.submissionText}
 										{row.attachmentUrl && (
-											<Link href={resolveAssetUrl(row.attachmentUrl)} target="_blank" rel="noreferrer" sx={{ ml: 1 }}>
+											<AssetLink url={row.attachmentUrl} sx={{ ml: 1 }}>
 												file
-											</Link>
+											</AssetLink>
 										)}
 										{row.feedback && <Typography variant="caption" color="text.secondary" sx={{ display: "block" }}>Feedback: {row.feedback}</Typography>}
 									</TableCell>

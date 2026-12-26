@@ -1,11 +1,11 @@
 import { useState, type ChangeEvent } from "react";
 import Button from "@mui/material/Button";
-import Link from "@mui/material/Link";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import AttachFileIcon from "@mui/icons-material/AttachFile";
-import { resolveAssetUrl, uploadAsset } from "../../api/assets";
+import { uploadAsset } from "../../api/assets";
 import { ApiError } from "../../api/client";
+import { AssetLink } from "../../components/AssetLink";
 
 interface Props {
 	label?: string;
@@ -30,7 +30,7 @@ export function AttachmentField({ label = "Attach file", value, onChange, onErro
 		try {
 			const uploaded = await uploadAsset(file);
 			setName(file.name);
-			setUrl(resolveAssetUrl(uploaded.url));
+			setUrl(uploaded.url);
 			onChange(uploaded.reference);
 		} catch (err) {
 			onError(err instanceof ApiError ? err.message : "Upload failed");
@@ -47,9 +47,13 @@ export function AttachmentField({ label = "Attach file", value, onChange, onErro
 			</Button>
 			{value && (
 				<>
-					<Link href={url ?? undefined} target="_blank" rel="noreferrer" variant="body2">
-						{name ?? "Attached"}
-					</Link>
+					{url ? (
+						<AssetLink url={url} variant="body2" onError={onError}>
+							{name ?? "Attached"}
+						</AssetLink>
+					) : (
+						<Typography variant="body2">{name ?? "Attached"}</Typography>
+					)}
 					<Button
 						size="small"
 						onClick={() => {

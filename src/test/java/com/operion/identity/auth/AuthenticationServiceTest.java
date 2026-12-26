@@ -59,9 +59,17 @@ class AuthenticationServiceTest {
 	@Autowired
 	private RefreshTokenRepository refreshTokenRepository;
 
+	@Autowired
+	private UserSessionRepository userSessionRepository;
+
+	@Autowired
+	private LoginEventRepository loginEventRepository;
+
 	private AuthenticationService authenticationService(LoginAttemptService loginAttemptService) {
 		return new AuthenticationService(organisationRepository, userRepository, membershipRepository, ENCODER,
-				new JwtService(TEST_SECRET, 480), new RefreshTokenService(refreshTokenRepository, ENCODER), loginAttemptService);
+				new JwtService(TEST_SECRET, 480), new RefreshTokenService(refreshTokenRepository, ENCODER), loginAttemptService,
+				new UserSessionService(userSessionRepository, loginEventRepository, new RefreshTokenService(refreshTokenRepository, ENCODER),
+						new JwtService(TEST_SECRET, 480)));
 	}
 
 	@AfterEach
@@ -130,11 +138,25 @@ class AuthenticationServiceTest {
 
 	@Test
 	void lockoutSurvivesARestartBecauseStateLivesInTheDatabase() {
-		new LoginAttemptService(loginAttemptRepository, 2, 15).recordFailure("Restart@Auth-Svc.test");
-		new LoginAttemptService(loginAttemptRepository, 2, 15).recordFailure("restart@auth-svc.test");
+		new LoginAttemptService(loginAttemptRepository, 2, 15).recordFailure(7L, "Restart@Auth-Svc.test");
+		new LoginAttemptService(loginAttemptRepository, 2, 15).recordFailure(7L, "restart@auth-svc.test");
 
 		// A brand-new service instance (as after a restart or on a second node) sees the lock.
-		assertThat(new LoginAttemptService(loginAttemptRepository, 2, 15).isLocked("restart@auth-svc.test")).isTrue();
+		assertThat(new LoginAttemptService(loginAttemptRepository, 2, 15).isLocked(7L, "restart@auth-svc.test")).isTrue();
+		// Identities are per school: the same email at another school is a different account.
+		assertThat(new LoginAttemptService(loginAttemptRepository, 2, 15).isLocked(8L, "restart@auth-svc.test")).isFalse();
+	}
+
+	@Test
+	void sameEmailAtTwoSchoolsIsTwoIndependentAccounts() {
+		Organisation first = newOrgWithMember("first", "shared@auth-svc.test", "FirstPass123!", UserStatus.ACTIVE);
+		Organisation second = newOrgWithMember("second", "shared@auth-svc.test", "SecondPass123!", UserStatus.ACTIVE);
+		AuthenticationService service = authenticationService(new LoginAttemptService(loginAttemptRepository, 5, 15));
+
+		assertThat(service.login(first.getSlug(), "shared@auth-svc.test", "FirstPass123!").organisationId()).isEqualTo(first.getId());
+		assertThat(service.login(second.getSlug(), "shared@auth-svc.test", "SecondPass123!").organisationId()).isEqualTo(second.getId());
+		assertThatThrownBy(() -> service.login(first.getSlug(), "shared@auth-svc.test", "SecondPass123!"))
+				.isInstanceOf(AuthenticationFailedException.class);
 	}
 
 	@Test
@@ -172,5 +194,49 @@ class AuthenticationServiceTest {
 		service.changePassword(user.getId(), "OldPass123!", "NewPass123!");
 		User reloaded = userRepository.findById(user.getId()).orElseThrow();
 		assertThat(ENCODER.matches("NewPass123!", reloaded.getPasswordHash())).isTrue();
+	}
+
+	private void flagMustChange(String email) {
+		User user = userRepository.findByEmail(email).orElseThrow();
+		user.setMustChangePassword(true);
+		userRepository.save(user);
+	}
+
+	@Test
+	void loginReportsMustChangePasswordWhileTheFlagIsSet() {
+		Organisation organisation = newOrgWithMember("must-login", "must-login@auth-svc.test", "TempPass123!", UserStatus.ACTIVE);
+		flagMustChange("must-login@auth-svc.test");
+		TenantContext.clear();
+
+		LoginResult result = authenticationService(new LoginAttemptService(loginAttemptRepository, 5, 15))
+				.login(organisation.getSlug(), "must-login@auth-svc.test", "TempPass123!");
+
+		assertThat(result.mustChangePassword()).isTrue();
+	}
+
+	@Test
+	void changingThePasswordClearsTheFlag() {
+		newOrgWithMember("must-clear", "must-clear@auth-svc.test", "TempPass123!", UserStatus.ACTIVE);
+		flagMustChange("must-clear@auth-svc.test");
+		User user = userRepository.findByEmail("must-clear@auth-svc.test").orElseThrow();
+		AuthenticationService service = authenticationService(new LoginAttemptService(loginAttemptRepository, 5, 15));
+
+		service.changePassword(user.getId(), "TempPass123!", "MyOwnPass456!");
+
+		assertThat(userRepository.findById(user.getId()).orElseThrow().isMustChangePassword()).isFalse();
+	}
+
+	@Test
+	void aNewPasswordEqualToTheTemporaryOneIsRefusedAndTheFlagStays() {
+		newOrgWithMember("must-same", "must-same@auth-svc.test", "TempPass123!", UserStatus.ACTIVE);
+		flagMustChange("must-same@auth-svc.test");
+		User user = userRepository.findByEmail("must-same@auth-svc.test").orElseThrow();
+		AuthenticationService service = authenticationService(new LoginAttemptService(loginAttemptRepository, 5, 15));
+
+		assertThatThrownBy(() -> service.changePassword(user.getId(), "TempPass123!", "TempPass123!"))
+				.isInstanceOf(com.operion.common.InvalidRequestException.class)
+				.hasMessage("Choose a new password different from the temporary one");
+
+		assertThat(userRepository.findById(user.getId()).orElseThrow().isMustChangePassword()).isTrue();
 	}
 }

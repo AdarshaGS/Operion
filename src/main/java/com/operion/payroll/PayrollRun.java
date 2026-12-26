@@ -16,7 +16,8 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 
 /**
- * One month's payroll. DRAFT -> FINALIZED (locked) -> SUPERSEDED (only when a correction run
+ * One month's payroll. DRAFT -> SUBMITTED (awaiting review; a reviewer can return it to DRAFT) -> FINALIZED
+ * (locked, on approval) -> SUPERSEDED (only when a correction run
  * for the same month is finalized). A correction is a new run pointing back at the one it
  * replaces - finalized payslips are never edited, same lock-then-explicit-correction shape as
  * published report cards.
@@ -52,16 +53,52 @@ public class PayrollRun extends TenantScopedEntity {
 		this.status = PayrollRunStatus.DRAFT;
 	}
 
+	@Column(name = "submitted_by")
+	private Long submittedBy;
+
+	@Column(name = "submitted_at")
+	private Instant submittedAt;
+
+	@Column(name = "approved_by")
+	private Long approvedBy;
+
+	@Column(name = "approved_at")
+	private Instant approvedAt;
+
+	/** The latest return note; cleared on re-submit (earlier notes stay in the audit log). */
+	@Column(name = "return_note", length = 500)
+	private String returnNote;
+
 	public YearMonth period() {
 		return YearMonth.of(payYear, payMonth);
 	}
 
-	public void finalizeRun() {
+	public void submit(Long actorId) {
 		if (status != PayrollRunStatus.DRAFT) {
-			throw new IllegalStateException("Only a draft payroll run can be finalized");
+			throw new IllegalStateException("Only a draft payroll run can be submitted");
+		}
+		this.status = PayrollRunStatus.SUBMITTED;
+		this.submittedBy = actorId;
+		this.submittedAt = Instant.now();
+		this.returnNote = null;
+	}
+
+	public void returnToDraft(String note) {
+		if (status != PayrollRunStatus.SUBMITTED) {
+			throw new IllegalStateException("Only a submitted payroll run can be returned");
+		}
+		this.status = PayrollRunStatus.DRAFT;
+		this.returnNote = note;
+	}
+
+	public void approve(Long actorId) {
+		if (status != PayrollRunStatus.SUBMITTED) {
+			throw new IllegalStateException("Only a submitted payroll run can be approved");
 		}
 		this.status = PayrollRunStatus.FINALIZED;
-		this.finalizedAt = Instant.now();
+		this.approvedBy = actorId;
+		this.approvedAt = Instant.now();
+		this.finalizedAt = this.approvedAt;
 	}
 
 	public void markSuperseded() {

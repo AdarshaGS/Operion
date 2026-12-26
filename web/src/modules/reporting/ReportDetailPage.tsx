@@ -22,10 +22,12 @@ import TableContainer from "@mui/material/TableContainer";
 import TableHead from "@mui/material/TableHead";
 import TableRow from "@mui/material/TableRow";
 import TextField from "@mui/material/TextField";
+import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import AddIcon from "@mui/icons-material/Add";
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
 import DeleteIcon from "@mui/icons-material/Delete";
+import { useCan } from "../../auth/useCan";
 import { ApiError } from "../../api/client";
 import {
 	archiveReport,
@@ -51,6 +53,7 @@ function downloadCsv(filename: string, result: ReportResultResponse) {
 export function ReportDetailPage() {
 	const { reportId } = useParams<{ reportId: string }>();
 	const navigate = useNavigate();
+	const canExport = useCan("REPORT_EXPORT");
 
 	const [report, setReport] = useState<SavedReportResponse | null>(null);
 	const [loading, setLoading] = useState(true);
@@ -193,16 +196,17 @@ export function ReportDetailPage() {
 
 	return (
 		<Stack spacing={2}>
-			<Box>
-				<Button startIcon={<ArrowBackIcon />} onClick={() => navigate("/reports")}>
-					Back to reports
-				</Button>
-			</Box>
-
 			<Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 1 }}>
-				<Typography variant="h4" component="h1">
-					{report.name}
-				</Typography>
+				<Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
+					<Tooltip title="Back to reports">
+						<IconButton onClick={() => navigate("/reports")} aria-label="Back to reports" sx={{ ml: -1 }}>
+							<ArrowBackIcon />
+						</IconButton>
+					</Tooltip>
+					<Typography variant="h4" component="h1">
+						{report.name}
+					</Typography>
+				</Stack>
 				<Chip label={report.status} color={REPORT_STATUS_COLOR[report.status] ?? "default"} />
 			</Box>
 
@@ -379,9 +383,13 @@ export function ReportDetailPage() {
 						<Button variant="contained" disabled={running} onClick={handleRun}>
 							Run
 						</Button>
-						<Button variant="outlined" disabled={running} onClick={handleExport}>
-							Export as CSV
-						</Button>
+						<Tooltip title={canExport ? "" : "You don't have permission to export reports"}>
+							<span>
+								<Button variant="outlined" disabled={running || !canExport} onClick={handleExport}>
+									Export as CSV
+								</Button>
+							</span>
+						</Tooltip>
 					</Stack>
 
 					{result && (

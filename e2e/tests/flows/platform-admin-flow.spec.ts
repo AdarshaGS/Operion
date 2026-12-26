@@ -94,18 +94,22 @@ test("Platform Admin: manages plans, provisions a tenant, changes its status, an
 
 	await test.step("Grant an entitlement (subscribe to a plan) and verify it's saved", async () => {
 		await detail.startSubscription({ planLabel: planName, startDate: "2026-06-01" });
-		await expect(detail.subscriptionRow(planName)).toBeVisible();
-		await expect(detail.subscriptionRow(planName)).toContainText("2,000");
+		await expect(detail.currentPlan(planName)).toBeVisible();
+		await expect(detail.currentPlan(planName)).toContainText("2,000");
 		diagnostics.assertClean("subscription grant");
 	});
 
-	await test.step("Generate and settle an invoice against the entitlement", async () => {
-		await detail.generateInvoice({ periodStart: "2026-06-01", periodEnd: "2026-06-30", dueDate: "2026-07-05" });
-		await expect(detail.invoiceRow("2026-06-01")).toBeVisible();
-		await expect(detail.invoiceRow("2026-06-01")).toContainText("ISSUED");
+	await test.step("Generate a draft invoice against the entitlement", async () => {
+		await detail.generateInvoice({ periodStart: "2026-06-01", periodEnd: "2026-06-30", dueDate: "2026-07-05", amount: "2000" });
+		// Generating creates a DRAFT and opens its page. Issuing needs the company and school GST profiles,
+		// and Mark paid only exists on issued invoices, so the flow stops at the draft.
+		await expect(page).toHaveURL(/\/platform\/invoices\/\d+$/);
+		await expect(page.getByText("Draft invoice")).toBeVisible();
+		await expect(page.getByRole("button", { name: "Issue", exact: true })).toBeVisible();
 
-		await detail.markInvoicePaid("2026-06-01");
-		await expect(detail.invoiceRow("2026-06-01")).toContainText("PAID");
+		await page.goBack();
+		await expect(detail.invoiceRow("2026-06-01")).toBeVisible();
+		await expect(detail.invoiceRow("2026-06-01")).toContainText("DRAFT");
 
 		diagnostics.assertClean("invoicing");
 	});

@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.LocalDate;
 
+import com.operion.academic.GradeLevelRepository;
+import com.operion.academic.SectionRepository;
 import com.operion.audit.AuditLogRepository;
 import com.operion.audit.AuditLogService;
 import com.operion.customfield.CustomFieldDefinitionRepository;
@@ -34,6 +36,15 @@ import tools.jackson.databind.ObjectMapper;
 class StudentIdAndApplicantTest {
 
 	@Autowired
+	private org.springframework.transaction.PlatformTransactionManager transactionManager;
+	@Autowired
+	private ApplicantAssessmentRepository assessmentRepository;
+	@Autowired
+	private AdmissionSettingsRepository settingsRepository;
+	@Autowired
+	private ApplicantStageHistoryRepository applicantStageHistoryRepository;
+
+	@Autowired
 	private OrganisationRepository organisationRepository;
 
 	@Autowired
@@ -52,6 +63,12 @@ class StudentIdAndApplicantTest {
 	private StudentExitRepository studentExitRepository;
 
 	@Autowired
+	private SectionRepository sectionRepository;
+
+	@Autowired
+	private GradeLevelRepository gradeLevelRepository;
+
+	@Autowired
 	private StudentIdGenerator studentIdGenerator;
 
 	@Autowired
@@ -65,6 +82,8 @@ class StudentIdAndApplicantTest {
 
 	@Autowired
 	private ApplicantDocumentRepository applicantDocumentRepository;
+	@Autowired
+	private com.operion.organisation.AcademicYearRepository academicYearRepository;
 
 	private StudentService studentService;
 	private ApplicantService applicantService;
@@ -72,10 +91,12 @@ class StudentIdAndApplicantTest {
 	@BeforeEach
 	void setUp() {
 		studentService = new StudentService(studentRepository, studentEnrollmentRepository, studentDocumentRepository,
-				studentExitRepository, null, null, studentIdGenerator, new AuditLogService(auditLogRepository, new ObjectMapper()),
+				studentExitRepository, sectionRepository, gradeLevelRepository, null, null, studentIdGenerator, new AuditLogService(auditLogRepository, new ObjectMapper()),
 			new CustomFieldService(customFieldDefinitionRepository, new ObjectMapper()));
-		applicantService = new ApplicantService(applicantRepository, studentService, applicantDocumentRepository,
-				new AuditLogService(auditLogRepository, new ObjectMapper()));
+		applicantService = ApplicantServiceTestFactory.buildTransactional(applicantRepository, studentService,
+				applicantDocumentRepository, new AuditLogService(auditLogRepository, new ObjectMapper()), null,
+				applicantStageHistoryRepository, academicYearRepository, sectionRepository,
+				studentEnrollmentRepository, assessmentRepository, settingsRepository, transactionManager);
 	}
 
 	@AfterEach
@@ -109,6 +130,7 @@ class StudentIdAndApplicantTest {
 
 		Person person = personRepository.save(new Person("Prospective", "Student"));
 		Applicant applicant = applicantService.inquire(person, LocalDate.of(2026, 3, 1), "WALK_IN", "Interested in Grade 5");
+		makeOffered(applicant);
 
 		Student student = applicantService.convert(applicant, "ADM-200", LocalDate.of(2026, 5, 1), null, null, null,
 				null, null, null, null, null, null, null, null);
@@ -126,9 +148,51 @@ class StudentIdAndApplicantTest {
 
 		Person person = personRepository.save(new Person("Another", "Prospect"));
 		Applicant applicant = applicantService.inquire(person, LocalDate.of(2026, 3, 1), null, null);
+		makeOffered(applicant);
 		applicantService.convert(applicant, "ADM-201", LocalDate.of(2026, 5, 1), null, null, null, null, null, null,
 				null, null, null, null, null);
 
-		assertThatThrownBy(() -> applicantService.reject(applicant, "no")).isInstanceOf(IllegalStateException.class);
+		Applicant converted = applicantRepository.findById(applicant.getId()).orElseThrow();
+		assertThatThrownBy(() -> converted.transitionTo(ApplicantStatus.REJECTED, "no")).isInstanceOf(IllegalStateException.class);
+		assertThatThrownBy(() -> applicantService.convert(converted, "ADM-202", LocalDate.of(2026, 5, 1), null, null, null,
+				null, null, null, null, null, null, null, null)).isInstanceOf(IllegalStateException.class)
+				.hasMessageContaining("already been converted");
+	}
+
+	@Test
+	void inquiryStoresATargetYearOfTheSameOrgAndRejectsUnknownOrForeignYears() {
+		Organisation orgA = organisationRepository.save(new Organisation("School A", "Trust A", "target-year-a"));
+		Organisation orgB = organisationRepository.save(new Organisation("School B", "Trust B", "target-year-b"));
+		TenantContext.set(orgB.getId(), null);
+		Long foreignYearId = academicYearRepository
+				.save(new com.operion.organisation.AcademicYear("2027-28", LocalDate.of(2027, 4, 1), LocalDate.of(2028, 3, 31))).getId();
+		TenantContext.set(orgA.getId(), null);
+		Long ownYearId = academicYearRepository
+				.save(new com.operion.organisation.AcademicYear("2027-28", LocalDate.of(2027, 4, 1), LocalDate.of(2028, 3, 31))).getId();
+		Person person = personRepository.save(new Person("Target", "Year"));
+
+		Applicant ok = applicantService.inquire(person, LocalDate.of(2026, 3, 1), null, null, ownYearId);
+		assertThat(ok.getTargetAcademicYearId()).isEqualTo(ownYearId);
+		assertThatThrownBy(() -> applicantService.inquire(person, LocalDate.of(2026, 3, 1), null, null, foreignYearId))
+				.isInstanceOf(com.operion.common.InvalidRequestException.class);
+		assertThatThrownBy(() -> applicantService.inquire(person, LocalDate.of(2026, 3, 1), null, null, 999_999L))
+				.isInstanceOf(com.operion.common.InvalidRequestException.class);
+	}
+
+	private void makeOffered(Applicant applicant) {
+		applicant.getPerson().setDateOfBirth(LocalDate.of(2018, 4, 2));
+		personRepository.save(applicant.getPerson());
+		applicant.recordInquiryDetails(null, "Guardian", "9999999999", null);
+		applicant.transitionTo(ApplicantStatus.APPLICATION, null);
+		applicant.transitionTo(ApplicantStatus.OFFERED, null);
+		applicantRepository.save(applicant);
+		int n = 0;
+		for (String type : ApplicantVerificationService.REQUIRED_DOCUMENT_TYPES) {
+			ApplicantDocument document = ApplicantDocument.upload(applicant, type, "ref-" + (++n), "d.pdf", "application/pdf");
+			document.verify(DocumentVerificationStatus.VERIFIED, null, 1L, java.time.Instant.now());
+			applicantDocumentRepository.save(document);
+		}
+		applicant.markVerified(1L, null); // conversion re-runs the checklist, which the documents above satisfy
+		applicantRepository.save(applicant);
 	}
 }

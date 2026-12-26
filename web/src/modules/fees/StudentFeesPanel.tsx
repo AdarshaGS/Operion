@@ -1,17 +1,25 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { Fragment, useEffect, useRef, useState, type FormEvent } from "react";
 import Alert from "@mui/material/Alert";
 import Autocomplete from "@mui/material/Autocomplete";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
-import Checkbox from "@mui/material/Checkbox";
 import Chip from "@mui/material/Chip";
 import Dialog from "@mui/material/Dialog";
 import DialogActions from "@mui/material/DialogActions";
 import DialogContent from "@mui/material/DialogContent";
 import DialogTitle from "@mui/material/DialogTitle";
 import Divider from "@mui/material/Divider";
+import FormControl from "@mui/material/FormControl";
+import FormControlLabel from "@mui/material/FormControlLabel";
+import FormHelperText from "@mui/material/FormHelperText";
+import FormLabel from "@mui/material/FormLabel";
+import IconButton from "@mui/material/IconButton";
+import ListItemText from "@mui/material/ListItemText";
+import Menu from "@mui/material/Menu";
 import MenuItem from "@mui/material/MenuItem";
 import Paper from "@mui/material/Paper";
+import Radio from "@mui/material/Radio";
+import RadioGroup from "@mui/material/RadioGroup";
 import Stack from "@mui/material/Stack";
 import Table from "@mui/material/Table";
 import TableBody from "@mui/material/TableBody";
@@ -22,9 +30,13 @@ import TableRow from "@mui/material/TableRow";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import AddIcon from "@mui/icons-material/Add";
+import MoreVertIcon from "@mui/icons-material/MoreVert";
 import { Can } from "../../auth/Can";
 import { useAuth } from "../../auth/AuthContext";
+import { todayIso as today } from "../../layout/selectedDate";
+import { paymentMethodLabel } from "./paymentMethodLabel";
 import { recordAdjustment } from "../../api/adjustments";
+import { DialogErrorAlert } from "../../components/DialogErrorAlert";
 import { ApiError } from "../../api/client";
 import { uploadAsset } from "../../api/assets";
 import { assignFee, listFeeAssignments, type StudentFeeAssignmentResponse } from "../../api/feeAssignments";
@@ -33,19 +45,10 @@ import { listFeeCategories, type FeeCategoryResponse } from "../../api/feeCatego
 import { listFeeStructureGroups } from "../../api/feeStructureGroups";
 import { listFeeStructures, type FeeStructureResponse } from "../../api/feeStructures";
 import { generateInvoice, listInvoices, type InvoiceResponse } from "../../api/invoices";
-import { bouncePayment, listPayments, recordPayment, type AllocationEntry, type PaymentResponse } from "../../api/payments";
-import { recordRefund } from "../../api/refunds";
+import { bouncePayment, cancelPayment, downloadReceipt, listPayments, type PaymentResponse } from "../../api/payments";
+import { listRefunds, recordRefund, type RefundResponse } from "../../api/refunds";
 import { recordWaiver } from "../../api/waivers";
 import { colors } from "../../theme";
-
-const PAYMENT_METHODS = ["CASH", "CHEQUE", "UPI", "CARD", "BANK_TRANSFER"];
-
-const PAYMENT_REFERENCE_LABEL: Record<string, string> = {
-	UPI: "UTR number",
-	CHEQUE: "Cheque number",
-	BANK_TRANSFER: "Reference number",
-	CARD: "Transaction ID",
-};
 
 const PAYMENT_FREQUENCY_LABEL: Record<string, string> = {
 	MONTHLY: "Monthly",
@@ -64,32 +67,36 @@ const INVOICE_STATUS_COLOR: Record<string, "success" | "warning" | "default"> = 
 	PAID: "success",
 };
 
-const PAYMENT_STATUS_LABEL: Record<string, string> = { CLEARED: "Cleared", BOUNCED: "Bounced" };
-const PAYMENT_STATUS_COLOR: Record<string, "success" | "error"> = { CLEARED: "success", BOUNCED: "error" };
+const PAYMENT_STATUS_LABEL: Record<string, string> = { CLEARED: "Cleared", BOUNCED: "Bounced", CANCELLED: "Cancelled" };
+const PAYMENT_STATUS_COLOR: Record<string, "success" | "error" | "default"> = { CLEARED: "success", BOUNCED: "error", CANCELLED: "default" };
 
 function currency(amount: number): string {
 	return `₹${amount.toLocaleString("en-IN")}`;
 }
 
-function today(): string {
-	return new Date().toISOString().slice(0, 10);
-}
+type PaymentAction = "refund" | "bounce" | "cancel";
 
 interface Props {
 	studentEnrollmentId: number;
 	academicYearId: number;
 	schoolClassId: number;
+	/** Opens the Assign fee dialog as soon as this class/year's fee structures have loaded (used by the student page's "Assign fee" shortcut). */
+	openAssignOnLoad?: boolean;
+	onRecordPayment: () => void;
 }
 
-export function StudentFeesPanel({ studentEnrollmentId, academicYearId, schoolClassId }: Props) {
+export function StudentFeesPanel({ studentEnrollmentId, academicYearId, schoolClassId, openAssignOnLoad, onRecordPayment }: Props) {
 	const { hasAnyPermission } = useAuth();
 	const [assignments, setAssignments] = useState<StudentFeeAssignmentResponse[]>([]);
 	const [invoices, setInvoices] = useState<InvoiceResponse[]>([]);
 	const [payments, setPayments] = useState<PaymentResponse[]>([]);
+	const [refunds, setRefunds] = useState<RefundResponse[]>([]);
 	const [feeStructures, setFeeStructures] = useState<FeeStructureResponse[]>([]);
 	const [categories, setCategories] = useState<FeeCategoryResponse[]>([]);
 	const [feeApprovers, setFeeApprovers] = useState<FeeApproverResponse[]>([]);
 	const [error, setError] = useState<string | null>(null);
+	// Errors from an action taken inside a dialog belong inside that dialog - the page-level alert sits behind its backdrop.
+	const [dialogError, setDialogError] = useState<string | null>(null);
 
 	const [assignDialogOpen, setAssignDialogOpen] = useState(false);
 	const [feeStructureId, setFeeStructureId] = useState("");
@@ -100,23 +107,21 @@ export function StudentFeesPanel({ studentEnrollmentId, academicYearId, schoolCl
 	const [invoiceDialogAssignment, setInvoiceDialogAssignment] = useState<StudentFeeAssignmentResponse | null>(null);
 	const [installmentId, setInstallmentId] = useState("");
 
-	const [paymentDialogOpen, setPaymentDialogOpen] = useState(false);
-	const [paymentAmount, setPaymentAmount] = useState("");
-	const [paymentMethod, setPaymentMethod] = useState("CASH");
-	const [paymentDate, setPaymentDate] = useState(today());
-	const [paymentRemarks, setPaymentRemarks] = useState("");
-	const [paymentReference, setPaymentReference] = useState("");
-	const [paymentBankName, setPaymentBankName] = useState("");
 	const [assignFrequency, setAssignFrequency] = useState("");
 	const [assignProofFileReference, setAssignProofFileReference] = useState<string | null>(null);
 	const [assignProofFileName, setAssignProofFileName] = useState<string | null>(null);
-	const [allocations, setAllocations] = useState<Record<number, string>>({});
-	const [receiptDialogPayment, setReceiptDialogPayment] = useState<PaymentResponse | null>(null);
 
-	const [refundDialogPayment, setRefundDialogPayment] = useState<PaymentResponse | null>(null);
+	const [invoiceMenu, setInvoiceMenu] = useState<{ anchor: HTMLElement; invoice: InvoiceResponse } | null>(null);
+	const [paymentMenuAnchor, setPaymentMenuAnchor] = useState<HTMLElement | null>(null);
+	// The correction being made, and the payment picked for it inside its dialog.
+	const [paymentAction, setPaymentAction] = useState<PaymentAction | null>(null);
+	const [actionPaymentId, setActionPaymentId] = useState("");
+	const [cancelReason, setCancelReason] = useState("");
+	const [cancelApprovedBy, setCancelApprovedBy] = useState("");
 	const [refundInvoiceId, setRefundInvoiceId] = useState("");
 	const [refundAmount, setRefundAmount] = useState("");
 	const [refundReason, setRefundReason] = useState("");
+	const [refundStillOwed, setRefundStillOwed] = useState<"yes" | "no" | "">("");
 	const [refundApprovedBy, setRefundApprovedBy] = useState("");
 	const [refundProofFileReference, setRefundProofFileReference] = useState<string | null>(null);
 	const [refundProofFileName, setRefundProofFileName] = useState<string | null>(null);
@@ -147,6 +152,9 @@ export function StudentFeesPanel({ studentEnrollmentId, academicYearId, schoolCl
 		listPayments(studentEnrollmentId)
 			.then(setPayments)
 			.catch((err) => setError(err instanceof ApiError ? err.message : "Failed to load payment history"));
+		listRefunds(studentEnrollmentId)
+			.then(setRefunds)
+			.catch((err) => setError(err instanceof ApiError ? err.message : "Failed to load refunds"));
 	}
 
 	useEffect(refresh, [studentEnrollmentId]);
@@ -159,6 +167,18 @@ export function StudentFeesPanel({ studentEnrollmentId, academicYearId, schoolCl
 		listFeeCategories().then(setCategories).catch(() => {});
 		listFeeApprovers().then(setFeeApprovers).catch(() => {});
 	}, [academicYearId, schoolClassId]);
+
+	const autoOpenedAssign = useRef(false);
+	useEffect(() => {
+		if (openAssignOnLoad && !autoOpenedAssign.current && feeStructures.length > 0) {
+			autoOpenedAssign.current = true;
+			setAssignDialogOpen(true);
+		}
+	}, [openAssignOnLoad, feeStructures]);
+
+	useEffect(() => {
+		setDialogError(null);
+	}, [assignDialogOpen, invoiceDialogAssignment, paymentAction, adjustmentDialogInvoice, waiverDialogInvoice]);
 
 	function structureFor(id: number): FeeStructureResponse | undefined {
 		return feeStructures.find((s) => s.id === id);
@@ -175,7 +195,7 @@ export function StudentFeesPanel({ studentEnrollmentId, academicYearId, schoolCl
 			setReference(uploaded.reference);
 			setName(file.name);
 		} catch (err) {
-			setError(err instanceof ApiError ? err.message : "Failed to upload proof");
+			setDialogError(err instanceof ApiError ? err.message : "Failed to upload proof");
 		}
 	}
 
@@ -221,7 +241,7 @@ export function StudentFeesPanel({ studentEnrollmentId, academicYearId, schoolCl
 			setAssignDialogOpen(false);
 			refresh();
 		} catch (err) {
-			setError(err instanceof ApiError ? err.message : "Failed to assign fee");
+			setDialogError(err instanceof ApiError ? err.message : "Failed to assign fee");
 		} finally {
 			setSubmitting(false);
 		}
@@ -237,7 +257,7 @@ export function StudentFeesPanel({ studentEnrollmentId, academicYearId, schoolCl
 			setInstallmentId("");
 			refresh();
 		} catch (err) {
-			setError(err instanceof ApiError ? err.message : "Failed to generate invoice");
+			setDialogError(err instanceof ApiError ? err.message : "Failed to generate invoice");
 		} finally {
 			setSubmitting(false);
 		}
@@ -248,105 +268,100 @@ export function StudentFeesPanel({ studentEnrollmentId, academicYearId, schoolCl
 	const totalOutstanding = invoices.reduce((sum, invoice) => sum + invoice.outstanding, 0);
 	const overdueCount = invoices.filter((invoice) => invoice.outstanding > 0 && invoice.dueDate < today()).length;
 
-	const allocatedTotal = Object.values(allocations).reduce((sum, value) => sum + (Number(value) || 0), 0);
-	const allocationsMatch = Math.abs(allocatedTotal - (Number(paymentAmount) || 0)) < 0.005;
-
-	function openPaymentDialog() {
-		setPaymentAmount("");
-		setPaymentMethod("CASH");
-		setPaymentDate(today());
-		setPaymentRemarks("");
-		setPaymentReference("");
-		setPaymentBankName("");
-		setAllocations({});
-		setPaymentDialogOpen(true);
-	}
-
-	function toggleInvoiceAllocation(invoice: InvoiceResponse, checked: boolean) {
-		setAllocations((prev) => {
-			const next = { ...prev };
-			if (checked) {
-				next[invoice.id] = String(invoice.outstanding);
-			} else {
-				delete next[invoice.id];
-			}
-			return next;
-		});
-	}
-
-	async function handleRecordPayment(event: FormEvent) {
-		event.preventDefault();
-		if (!allocationsMatch || Object.keys(allocations).length === 0) return;
-		setSubmitting(true);
+	async function handleDownloadReceipt(payment: PaymentResponse) {
 		try {
-			const entries: AllocationEntry[] = Object.entries(allocations).map(([invoiceId, amount]) => ({
-				invoiceId: Number(invoiceId),
-				amount: Number(amount),
-			}));
-			const payment = await recordPayment({
-				academicYearId,
-				paymentReference: paymentMethod === "CASH" ? null : paymentReference || null,
-				paymentBankName: paymentMethod === "CHEQUE" ? paymentBankName || null : null,
-				amount: Number(paymentAmount),
-				paymentMethod,
-				paymentDate,
-				remarks: paymentRemarks || null,
-				allocations: entries,
-			});
-			setPaymentDialogOpen(false);
-			setReceiptDialogPayment(payment);
-			refresh();
+			await downloadReceipt(payment.id, payment.receiptNumber);
 		} catch (err) {
-			setError(err instanceof ApiError ? err.message : "Failed to record payment");
-		} finally {
-			setSubmitting(false);
+			setError(err instanceof ApiError ? err.message : "Failed to download the receipt");
 		}
 	}
 
-	async function handleBounce(payment: PaymentResponse) {
-		setSubmitting(true);
-		try {
-			await bouncePayment(payment.id);
-			refresh();
-		} catch (err) {
-			setError(err instanceof ApiError ? err.message : "Failed to mark payment bounced");
-		} finally {
-			setSubmitting(false);
+	const canRefund = hasAnyPermission(["FEE_REFUND_APPROVE"]);
+	const canCancelPayment = hasAnyPermission(["FEE_PAYMENT_CANCEL"]);
+	const canCollect = hasAnyPermission(["FEE_COLLECT"]);
+
+	const canCorrectPayments = canRefund || canCancelPayment || canCollect;
+
+	const refundsOf = (payment: PaymentResponse) => refunds.filter((r) => r.paymentId === payment.id);
+	const refundedAmount = (payment: PaymentResponse) => refundsOf(payment).reduce((sum, r) => sum + Math.round(r.amount * 100), 0) / 100;
+
+	// Only a cleared payment with money left on it can be corrected, and only a cheque or bank transfer can bounce.
+	const clearedPayments = payments.filter((p) => p.status === "CLEARED" && refundedAmount(p) < p.amount);
+	const bounceablePayments = clearedPayments.filter((p) => p.paymentMethod === "CHEQUE" || p.paymentMethod === "BANK_TRANSFER");
+	const actionPayment = clearedPayments.find((p) => String(p.id) === actionPaymentId);
+
+	function paymentStatus(payment: PaymentResponse): { label: string; color: "success" | "error" | "warning" | "default" } {
+		const refunded = refundedAmount(payment);
+		if (payment.status === "CLEARED" && refunded > 0) {
+			return refunded >= payment.amount ? { label: "Refunded", color: "default" } : { label: "Partly refunded", color: "warning" };
 		}
+		return { label: PAYMENT_STATUS_LABEL[payment.status] ?? payment.status, color: PAYMENT_STATUS_COLOR[payment.status] ?? "default" };
 	}
 
-	function openRefundDialog(payment: PaymentResponse) {
+	function openPaymentAction(action: PaymentAction) {
+		setPaymentMenuAnchor(null);
+		setActionPaymentId("");
+		setCancelReason("");
+		setCancelApprovedBy("");
 		setRefundInvoiceId("");
 		setRefundAmount("");
 		setRefundReason("");
 		setRefundApprovedBy("");
+		setRefundStillOwed("");
 		setRefundProofFileReference(null);
 		setRefundProofFileName(null);
-		setRefundDialogPayment(payment);
+		setPaymentAction(action);
 	}
 
-	async function handleRefund(event: FormEvent) {
+	async function submitPaymentAction(event: FormEvent, action: (payment: PaymentResponse) => Promise<unknown>, failure: string) {
 		event.preventDefault();
-		if (!refundDialogPayment) return;
+		if (!actionPayment) return;
 		setSubmitting(true);
+		setDialogError(null);
 		try {
-			await recordRefund({
-				paymentId: refundDialogPayment.id,
-				invoiceId: Number(refundInvoiceId),
-				amount: Number(refundAmount),
-				reason: refundReason,
-				approvedBy: Number(refundApprovedBy),
-				refundDate: today(),
-				proofFileReference: refundProofFileReference,
-				proofFileName: refundProofFileName,
-			});
-			setRefundDialogPayment(null);
+			await action(actionPayment);
+			setPaymentAction(null);
 			refresh();
 		} catch (err) {
-			setError(err instanceof ApiError ? err.message : "Failed to record refund");
+			setDialogError(err instanceof ApiError ? err.message : failure);
 		} finally {
 			setSubmitting(false);
 		}
+	}
+
+	const handleBounce = (event: FormEvent) => submitPaymentAction(event, (payment) => bouncePayment(payment.id), "Failed to mark payment bounced");
+
+	const handleCancelPayment = (event: FormEvent) =>
+		submitPaymentAction(event, (payment) => cancelPayment(payment.id, cancelReason, Number(cancelApprovedBy)), "Failed to cancel payment");
+
+	const handleRefund = (event: FormEvent) =>
+		submitPaymentAction(
+			event,
+			(payment) =>
+				recordRefund({
+					paymentId: payment.id,
+					invoiceId: Number(refundInvoiceId),
+					amount: Number(refundAmount),
+					reason: refundReason,
+					approvedBy: Number(refundApprovedBy),
+					refundDate: today(),
+					stillOwed: refundStillOwed === "yes",
+					proofFileReference: refundProofFileReference,
+					proofFileName: refundProofFileName,
+				}),
+			"Failed to record refund",
+		);
+
+	function paymentSelect(options: PaymentResponse[]) {
+		return (
+			<TextField select label="Payment" value={actionPaymentId} onChange={(e) => setActionPaymentId(e.target.value)} required fullWidth>
+				{options.map((payment) => (
+					<MenuItem key={payment.id} value={String(payment.id)}>
+						{payment.receiptNumber} · {payment.paymentDate} · {paymentMethodLabel(payment.paymentMethod)} · {currency(payment.amount)}
+					</MenuItem>
+				))}
+			</TextField>
+		);
 	}
 
 	function openAdjustmentDialog(invoice: InvoiceResponse) {
@@ -375,7 +390,7 @@ export function StudentFeesPanel({ studentEnrollmentId, academicYearId, schoolCl
 			setAdjustmentDialogInvoice(null);
 			refresh();
 		} catch (err) {
-			setError(err instanceof ApiError ? err.message : "Failed to record adjustment");
+			setDialogError(err instanceof ApiError ? err.message : "Failed to record adjustment");
 		} finally {
 			setSubmitting(false);
 		}
@@ -407,14 +422,12 @@ export function StudentFeesPanel({ studentEnrollmentId, academicYearId, schoolCl
 			setWaiverDialogInvoice(null);
 			refresh();
 		} catch (err) {
-			setError(err instanceof ApiError ? err.message : "Failed to record waiver");
+			setDialogError(err instanceof ApiError ? err.message : "Failed to record waiver");
 		} finally {
 			setSubmitting(false);
 		}
 	}
 
-	const canRefund = hasAnyPermission(["FEE_REFUND_APPROVE"]);
-	const canBounce = hasAnyPermission(["FEE_COLLECT"]);
 	const canAdjust = hasAnyPermission(["FEE_ADJUSTMENT_MANAGE"]);
 	const canWaive = hasAnyPermission(["FEE_WAIVER_APPROVE"]);
 
@@ -425,79 +438,12 @@ export function StudentFeesPanel({ studentEnrollmentId, academicYearId, schoolCl
 			<Paper sx={{ p: 3 }}>
 				<Stack spacing={2}>
 					<Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-						<Typography variant="h6">Fee assignments</Typography>
-						<Button size="small" startIcon={<AddIcon />} onClick={() => setAssignDialogOpen(true)} disabled={feeStructures.length === 0}>
-							Assign fee
-						</Button>
-					</Box>
-
-					{feeStructures.length === 0 && (
-						<Alert severity="info">No fee structures exist for this student's class/year yet — add one under Fee structures first.</Alert>
-					)}
-
-					{transportTotal > 0 && (
-						<Stack direction="row" spacing={1}>
-							<Chip size="small" variant="outlined" label={`Tuition & other: ${currency(generalTotal)}`} />
-							<Chip size="small" variant="outlined" color="info" label={`Transport: ${currency(transportTotal)}`} />
-						</Stack>
-					)}
-
-					{assignments.length > 0 && (
-						<TableContainer>
-							<Table size="small">
-								<TableHead>
-									<TableRow>
-										<TableCell>Structure</TableCell>
-										<TableCell>Frequency</TableCell>
-										<TableCell>Base</TableCell>
-										<TableCell>Discount</TableCell>
-										<TableCell>Effective</TableCell>
-										<TableCell>Status</TableCell>
-										<TableCell />
-									</TableRow>
-								</TableHead>
-								<TableBody>
-									{assignments.map((assignment) => (
-										<TableRow key={assignment.id}>
-											<TableCell>
-											{(() => {
-												const structure = structureFor(assignment.feeStructureId);
-												return structure ? categoryName(structure.feeCategoryId) : `Structure #${assignment.feeStructureId}`;
-											})()}
-											{isTransport(assignment.feeStructureId) && <Chip label="Transport" size="small" color="info" sx={{ ml: 1 }} />}
-										</TableCell>
-											<TableCell>{PAYMENT_FREQUENCY_LABEL[assignment.paymentFrequency] ?? "—"}</TableCell>
-											<TableCell>{assignment.baseAmount}</TableCell>
-											<TableCell>{assignment.discountAmount ?? "—"}</TableCell>
-											<TableCell>{assignment.effectiveAmount}</TableCell>
-											<TableCell>
-												<Chip
-													label={ASSIGNMENT_STATUS_LABEL[assignment.status] ?? assignment.status}
-													color={ASSIGNMENT_STATUS_COLOR[assignment.status] ?? "default"}
-													size="small"
-												/>
-											</TableCell>
-											<TableCell>
-												<Button size="small" onClick={() => setInvoiceDialogAssignment(assignment)}>
-													Generate invoice
-												</Button>
-											</TableCell>
-										</TableRow>
-									))}
-								</TableBody>
-							</Table>
-						</TableContainer>
-					)}
-				</Stack>
-			</Paper>
-
-			<Paper sx={{ p: 3 }}>
-				<Stack spacing={2}>
-					<Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
 						<Typography variant="h6">Invoices</Typography>
-						<Button size="small" startIcon={<AddIcon />} onClick={openPaymentDialog} disabled={outstandingInvoices.length === 0}>
+						<Can anyOf={["FEE_COLLECT"]}>
+<Button size="small" startIcon={<AddIcon />} onClick={onRecordPayment} disabled={outstandingInvoices.length === 0}>
 							Record payment
 						</Button>
+</Can>
 					</Box>
 
 					{invoices.length === 0 && <Alert severity="info">No invoices generated yet.</Alert>}
@@ -555,25 +501,22 @@ export function StudentFeesPanel({ studentEnrollmentId, academicYearId, schoolCl
 											<TableCell>{currency(invoice.outstanding)}</TableCell>
 											<TableCell>
 												<Chip
-													label={INVOICE_STATUS_LABEL[invoice.status] ?? invoice.status}
-													color={INVOICE_STATUS_COLOR[invoice.status] ?? "default"}
+													// Fully refunded or waived: "Paid" would be wrong, as no money is held for it.
+													label={invoice.totalAmount <= 0 ? "Nothing due" : (INVOICE_STATUS_LABEL[invoice.status] ?? invoice.status)}
+													color={invoice.totalAmount <= 0 ? "default" : (INVOICE_STATUS_COLOR[invoice.status] ?? "default")}
 													size="small"
 												/>
 											</TableCell>
 											{(canAdjust || canWaive) && (
-												<TableCell>
-													<Stack direction="row" spacing={1}>
-														<Can anyOf={["FEE_ADJUSTMENT_MANAGE"]}>
-															<Button size="small" onClick={() => openAdjustmentDialog(invoice)}>
-																Adjust
-															</Button>
-														</Can>
-														<Can anyOf={["FEE_WAIVER_APPROVE"]}>
-															<Button size="small" onClick={() => openWaiverDialog(invoice)} disabled={invoice.outstanding <= 0}>
-																Waive
-															</Button>
-														</Can>
-													</Stack>
+												<TableCell align="right" padding="checkbox">
+													<IconButton
+														size="small"
+														aria-label={`Actions for ${invoice.invoiceNumber}`}
+														aria-haspopup="menu"
+														onClick={(e) => setInvoiceMenu({ anchor: e.currentTarget, invoice })}
+													>
+														<MoreVertIcon fontSize="small" />
+													</IconButton>
 												</TableCell>
 											)}
 										</TableRow>
@@ -587,11 +530,89 @@ export function StudentFeesPanel({ studentEnrollmentId, academicYearId, schoolCl
 
 			<Paper sx={{ p: 3 }}>
 				<Stack spacing={2}>
-					<Typography variant="h6">Payment history</Typography>
+					<Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+						<Typography variant="h6">Fee assignments</Typography>
+						<Can anyOf={["FEE_ASSIGNMENT_MANAGE"]}>
+<Button size="small" startIcon={<AddIcon />} onClick={() => setAssignDialogOpen(true)} disabled={feeStructures.length === 0}>
+							Assign fee
+						</Button>
+</Can>
+					</Box>
 
-					{payments.length === 0 && <Alert severity="info">No payments recorded yet.</Alert>}
+					{feeStructures.length === 0 && (
+						<Alert severity="info">No fee structures exist for this student's class/year yet — add one under Fee structures first.</Alert>
+					)}
 
-					{payments.length > 0 && (
+					{transportTotal > 0 && (
+						<Stack direction="row" spacing={1}>
+							<Chip size="small" variant="outlined" label={`Tuition & other: ${currency(generalTotal)}`} />
+							<Chip size="small" variant="outlined" color="info" label={`Transport: ${currency(transportTotal)}`} />
+						</Stack>
+					)}
+
+					{assignments.length > 0 && (
+						<TableContainer>
+							<Table size="small">
+								<TableHead>
+									<TableRow>
+										<TableCell>Structure</TableCell>
+										<TableCell>Frequency</TableCell>
+										<TableCell>Base</TableCell>
+										<TableCell>Discount</TableCell>
+										<TableCell>Effective</TableCell>
+										<TableCell>Status</TableCell>
+										<TableCell />
+									</TableRow>
+								</TableHead>
+								<TableBody>
+									{assignments.map((assignment) => (
+										<TableRow key={assignment.id}>
+											<TableCell>
+											{(() => {
+												const structure = structureFor(assignment.feeStructureId);
+												return structure ? categoryName(structure.feeCategoryId) : `Structure #${assignment.feeStructureId}`;
+											})()}
+											{isTransport(assignment.feeStructureId) && <Chip label="Transport" size="small" color="info" sx={{ ml: 1 }} />}
+										</TableCell>
+											<TableCell>{PAYMENT_FREQUENCY_LABEL[assignment.paymentFrequency] ?? "—"}</TableCell>
+											<TableCell>{assignment.baseAmount}</TableCell>
+											<TableCell>{assignment.discountAmount ?? "—"}</TableCell>
+											<TableCell>{assignment.effectiveAmount}</TableCell>
+											<TableCell>
+												<Chip
+													label={ASSIGNMENT_STATUS_LABEL[assignment.status] ?? assignment.status}
+													color={ASSIGNMENT_STATUS_COLOR[assignment.status] ?? "default"}
+													size="small"
+												/>
+											</TableCell>
+											<TableCell>
+												<Can anyOf={["FEE_INVOICE_MANAGE"]}>
+<Button size="small" onClick={() => setInvoiceDialogAssignment(assignment)}>
+													Generate invoice
+												</Button>
+</Can>
+											</TableCell>
+										</TableRow>
+									))}
+								</TableBody>
+							</Table>
+						</TableContainer>
+					)}
+				</Stack>
+			</Paper>
+
+			{payments.length > 0 && (
+				<Paper sx={{ p: 3 }}>
+					<Stack spacing={2}>
+						<Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+							<Typography variant="h6">Payment history</Typography>
+							{canCorrectPayments && (
+								<IconButton aria-label="Payment actions" aria-haspopup="menu" onClick={(e) => setPaymentMenuAnchor(e.currentTarget)}>
+									<MoreVertIcon />
+								</IconButton>
+							)}
+						</Box>
+
 						<TableContainer>
 							<Table size="small">
 								<TableHead>
@@ -602,52 +623,96 @@ export function StudentFeesPanel({ studentEnrollmentId, academicYearId, schoolCl
 										<TableCell>Reference</TableCell>
 										<TableCell>Amount</TableCell>
 										<TableCell>Status</TableCell>
-										{(canRefund || canBounce) && <TableCell />}
+										<TableCell />
 									</TableRow>
 								</TableHead>
 								<TableBody>
 									{payments.map((payment) => (
-										<TableRow key={payment.id}>
+										<Fragment key={payment.id}>
+										<TableRow>
 											<TableCell>{payment.receiptNumber}</TableCell>
 											<TableCell>{payment.paymentDate}</TableCell>
-											<TableCell>{payment.paymentMethod}</TableCell>
+											<TableCell>{paymentMethodLabel(payment.paymentMethod)}</TableCell>
 											<TableCell>{payment.paymentReference ? (payment.paymentBankName ? `${payment.paymentReference} · ${payment.paymentBankName}` : payment.paymentReference) : "—"}</TableCell>
 											<TableCell>{currency(payment.amount)}</TableCell>
 											<TableCell>
 												<Chip
-													label={PAYMENT_STATUS_LABEL[payment.status] ?? payment.status}
-													color={PAYMENT_STATUS_COLOR[payment.status] ?? "default"}
+													label={paymentStatus(payment).label}
+													color={paymentStatus(payment).color}
 													size="small"
 												/>
 											</TableCell>
-											{(canRefund || canBounce) && (
-												<TableCell>
-													<Stack direction="row" spacing={1}>
-														<Can anyOf={["FEE_REFUND_APPROVE"]}>
-															<Button size="small" onClick={() => openRefundDialog(payment)} disabled={payment.status === "BOUNCED"}>
-																Refund
-															</Button>
-														</Can>
-														<Can anyOf={["FEE_COLLECT"]}>
-															<Button size="small" color="error" onClick={() => handleBounce(payment)} disabled={payment.status === "BOUNCED"}>
-																Mark bounced
-															</Button>
-														</Can>
-													</Stack>
-												</TableCell>
-											)}
+											<TableCell align="right" sx={{ whiteSpace: "nowrap" }}>
+												<Button size="small" onClick={() => handleDownloadReceipt(payment)}>
+													Receipt
+												</Button>
+											</TableCell>
 										</TableRow>
+										{refundsOf(payment).map((refund) => (
+											<TableRow key={`refund-${refund.id}`}>
+												<TableCell sx={{ pl: 4, color: "text.secondary" }}>↳ Refund</TableCell>
+												<TableCell>{refund.refundDate}</TableCell>
+												<TableCell colSpan={2} sx={{ color: "text.secondary" }}>{refund.reason}</TableCell>
+												<TableCell sx={{ color: colors.bad }}>−{currency(refund.amount)}</TableCell>
+												<TableCell colSpan={2} />
+											</TableRow>
+										))}
+										</Fragment>
 									))}
 								</TableBody>
 							</Table>
 						</TableContainer>
-					)}
-				</Stack>
-			</Paper>
+					</Stack>
+				</Paper>
+			)}
+
+			<Menu anchorEl={invoiceMenu?.anchor} open={invoiceMenu !== null} onClose={() => setInvoiceMenu(null)}>
+				{canAdjust && (
+					<MenuItem
+						onClick={() => {
+							if (invoiceMenu) openAdjustmentDialog(invoiceMenu.invoice);
+							setInvoiceMenu(null);
+						}}
+					>
+						Adjust
+					</MenuItem>
+				)}
+				{canWaive && (
+					<MenuItem
+						disabled={!invoiceMenu || invoiceMenu.invoice.outstanding <= 0}
+						onClick={() => {
+							if (invoiceMenu) openWaiverDialog(invoiceMenu.invoice);
+							setInvoiceMenu(null);
+						}}
+					>
+						Waive
+					</MenuItem>
+				)}
+			</Menu>
+
+			{/* Corrections: the payment is picked inside the dialog, so the rows themselves stay read-only. */}
+			<Menu anchorEl={paymentMenuAnchor} open={paymentMenuAnchor !== null} onClose={() => setPaymentMenuAnchor(null)}>
+				{canRefund && (
+					<MenuItem onClick={() => openPaymentAction("refund")} disabled={clearedPayments.length === 0}>
+						<ListItemText primary="Refund" secondary="Money was given back to the parent" />
+					</MenuItem>
+				)}
+				{canCancelPayment && (
+					<MenuItem onClick={() => openPaymentAction("cancel")} disabled={clearedPayments.length === 0}>
+						<ListItemText primary="Cancel payment" secondary="It was entered by mistake" />
+					</MenuItem>
+				)}
+				{canCollect && (
+					<MenuItem onClick={() => openPaymentAction("bounce")} disabled={bounceablePayments.length === 0}>
+						<ListItemText primary="Mark bounced" secondary="The bank did not clear a cheque or transfer" />
+					</MenuItem>
+				)}
+			</Menu>
 
 			<Dialog open={assignDialogOpen} onClose={() => setAssignDialogOpen(false)} component="form" onSubmit={handleAssign} fullWidth maxWidth="xs">
 				<DialogTitle>Assign fee</DialogTitle>
 				<DialogContent>
+					{dialogError && <DialogErrorAlert>{dialogError}</DialogErrorAlert>}
 					<Stack spacing={2} sx={{ mt: 1 }}>
 						<TextField select label="Fee structure" value={feeStructureId} onChange={(e) => setFeeStructureId(e.target.value)} required fullWidth>
 							{feeStructures.map((structure) => (
@@ -721,6 +786,7 @@ export function StudentFeesPanel({ studentEnrollmentId, academicYearId, schoolCl
 			<Dialog open={invoiceDialogAssignment !== null} onClose={() => setInvoiceDialogAssignment(null)} component="form" onSubmit={handleGenerateInvoice} fullWidth maxWidth="xs">
 				<DialogTitle>Generate invoice</DialogTitle>
 				<DialogContent>
+					{dialogError && <DialogErrorAlert>{dialogError}</DialogErrorAlert>}
 					<TextField
 						select
 						label="Installment"
@@ -745,106 +811,12 @@ export function StudentFeesPanel({ studentEnrollmentId, academicYearId, schoolCl
 				</DialogActions>
 			</Dialog>
 
-			<Dialog open={paymentDialogOpen} onClose={() => setPaymentDialogOpen(false)} component="form" onSubmit={handleRecordPayment} fullWidth maxWidth="sm">
-				<DialogTitle>Record payment</DialogTitle>
+			<Dialog open={paymentAction === "refund"} onClose={() => setPaymentAction(null)} component="form" onSubmit={handleRefund} fullWidth maxWidth="xs">
+				<DialogTitle>Refund a payment</DialogTitle>
 				<DialogContent>
+					{dialogError && <DialogErrorAlert>{dialogError}</DialogErrorAlert>}
 					<Stack spacing={2} sx={{ mt: 1 }}>
-						<Box sx={{ display: "flex", gap: 2 }}>
-							<TextField label="Amount" type="number" value={paymentAmount} onChange={(e) => setPaymentAmount(e.target.value)} required fullWidth />
-							<TextField select label="Method" value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value)} required fullWidth>
-								{PAYMENT_METHODS.map((method) => (
-									<MenuItem key={method} value={method}>
-										{method}
-									</MenuItem>
-								))}
-							</TextField>
-						</Box>
-						{PAYMENT_REFERENCE_LABEL[paymentMethod] && (
-							<TextField
-								label={PAYMENT_REFERENCE_LABEL[paymentMethod]}
-								value={paymentReference}
-								onChange={(e) => setPaymentReference(e.target.value)}
-								fullWidth
-							/>
-						)}
-						{paymentMethod === "CHEQUE" && (
-							<TextField label="Bank name" value={paymentBankName} onChange={(e) => setPaymentBankName(e.target.value)} fullWidth />
-						)}
-						<TextField
-							label="Payment date"
-							type="date"
-							value={paymentDate}
-							onChange={(e) => setPaymentDate(e.target.value)}
-							required
-							slotProps={{ inputLabel: { shrink: true } }}
-							fullWidth
-						/>
-						<TextField label="Remarks" value={paymentRemarks} onChange={(e) => setPaymentRemarks(e.target.value)} fullWidth />
-
-						<Divider />
-						<Typography variant="subtitle2">Allocate to outstanding invoices</Typography>
-						{outstandingInvoices.map((invoice) => (
-							<Box key={invoice.id} sx={{ display: "flex", gap: 2, alignItems: "center" }}>
-								<Checkbox
-									checked={invoice.id in allocations}
-									onChange={(e) => toggleInvoiceAllocation(invoice, e.target.checked)}
-								/>
-								<Typography sx={{ flex: 1 }}>
-									{invoice.invoiceNumber} (outstanding {invoice.outstanding})
-								</Typography>
-								<TextField
-									label="Allocate"
-									type="number"
-									size="small"
-									value={allocations[invoice.id] ?? ""}
-									disabled={!(invoice.id in allocations)}
-									onChange={(e) => setAllocations((prev) => ({ ...prev, [invoice.id]: e.target.value }))}
-									sx={{ width: 140 }}
-								/>
-							</Box>
-						))}
-
-						{!allocationsMatch && (
-							<Alert severity="warning">
-								Allocated {allocatedTotal}, must equal the payment amount ({paymentAmount || 0}).
-							</Alert>
-						)}
-					</Stack>
-				</DialogContent>
-				<DialogActions>
-					<Button onClick={() => setPaymentDialogOpen(false)}>Cancel</Button>
-					<Button type="submit" variant="contained" disabled={submitting || !allocationsMatch || Object.keys(allocations).length === 0}>
-						Record
-					</Button>
-				</DialogActions>
-			</Dialog>
-
-			<Dialog open={receiptDialogPayment !== null} onClose={() => setReceiptDialogPayment(null)} fullWidth maxWidth="xs">
-				<DialogTitle>Payment recorded</DialogTitle>
-				<DialogContent>
-					<Stack spacing={1.5} sx={{ mt: 1 }}>
-						<Typography variant="body2" color="text.secondary">
-							Receipt number
-						</Typography>
-						<Typography variant="h5" sx={{ fontFamily: "monospace" }}>
-							{receiptDialogPayment?.receiptNumber}
-						</Typography>
-						<Typography variant="body2" color="text.secondary">
-							{receiptDialogPayment && currency(receiptDialogPayment.amount)} via {receiptDialogPayment?.paymentMethod}
-						</Typography>
-					</Stack>
-				</DialogContent>
-				<DialogActions>
-					<Button variant="contained" onClick={() => setReceiptDialogPayment(null)}>
-						Done
-					</Button>
-				</DialogActions>
-			</Dialog>
-
-			<Dialog open={refundDialogPayment !== null} onClose={() => setRefundDialogPayment(null)} component="form" onSubmit={handleRefund} fullWidth maxWidth="xs">
-				<DialogTitle>Refund payment {refundDialogPayment?.receiptNumber}</DialogTitle>
-				<DialogContent>
-					<Stack spacing={2} sx={{ mt: 1 }}>
+						{paymentSelect(clearedPayments)}
 						<TextField select label="Invoice" value={refundInvoiceId} onChange={(e) => setRefundInvoiceId(e.target.value)} required fullWidth>
 							{invoices.map((invoice) => (
 								<MenuItem key={invoice.id} value={invoice.id}>
@@ -853,6 +825,14 @@ export function StudentFeesPanel({ studentEnrollmentId, academicYearId, schoolCl
 							))}
 						</TextField>
 						<TextField label="Amount" type="number" value={refundAmount} onChange={(e) => setRefundAmount(e.target.value)} required fullWidth />
+						<FormControl required>
+							<FormLabel id="refund-still-owed">Does the student still owe this amount?</FormLabel>
+							<RadioGroup aria-labelledby="refund-still-owed" value={refundStillOwed} onChange={(e) => setRefundStillOwed(e.target.value as "yes" | "no")}>
+								<FormControlLabel value="no" disabled={!canAdjust} control={<Radio size="small" />} label="No, reduce the invoice by it" />
+								<FormControlLabel value="yes" control={<Radio size="small" />} label="Yes, they will pay it again" />
+							</RadioGroup>
+							{!canAdjust && <FormHelperText>Reducing the invoice needs permission to adjust invoices.</FormHelperText>}
+						</FormControl>
 						<TextField label="Reason" value={refundReason} onChange={(e) => setRefundReason(e.target.value)} required fullWidth />
 						<Autocomplete
 							options={feeApprovers}
@@ -872,9 +852,54 @@ export function StudentFeesPanel({ studentEnrollmentId, academicYearId, schoolCl
 					</Stack>
 				</DialogContent>
 				<DialogActions>
-					<Button onClick={() => setRefundDialogPayment(null)}>Cancel</Button>
-					<Button type="submit" variant="contained" disabled={submitting || !refundInvoiceId || !refundAmount || !refundReason || !refundApprovedBy}>
+					<Button onClick={() => setPaymentAction(null)}>Cancel</Button>
+					<Button type="submit" variant="contained" disabled={submitting || !actionPayment || !refundInvoiceId || !refundAmount || !refundReason || !refundApprovedBy || !refundStillOwed}>
 						Refund
+					</Button>
+				</DialogActions>
+			</Dialog>
+
+			<Dialog open={paymentAction === "bounce"} onClose={() => setPaymentAction(null)} component="form" onSubmit={handleBounce} fullWidth maxWidth="xs">
+				<DialogTitle>Mark a payment bounced</DialogTitle>
+				<DialogContent>
+					{dialogError && <DialogErrorAlert>{dialogError}</DialogErrorAlert>}
+					<Stack spacing={2} sx={{ mt: 1 }}>
+						<Alert severity="warning">The invoices it paid become unpaid again. This can't be undone.</Alert>
+						{paymentSelect(bounceablePayments)}
+					</Stack>
+				</DialogContent>
+				<DialogActions>
+					<Button onClick={() => setPaymentAction(null)}>Back</Button>
+					<Button type="submit" variant="contained" color="error" disabled={submitting || !actionPayment}>
+						Mark bounced
+					</Button>
+				</DialogActions>
+			</Dialog>
+
+			<Dialog open={paymentAction === "cancel"} onClose={() => setPaymentAction(null)} component="form" onSubmit={handleCancelPayment} fullWidth maxWidth="xs">
+				<DialogTitle>Cancel a payment</DialogTitle>
+				<DialogContent>
+					{dialogError && <DialogErrorAlert>{dialogError}</DialogErrorAlert>}
+					<Stack spacing={2} sx={{ mt: 1 }}>
+						<Alert severity="warning">
+							This reverses the payment in the books and marks the receipt cancelled. It does not return any money
+							{actionPayment?.paymentMethod === "ONLINE" ? " - an online (gateway) payment must be refunded through the gateway separately" : ""}. The receipt number is not reused.
+						</Alert>
+						{paymentSelect(clearedPayments)}
+						<TextField label="Reason" value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} required fullWidth slotProps={{ htmlInput: { maxLength: 500 } }} />
+						<Autocomplete
+							options={feeApprovers}
+							getOptionLabel={(a) => a.name}
+							value={approverFor(cancelApprovedBy)}
+							onChange={(_, value) => setCancelApprovedBy(value ? String(value.userId) : "")}
+							renderInput={(params) => <TextField {...params} label="Approved by" required />}
+						/>
+					</Stack>
+				</DialogContent>
+				<DialogActions>
+					<Button onClick={() => setPaymentAction(null)}>Back</Button>
+					<Button type="submit" variant="contained" color="error" disabled={submitting || !actionPayment || !cancelReason.trim() || !cancelApprovedBy}>
+						Cancel payment
 					</Button>
 				</DialogActions>
 			</Dialog>
@@ -882,6 +907,7 @@ export function StudentFeesPanel({ studentEnrollmentId, academicYearId, schoolCl
 			<Dialog open={adjustmentDialogInvoice !== null} onClose={() => setAdjustmentDialogInvoice(null)} component="form" onSubmit={handleAdjustment} fullWidth maxWidth="xs">
 				<DialogTitle>Adjust invoice {adjustmentDialogInvoice?.invoiceNumber}</DialogTitle>
 				<DialogContent>
+					{dialogError && <DialogErrorAlert>{dialogError}</DialogErrorAlert>}
 					<Stack spacing={2} sx={{ mt: 1 }}>
 						<Typography variant="caption" color="text.secondary">
 							Positive increases what's owed, negative decreases it (e.g. a billing error).
@@ -918,6 +944,7 @@ export function StudentFeesPanel({ studentEnrollmentId, academicYearId, schoolCl
 			<Dialog open={waiverDialogInvoice !== null} onClose={() => setWaiverDialogInvoice(null)} component="form" onSubmit={handleWaiver} fullWidth maxWidth="xs">
 				<DialogTitle>Waive invoice {waiverDialogInvoice?.invoiceNumber}</DialogTitle>
 				<DialogContent>
+					{dialogError && <DialogErrorAlert>{dialogError}</DialogErrorAlert>}
 					<Stack spacing={2} sx={{ mt: 1 }}>
 						<Typography variant="caption" color="text.secondary">
 							Forgives up to the outstanding balance ({waiverDialogInvoice && currency(waiverDialogInvoice.outstanding)}).

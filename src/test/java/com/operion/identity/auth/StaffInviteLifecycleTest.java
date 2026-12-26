@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.time.Instant;
 import java.util.List;
 
+import com.operion.authorization.OrganisationMembershipRepository;
 import com.operion.common.JpaConfig;
 import com.operion.common.MultiTenancyConfig;
 import com.operion.common.TenantContext;
@@ -50,14 +51,24 @@ class StaffInviteLifecycleTest {
 	private RefreshTokenRepository refreshTokenRepository;
 
 	@Autowired
+	private UserSessionRepository userSessionRepository;
+
+	@Autowired
+	private LoginEventRepository loginEventRepository;
+
+	@Autowired
 	private EmailOutboxRepository emailOutboxRepository;
+
+	@Autowired
+	private OrganisationMembershipRepository membershipRepository;
 
 	private StaffInviteService staffInviteService() {
 		// No EmailSender configured - same "no real mail transport in tests" stance as
 		// every other environment without provider keys set; sendBestEffort() degrades to
 		// a no-op FAILED outbox row rather than a real HTTP call.
-		return new StaffInviteService(staffInviteRepository, userRepository, organisationRepository, ENCODER,
-				new JwtService(TEST_SECRET, 480), new RefreshTokenService(refreshTokenRepository, ENCODER),
+		return new StaffInviteService(staffInviteRepository, userRepository, membershipRepository, organisationRepository, ENCODER,
+				new UserSessionService(userSessionRepository, loginEventRepository,
+						new RefreshTokenService(refreshTokenRepository, ENCODER), new JwtService(TEST_SECRET, 480)),
 				new EmailDeliveryService(List.of(), emailOutboxRepository), "http://localhost:5173");
 	}
 
@@ -97,9 +108,19 @@ class StaffInviteLifecycleTest {
 		LoginResult result = staffInviteService().claim(organisation.getSlug(), issued.rawToken(), "MyOwnPass123!");
 
 		assertThat(result.organisationId()).isEqualTo(organisation.getId());
+		TenantContext.set(organisation.getId(), null);
 		User user = userRepository.findByEmail("claimant@staff-invite.test").orElseThrow();
 		assertThat(user.getStatus()).isEqualTo(UserStatus.ACTIVE);
 		assertThat(ENCODER.matches("MyOwnPass123!", user.getPasswordHash())).isTrue();
+		// the claim signs the user in: a live session bound to the access token, and a SUCCESS login event for it
+		Long sessionId = new JwtService(TEST_SECRET, 480).decodeToPrincipal(result.token()).sessionId();
+		assertThat(sessionId).isNotNull();
+		assertThat(userSessionRepository.findByIdAndUserId(sessionId, user.getId())).hasValueSatisfying(session -> assertThat(session.isRevoked()).isFalse());
+		assertThat(loginEventRepository.findByOrganisationIdAndUserIdOrderByCreatedAtDesc(organisation.getId(), user.getId()))
+				.singleElement().satisfies(event -> {
+					assertThat(event.getOutcome()).isEqualTo(LoginOutcome.SUCCESS);
+					assertThat(event.getSessionId()).isEqualTo(sessionId);
+				});
 
 		TenantContext.set(organisation.getId(), null);
 		assertThat(staffInviteRepository.findById(issued.inviteId()).orElseThrow().getStatus()).isEqualTo(StaffInviteStatus.CLAIMED);

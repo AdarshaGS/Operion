@@ -1,5 +1,8 @@
 package com.operion.student.api;
 
+import com.operion.authorization.CampusScope;
+import com.operion.common.EnumParam;
+import jakarta.validation.Valid;
 import java.util.List;
 
 import com.operion.authorization.RequirePermission;
@@ -37,20 +40,22 @@ public class TransferRequestController {
 	private final StudentEnrollmentRepository studentEnrollmentRepository;
 	private final TransferRequestRepository transferRequestRepository;
 	private final CampusRepository campusRepository;
+	private final CampusScope campusScope;
 
 	public TransferRequestController(TransferRequestService transferRequestService, StudentRepository studentRepository,
 			StudentEnrollmentRepository studentEnrollmentRepository, TransferRequestRepository transferRequestRepository,
-			CampusRepository campusRepository) {
+			CampusRepository campusRepository, CampusScope campusScope) {
 		this.transferRequestService = transferRequestService;
 		this.studentRepository = studentRepository;
 		this.studentEnrollmentRepository = studentEnrollmentRepository;
 		this.transferRequestRepository = transferRequestRepository;
 		this.campusRepository = campusRepository;
+		this.campusScope = campusScope;
 	}
 
 	@PostMapping("/api/v1/students/{studentId}/transfer-requests")
 	@RequirePermission("STUDENT_TRANSFER_MANAGE")
-	public TransferRequestResponse raise(@PathVariable Long studentId, @RequestBody RaiseTransferRequestRequest request) {
+	public TransferRequestResponse raise(@PathVariable Long studentId, @Valid @RequestBody RaiseTransferRequestRequest request) {
 		Student student = findStudent(studentId);
 		StudentEnrollment currentEnrollment = studentEnrollmentRepository.findByStudentIdAndCurrentTrue(studentId)
 				.orElseThrow(() -> new IllegalStateException("Student " + studentId + " has no current enrollment to transfer from"));
@@ -65,7 +70,7 @@ public class TransferRequestController {
 	 * org-wide inbox, e.g. all pending requests awaiting a decision. At least one must be given. */
 	@GetMapping("/api/v1/transfer-requests")
 	public List<TransferRequestResponse> list(@RequestParam(required = false) Long studentId, @RequestParam(required = false) String status) {
-		TransferRequestStatus parsedStatus = status != null ? TransferRequestStatus.valueOf(status) : null;
+		TransferRequestStatus parsedStatus = status != null ? EnumParam.parse(TransferRequestStatus.class, status) : null;
 		List<TransferRequest> requests;
 		if (studentId != null && parsedStatus != null) {
 			requests = transferRequestRepository.findByStudentIdAndStatus(studentId, parsedStatus);
@@ -76,7 +81,7 @@ public class TransferRequestController {
 		} else {
 			throw new IllegalArgumentException("studentId or status must be provided");
 		}
-		return requests.stream().map(TransferRequestResponse::from).toList();
+		return requests.stream().filter(this::involvesAllowedCampus).map(TransferRequestResponse::from).toList();
 	}
 
 	@PostMapping("/api/v1/transfer-requests/{id}/approve")
@@ -91,6 +96,11 @@ public class TransferRequestController {
 		return TransferRequestResponse.from(transferRequestService.reject(findTransferRequest(id), TenantContext.getActorId()));
 	}
 
+	/** Both the sending and the receiving campus deal with a transfer. */
+	private boolean involvesAllowedCampus(TransferRequest request) {
+		return campusScope.allows(request.getFromCampus().getId()) || campusScope.allows(request.getToCampus().getId());
+	}
+
 	private Student findStudent(Long id) {
 		return studentRepository.findById(id).orElseThrow(() -> new IllegalArgumentException("No student with id " + id));
 	}
@@ -100,6 +110,7 @@ public class TransferRequestController {
 	}
 
 	private TransferRequest findTransferRequest(Long id) {
-		return transferRequestRepository.findById(id).orElseThrow(() -> new IllegalArgumentException("No transfer request with id " + id));
+		return transferRequestRepository.findById(id).filter(this::involvesAllowedCampus)
+				.orElseThrow(() -> new IllegalArgumentException("No transfer request with id " + id));
 	}
 }

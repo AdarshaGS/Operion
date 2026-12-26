@@ -18,6 +18,7 @@ import TableRow from "@mui/material/TableRow";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import AddIcon from "@mui/icons-material/Add";
+import { Can } from "../../auth/Can";
 import { ApiError } from "../../api/client";
 import {
 	changeGradeLevelStatus,
@@ -69,6 +70,7 @@ function GradeLevelFormFields({ value, onChange }: { value: GradeLevelFormState;
 export function GradeLevelsPanel() {
 	const [gradeLevels, setGradeLevels] = useState<GradeLevelResponse[]>([]);
 	const [error, setError] = useState<string | null>(null);
+	const [loaded, setLoaded] = useState(false);
 	const [dialogOpen, setDialogOpen] = useState(false);
 	const [form, setForm] = useState<GradeLevelFormState>(EMPTY_FORM);
 	const [editTarget, setEditTarget] = useState<GradeLevelResponse | null>(null);
@@ -77,7 +79,10 @@ export function GradeLevelsPanel() {
 
 	function refresh() {
 		listGradeLevels()
-			.then((levels) => setGradeLevels(levels.sort((a, b) => a.sequenceOrder - b.sequenceOrder)))
+			.then((levels) => {
+				setGradeLevels(levels.sort((a, b) => a.sequenceOrder - b.sequenceOrder));
+				setLoaded(true);
+			})
 			.catch((err) => setError(err instanceof ApiError ? err.message : "Failed to load grade levels"));
 	}
 
@@ -136,13 +141,16 @@ export function GradeLevelsPanel() {
 			<Stack spacing={2}>
 				<Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
 					<Typography variant="h6">Grade levels</Typography>
-					<Button size="small" startIcon={<AddIcon />} onClick={() => setDialogOpen(true)}>
-						Add grade level
-					</Button>
+					<Can anyOf={["GRADE_LEVEL_MANAGE"]}>
+						<Button size="small" startIcon={<AddIcon />} onClick={() => setDialogOpen(true)}>
+							Add grade level
+						</Button>
+					</Can>
 				</Box>
 
 				{error && <Alert severity="error">{error}</Alert>}
 
+				{loaded && (
 				<TableContainer>
 					<Table size="small">
 						<TableHead>
@@ -164,18 +172,21 @@ export function GradeLevelsPanel() {
 										<Chip label={level.status} size="small" />
 									</TableCell>
 									<TableCell>
-										<Button size="small" onClick={() => openEdit(level)}>
-											Edit
-										</Button>
-										<Button size="small" onClick={() => handleToggleStatus(level)}>
-											{level.status === "ACTIVE" ? "Deactivate" : "Reactivate"}
-										</Button>
+										<Can anyOf={["GRADE_LEVEL_MANAGE"]}>
+											<Button size="small" onClick={() => openEdit(level)}>
+												Edit
+											</Button>
+											<Button size="small" onClick={() => handleToggleStatus(level)}>
+												{level.status === "ACTIVE" ? "Deactivate" : "Reactivate"}
+											</Button>
+										</Can>
 									</TableCell>
 								</TableRow>
 							))}
 						</TableBody>
 					</Table>
 				</TableContainer>
+				)}
 			</Stack>
 
 			<Dialog open={dialogOpen} onClose={() => setDialogOpen(false)} component="form" onSubmit={handleSubmit} fullWidth maxWidth="xs">

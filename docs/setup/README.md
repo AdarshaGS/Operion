@@ -9,8 +9,11 @@ both backend and frontend).
 Requires Docker only.
 
 ```bash
-docker compose up --build
+SPRING_PROFILES_ACTIVE=dev docker compose up --build
 ```
+
+`SPRING_PROFILES_ACTIVE=dev` is required for a local run: without it the backend treats itself as
+production and refuses to start on the published development secrets (see Production secrets below).
 
 This starts three services, wired together (see `docker-compose.yml` at the repo root):
 
@@ -47,11 +50,18 @@ docker compose down -v
 ### 1. Database
 
 ```bash
-mysql -uroot -e "CREATE DATABASE operion;"
+mysql -uroot -e "CREATE DATABASE operion_platform; CREATE DATABASE operion_school;"
 ```
 
-Schema is Flyway-managed — migrations in `src/main/resources/db/migration/` run
-automatically on backend startup. Nothing to run by hand.
+Operion uses two databases (never one per school): **`operion_platform`** (organisations, plans,
+billing, feature flags, platform admins, CRM, support) and **`operion_school`** (all school data for
+every school, isolated by `organisation_id`). Override with `PLATFORM_DB_URL` / `DB_URL`.
+
+Schema is Flyway-managed — `src/main/resources/db/migration/platform/` and `.../school/` run
+automatically on backend startup, one Flyway per database. Nothing to run by hand.
+
+Upgrading an existing single-database install: create both databases, start the app once to build
+the schemas, stop it, then run `scripts/split-single-database.sh <old_db> operion_school operion_platform`.
 
 ### 2. Backend
 
@@ -79,11 +89,18 @@ Opens on `http://localhost:5173`, talks directly to the backend at `http://local
 ### First login
 
 Every organisation is a tenant, and its first admin account is created together with
-it — there's no separate signup flow.
+it. There is no public signup: only a platform admin can create an organisation, using a
+platform token from `POST /api/v1/platform/auth/login` (dev seed account
+`admin@operion.platform` / `ChangeMe123!`; rotate it before any real deployment).
 
 ```bash
-curl -X POST http://localhost:8080/api/v1/organisations \
+curl -X POST http://localhost:8080/api/v1/platform/auth/login \
   -H "Content-Type: application/json" \
+  -d '{"email": "admin@operion.platform", "password": "ChangeMe123!"}'
+
+curl -X POST http://localhost:8080/api/v1/platform/organisations \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer <platform token>" \
   -d '{
     "name": "Demo School",
     "legalName": "Demo School Trust",
@@ -100,6 +117,29 @@ Then log in with that organisation slug/email/password, either via `POST
 
 See also: [docs/development](../development) for day-to-day workflow, [docs/testing](../testing)
 for running the test suites, [docs/architecture](../architecture) for how the system fits together.
+
+## Production secrets
+
+Every secret below ships with a development value that is published in this repository. Unless the
+`dev` or `test` profile is active, the backend **refuses to start** while any of them is still a built-in
+default, empty, or too short, and the error lists the variables to set (never their values). This
+includes a server started with no profile at all: there is no default profile, so forgetting
+`SPRING_PROFILES_ACTIVE` fails closed instead of silently running as dev. Under `dev`/`test` the same
+findings are logged as warnings, and the platform console shows them under **System health > Secrets**.
+
+| Variable | Requirement |
+|---|---|
+| `JWT_SECRET` | at least 32 bytes, random |
+| `PLATFORM_JWT_SECRET` | at least 32 bytes, random, different from `JWT_SECRET` |
+| `INTEGRATION_SECRET_KEY` | at least 32 bytes, random (encrypts stored integration credentials - keep it stable) |
+| `DB_PASSWORD` / `PLATFORM_DB_PASSWORD` | not empty or a well-known default (`root`, `mysql`, `operion`, ...) |
+| `REPORTING_DB_USERNAME` | `reporting_ro`, never `root` - saved-report SQL runs as this user |
+| `REPORTING_DB_PASSWORD` | not `mysql` or `changeme-reporting-ro`; rotate the user first: `ALTER USER 'reporting_ro'@'%' IDENTIFIED BY '...'` |
+| `PLATFORM_ADMIN_PASSWORD` | needed while a platform admin still has the seeded password `ChangeMe123!`; at least 12 characters. At startup it replaces the seeded password only - a password that was already changed is never touched. |
+
+Generate a key with `openssl rand -base64 48`. `SECRETS_GUARD=enforce` turns the check on even under
+`dev`; `SECRETS_GUARD=warn` turns it off everywhere - avoid that outside a laptop.
+A warning (not a failure) is also logged while scheduled backups are off (`BACKUP_ENABLED`).
 
 ## Backup and recovery
 

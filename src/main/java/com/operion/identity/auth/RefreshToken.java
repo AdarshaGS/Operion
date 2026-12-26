@@ -34,11 +34,20 @@ public class RefreshToken extends TenantScopedEntity {
 	@Column(nullable = false)
 	private boolean revoked;
 
+	/** The sign-in this token belongs to; null for tokens issued before sessions existed. */
+	@Column(name = "session_id")
+	private Long sessionId;
+
 	public RefreshToken(Long userId, String tokenHash, Instant expiresAt) {
 		this.userId = userId;
 		this.tokenHash = tokenHash;
 		this.expiresAt = expiresAt;
 		this.revoked = false;
+	}
+
+	public RefreshToken(Long userId, Long sessionId, String tokenHash, Instant expiresAt) {
+		this(userId, tokenHash, expiresAt);
+		this.sessionId = sessionId;
 	}
 
 	public void revoke() {

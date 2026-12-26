@@ -1,5 +1,8 @@
 package com.operion.learning;
 
+import com.operion.academic.ClassSubjectStatus;
+import com.operion.academic.ClassSubjectRepository;
+import com.operion.common.InvalidRequestException;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -15,9 +18,11 @@ import com.operion.academic.Subject;
 import com.operion.academic.SubjectRepository;
 import com.operion.identity.Person;
 import com.operion.identity.PersonRepository;
+import com.operion.student.AdmissionFeeGate;
 import com.operion.student.StudentEnrollment;
 import com.operion.student.StudentEnrollmentRepository;
 import com.operion.student.StudentRepository;
+import com.operion.academic.AcademicStructureYearGuard;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -44,10 +49,15 @@ public class HomeworkService {
 	private final PersonRepository personRepository;
 	private final StudentRepository studentRepository;
 	private final StudentEnrollmentRepository enrollmentRepository;
+	private final ClassSubjectRepository classSubjectRepository;
+	private final AdmissionFeeGate admissionFeeGate;
 
 	public HomeworkService(HomeworkRepository homeworkRepository, HomeworkSubmissionRepository submissionRepository,
 			SectionRepository sectionRepository, SubjectRepository subjectRepository, PersonRepository personRepository,
-			StudentRepository studentRepository, StudentEnrollmentRepository enrollmentRepository) {
+			StudentRepository studentRepository, StudentEnrollmentRepository enrollmentRepository,
+			ClassSubjectRepository classSubjectRepository, AdmissionFeeGate admissionFeeGate) {
+		this.admissionFeeGate = admissionFeeGate;
+		this.classSubjectRepository = classSubjectRepository;
 		this.homeworkRepository = homeworkRepository;
 		this.submissionRepository = submissionRepository;
 		this.sectionRepository = sectionRepository;
@@ -60,19 +70,34 @@ public class HomeworkService {
 	public Homework assign(LearningActor actor, Long sectionId, Long subjectId, String title, String description,
 			LocalDate dueDate, String attachmentRef) {
 		if (title == null || title.isBlank()) {
-			throw new IllegalArgumentException("Title is required");
+			throw new InvalidRequestException("Title is required");
 		}
 		if (dueDate == null) {
-			throw new IllegalArgumentException("Due date is required");
+			throw new InvalidRequestException("Due date is required");
+		}
+		if (sectionId == null || subjectId == null) {
+			throw new InvalidRequestException("A section and a subject are required");
 		}
 		actor.requireWrite(sectionId, subjectId);
 		Section section = sectionRepository.findById(sectionId)
 				.orElseThrow(() -> new IllegalArgumentException("Section not found: " + sectionId));
 		Subject subject = subjectRepository.findById(subjectId)
 				.orElseThrow(() -> new IllegalArgumentException("Subject not found: " + subjectId));
+		AcademicStructureYearGuard.requireOpen(section, "assigning homework");
+		boolean onClass = classSubjectRepository.findBySchoolClassId(section.getSchoolClass().getId()).stream()
+				.anyMatch(cs -> cs.getStatus() == ClassSubjectStatus.ACTIVE && cs.getSubject().getId().equals(subjectId));
+		if (!onClass) {
+			throw new InvalidRequestException("The class does not take " + subject.getName());
+		}
 		Person assignedBy = personRepository.findById(actor.personId()).orElseThrow();
 		return homeworkRepository.save(new Homework(section, subject, title.trim(), blankToNull(description), dueDate,
 				blankToNull(attachmentRef), assignedBy));
+	}
+
+	/** The create response reports the same rollup the list does, so a new row and a refreshed one agree. */
+	@Transactional(readOnly = true)
+	public HomeworkView viewOf(Homework homework) {
+		return rollup(List.of(homework)).get(0);
 	}
 
 	public Homework cancel(LearningActor actor, Long homeworkId) {
@@ -114,6 +139,11 @@ public class HomeworkService {
 				.orElseThrow(() -> new IllegalArgumentException("Submission not found: " + submissionId));
 		Homework homework = submission.getHomework();
 		actor.requireWrite(homework.getSection().getId(), homework.getSubject().getId());
+		AcademicStructureYearGuard.requireOpen(homework.getSection(), "reviewing homework");
+		// Teacher-side only: the child's own submitForChild is deliberately not gated. A student no longer
+		// enrolled has no current enrollment and so no admission-fee standing to check.
+		enrollmentRepository.findByStudentIdAndCurrentTrue(submission.getStudent().getId())
+				.ifPresent(enrollment -> admissionFeeGate.requireAllowed(enrollment, "review homework"));
 		submission.review(blankToNull(feedback), Instant.now());
 		return submission;
 	}
@@ -145,8 +175,9 @@ public class HomeworkService {
 		if (homework.getStatus() != HomeworkStatus.ACTIVE) {
 			throw new IllegalStateException("This homework has been cancelled");
 		}
+		AcademicStructureYearGuard.requireOpen(homework.getSection(), "submitting homework");
 		if ((text == null || text.isBlank()) && (attachmentRef == null || attachmentRef.isBlank())) {
-			throw new IllegalArgumentException("Provide an answer or an attachment");
+			throw new InvalidRequestException("Provide an answer or an attachment");
 		}
 		Instant now = Instant.now();
 		boolean late = now.isAfter(homework.getDueDate().plusDays(1).atStartOfDay(ZoneId.systemDefault()).toInstant());
@@ -165,6 +196,7 @@ public class HomeworkService {
 		Homework homework = homeworkRepository.findById(homeworkId)
 				.orElseThrow(() -> new IllegalArgumentException("Homework not found: " + homeworkId));
 		actor.requireWrite(homework.getSection().getId(), homework.getSubject().getId());
+		AcademicStructureYearGuard.requireOpen(homework.getSection(), "changing homework");
 		return homework;
 	}
 

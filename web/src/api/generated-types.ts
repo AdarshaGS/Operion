@@ -2430,8 +2430,6 @@ export interface components {
             exitDate?: string;
             reason?: string;
             destinationSchool?: string;
-            /** Format: int64 */
-            initiatedBy?: number;
         };
         StudentExitResponse: {
             /** Format: int64 */
@@ -2536,6 +2534,7 @@ export interface components {
             academicYearId?: number;
             /** Format: int64 */
             campusId?: number;
+            campusName?: string;
             /** Format: int64 */
             gradeLevelId?: number;
             displayName?: string;
@@ -2544,7 +2543,6 @@ export interface components {
         AssignSubjectRequest: {
             /** Format: int64 */
             subjectId?: number;
-            mandatory?: boolean;
         };
         ClassSubjectResponse: {
             /** Format: int64 */
@@ -2553,7 +2551,6 @@ export interface components {
             schoolClassId?: number;
             /** Format: int64 */
             subjectId?: number;
-            mandatory?: boolean;
             status?: string;
         };
         CreateSectionRequest: {

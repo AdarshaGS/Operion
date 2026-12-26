@@ -34,20 +34,36 @@ public class ParentService {
 			boolean primaryGuardian, boolean emergencyContact, boolean canPickup, boolean canReceiveCommunication,
 			int contactPriority) {
 		if (primaryGuardian) {
-			studentGuardianRepository.findByStudentIdAndPrimaryGuardianTrue(student.getId()).ifPresent(StudentGuardian::unsetPrimary);
+			// Flush the demotion before the new link is written: a flush runs INSERTs before UPDATEs, and the unique
+			// key on (student, primary_marker) would otherwise see two primaries.
+			studentGuardianRepository.findByStudentIdAndPrimaryGuardianTrue(student.getId()).ifPresent(existing -> {
+				existing.unsetPrimary();
+				studentGuardianRepository.saveAndFlush(existing);
+			});
 		}
 		return studentGuardianRepository.save(new StudentGuardian(student, guardian, relationshipType, primaryGuardian,
 				emergencyContact, canPickup, canReceiveCommunication, contactPriority));
 	}
 
 	@Transactional
-	public StudentGuardian updateRelationship(StudentGuardian studentGuardian, GuardianRelationshipType relationshipType,
-			boolean primaryGuardian, boolean emergencyContact, boolean canPickup, boolean canReceiveCommunication,
-			int contactPriority) {
+	public StudentGuardian updateRelationship(StudentGuardian studentGuardian, GuardianRelationshipType newRelationshipType,
+			Boolean newPrimaryGuardian, Boolean newEmergencyContact, Boolean newCanPickup, Boolean newCanReceiveCommunication,
+			Integer newContactPriority) {
+		GuardianRelationshipType relationshipType =
+				newRelationshipType != null ? newRelationshipType : studentGuardian.getRelationshipType();
+		boolean primaryGuardian = newPrimaryGuardian != null ? newPrimaryGuardian : studentGuardian.isPrimaryGuardian();
+		boolean emergencyContact = newEmergencyContact != null ? newEmergencyContact : studentGuardian.isEmergencyContact();
+		boolean canPickup = newCanPickup != null ? newCanPickup : studentGuardian.isCanPickup();
+		boolean canReceiveCommunication =
+				newCanReceiveCommunication != null ? newCanReceiveCommunication : studentGuardian.isCanReceiveCommunication();
+		int contactPriority = newContactPriority != null ? newContactPriority : studentGuardian.getContactPriority();
 		if (primaryGuardian) {
 			studentGuardianRepository.findByStudentIdAndPrimaryGuardianTrue(studentGuardian.getStudent().getId())
 					.filter(existing -> !existing.getId().equals(studentGuardian.getId()))
-					.ifPresent(StudentGuardian::unsetPrimary);
+					.ifPresent(existing -> {
+						existing.unsetPrimary();
+						studentGuardianRepository.saveAndFlush(existing);
+					});
 		}
 		studentGuardian.update(relationshipType, primaryGuardian, emergencyContact, canPickup, canReceiveCommunication, contactPriority);
 		return studentGuardianRepository.save(studentGuardian);

@@ -1,5 +1,6 @@
 package com.operion.finance;
 
+import com.operion.common.InvalidRequestException;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -121,7 +122,7 @@ class AdjustmentAndWaiverTest {
 	@BeforeEach
 	void setUpStudentService() {
 		studentService = new StudentService(studentRepository, studentEnrollmentRepository, studentDocumentRepository,
-			studentExitRepository, null, null, studentIdGenerator, new AuditLogService(auditLogRepository, new ObjectMapper()),
+			studentExitRepository, sectionRepository, gradeLevelRepository, null, null, studentIdGenerator, new AuditLogService(auditLogRepository, new ObjectMapper()),
 			new CustomFieldService(customFieldDefinitionRepository, new ObjectMapper()));
 	}
 
@@ -189,7 +190,7 @@ class AdjustmentAndWaiverTest {
 		Invoice paidInvoice = invoiceRepository.findById(fixture.invoice().getId()).orElseThrow();
 
 		assertThatThrownBy(() -> feeService.recordAdjustment(paidInvoice, new BigDecimal("-500.00"), "Too large a correction", 7L, LocalDate.of(2025, 6, 22), null, null))
-				.isInstanceOf(IllegalArgumentException.class);
+				.isInstanceOf(InvalidRequestException.class);
 	}
 
 	@Test
@@ -201,7 +202,7 @@ class AdjustmentAndWaiverTest {
 		assertThat(partiallyPaidInvoice.getOutstanding()).isEqualByComparingTo("7000.00");
 
 		assertThatThrownBy(() -> feeService.recordWaiver(partiallyPaidInvoice, new BigDecimal("8000.00"), "Hardship waiver", 7L, LocalDate.of(2025, 6, 23), null, null))
-				.isInstanceOf(IllegalArgumentException.class);
+				.isInstanceOf(InvalidRequestException.class);
 
 		Waiver waiver = feeService.recordWaiver(partiallyPaidInvoice, new BigDecimal("7000.00"), "Hardship waiver", 7L, LocalDate.of(2025, 6, 23), null, null);
 		assertThat(waiver.getAmount()).isEqualByComparingTo("7000.00");
@@ -220,7 +221,7 @@ class AdjustmentAndWaiverTest {
 				new org.springframework.beans.factory.support.StaticListableBeanFactory(java.util.Map.of("a",
 						new AuditLogService(auditLogRepository, new ObjectMapper()))).getBeanProvider(AuditLogService.class));
 
-		Payment payment = audited.recordPayment(fixture.academicYear(), new BigDecimal("2000.00"), PaymentMethod.CASH,
+		Payment payment = audited.recordPayment(fixture.academicYear(), new BigDecimal("2000.00"), PaymentMethod.BANK_TRANSFER,
 				LocalDate.of(2025, 6, 20), null, List.of(new AllocationInput(fixture.invoice().getId(), new BigDecimal("2000.00"))));
 		Invoice invoice = invoiceRepository.findById(fixture.invoice().getId()).orElseThrow();
 		audited.recordAdjustment(invoice, new BigDecimal("100.00"), "Fix", 7L, LocalDate.of(2025, 6, 21), null, null);

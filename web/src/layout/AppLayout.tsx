@@ -1,27 +1,9 @@
-import { useEffect, useState } from "react";
-import { Outlet, useLocation, useNavigate } from "react-router-dom";
-import AppBar from "@mui/material/AppBar";
-import Box from "@mui/material/Box";
-import ButtonBase from "@mui/material/ButtonBase";
-import Collapse from "@mui/material/Collapse";
-import Divider from "@mui/material/Divider";
-import Drawer from "@mui/material/Drawer";
-import IconButton from "@mui/material/IconButton";
-import List from "@mui/material/List";
-import ListItemButton from "@mui/material/ListItemButton";
-import ListItemIcon from "@mui/material/ListItemIcon";
-import ListItemText from "@mui/material/ListItemText";
-import ListSubheader from "@mui/material/ListSubheader";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useLocation } from "react-router-dom";
+import Alert from "@mui/material/Alert";
 import Stack from "@mui/material/Stack";
-import Toolbar from "@mui/material/Toolbar";
-import Tooltip from "@mui/material/Tooltip";
-import { Wordmark } from "../branding/Wordmark";
-import ChevronLeftIcon from "@mui/icons-material/ChevronLeft";
-import ChevronRightIcon from "@mui/icons-material/ChevronRight";
-import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import DashboardIcon from "@mui/icons-material/Dashboard";
 import SchoolIcon from "@mui/icons-material/School";
-import HowToRegIcon from "@mui/icons-material/HowToReg";
 import ClassIcon from "@mui/icons-material/Class";
 import EventAvailableIcon from "@mui/icons-material/EventAvailable";
 import PaymentsIcon from "@mui/icons-material/Payments";
@@ -37,44 +19,21 @@ import PointOfSaleIcon from "@mui/icons-material/PointOfSale";
 import BadgeIcon from "@mui/icons-material/Badge";
 import RequestQuoteIcon from "@mui/icons-material/RequestQuote";
 import AssessmentIcon from "@mui/icons-material/Assessment";
-import GroupIcon from "@mui/icons-material/Group";
+import TrendingUpIcon from "@mui/icons-material/TrendingUp";
 import SettingsIcon from "@mui/icons-material/Settings";
 import { useAuth } from "../auth/AuthContext";
 import { getDashboardSummary, type SetupChecklist } from "../api/dashboard";
+import { globalSearch, type GlobalSearchResult } from "../api/globalSearch";
+import { useVisibleSettingsGroups } from "../modules/settings/settingsSections";
+import { AppShell, type ShellNavGroup, type ShellNavItem } from "./AppShell";
 import { ContextSelectors } from "./ContextSelectors";
 import { NotificationBell } from "./NotificationBell";
 import { ProfileMenu } from "./ProfileMenu";
-import { colors } from "../theme";
+import { useSelectedAcademicYearId } from "./selectedAcademicYear";
+import { GlobalSearch, type SearchOption, type SearchPage } from "./TopbarParts";
 
-const DRAWER_WIDTH = 240;
-const DRAWER_WIDTH_COLLAPSED = 72;
 const SIDEBAR_COLLAPSED_KEY = "operion.sidebarCollapsed";
 const NAV_GROUPS_COLLAPSED_KEY = "operion.navGroupsCollapsed";
-
-function readStoredCollapsed(): boolean {
-	try {
-		return localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === "1";
-	} catch {
-		return false;
-	}
-}
-
-function readStoredGroupsCollapsed(): Record<string, boolean> {
-	try {
-		const raw = localStorage.getItem(NAV_GROUPS_COLLAPSED_KEY);
-		return raw ? (JSON.parse(raw) as Record<string, boolean>) : {};
-	} catch {
-		return {};
-	}
-}
-
-function writeStoredGroupsCollapsed(value: Record<string, boolean>) {
-	try {
-		localStorage.setItem(NAV_GROUPS_COLLAPSED_KEY, JSON.stringify(value));
-	} catch {
-		// per-viewer convenience only - fine to no-op when storage is unavailable
-	}
-}
 
 interface NavItem {
 	label: string;
@@ -110,7 +69,6 @@ const NAV_GROUPS: NavGroup[] = [
 		label: "Academics",
 		items: [
 			{ label: "Students", path: "/students", icon: <SchoolIcon />, built: true, requiredPermissions: ["STUDENT_VIEW"] },
-			{ label: "Admissions", path: "/admissions", icon: <HowToRegIcon />, built: true, requiredPermissions: ["STUDENT_VIEW"] },
 			{
 				label: "Academics",
 				path: "/academics",
@@ -156,7 +114,7 @@ const NAV_GROUPS: NavGroup[] = [
 		items: [
 			{ label: "HR", path: "/hr", icon: <BadgeIcon />, built: true, requiredPermissions: ["HR_VIEW"] },
 			{ label: "Payroll", path: "/payroll", icon: <RequestQuoteIcon />, built: true, requiredPermissions: ["PAYROLL_VIEW"] },
-			{ label: "Members", path: "/members", icon: <GroupIcon />, built: true, requiredPermissions: ["MEMBERSHIP_VIEW"] },
+			{ label: "Performance", path: "/performance", icon: <TrendingUpIcon />, built: true, requiredPermissions: ["KPI_VIEW"] },
 			/** Foundation-owned config (Campus/AcademicYear), not a domain module - kept here rather than mixed into
 			 * a module group. Campus/AcademicYear mutation endpoints reuse ORGANISATION_MANAGE but their listing
 			 * endpoints are deliberately ungated, so this item is never permission-gated. */
@@ -165,12 +123,39 @@ const NAV_GROUPS: NavGroup[] = [
 	},
 ];
 
+/** Common tasks the search can start directly, shown to people who hold any of the permissions. */
+const QUICK_ACTIONS: { label: string; path: string; keywords: string; permissions: string[] }[] = [
+	{ label: "Admit student", path: "/students/new", keywords: "new add admission", permissions: ["STUDENT_MANAGE"] },
+	{ label: "Year-end promotion", path: "/students/promotion", keywords: "promote students next year", permissions: ["STUDENT_ENROLLMENT_MANAGE"] },
+	{
+		label: "Certificates",
+		path: "/students/certificates",
+		keywords: "transfer bonafide tc",
+		permissions: ["CERTIFICATE_VIEW", "CERTIFICATE_REQUEST", "CERTIFICATE_APPROVE", "CERTIFICATE_ISSUE"],
+	},
+	{ label: "Collect fee", path: "/fees/collect", keywords: "payment receive", permissions: ["FEE_COLLECT"] },
+	{ label: "Overdue & reminders", path: "/fees/demand", keywords: "fee dues pending", permissions: ["FEE_REMINDER_SEND", "FEE_INVOICE_MANAGE"] },
+	{ label: "Add staff", path: "/hr/staff/new", keywords: "new employee teacher", permissions: ["HR_STAFF_MANAGE"] },
+];
+
+function toSearchOption({ type, id, parentId, label, sublabel }: GlobalSearchResult): SearchOption {
+	switch (type) {
+		case "STUDENT":
+			return { label, sublabel, path: `/students/${id}`, group: "Students" };
+		case "GUARDIAN":
+			return { label, sublabel, path: `/students/${id}`, group: "Guardians" };
+		case "STAFF":
+			return { label, sublabel, path: `/hr/staff/${id}`, group: "Staff" };
+		case "CLASS":
+			return { label, sublabel, path: `/academics/classes/${id}`, group: "Classes" };
+		case "SECTION":
+			return { label, sublabel, path: `/academics/classes/${parentId}/sections/${id}`, group: "Classes" };
+	}
+}
+
 export function AppLayout() {
-	const navigate = useNavigate();
 	const location = useLocation();
-	const { hasAnyPermission, permissionsLoaded, profile } = useAuth();
-	const [collapsed, setCollapsed] = useState(readStoredCollapsed);
-	const [collapsedGroups, setCollapsedGroups] = useState(readStoredGroupsCollapsed);
+	const { hasAnyPermission, permissionsLoaded, profile, isPathEnabled } = useAuth();
 	const [checklist, setChecklist] = useState<SetupChecklist | null>(null);
 
 	// The summary endpoint is ORGANISATION_MANAGE-gated backend-side - only fetch it for
@@ -190,27 +175,7 @@ export function AppLayout() {
 	const isPermitted = (item: NavItem) => item.requiredPermissions.length === 0 || !permissionsLoaded || hasAnyPermission(item.requiredPermissions);
 	const setupBlocked = (item: NavItem) => item.setupGate !== undefined && checklist !== null && !checklist[item.setupGate.field];
 
-	function toggleCollapsed() {
-		setCollapsed((prev) => {
-			const next = !prev;
-			try {
-				localStorage.setItem(SIDEBAR_COLLAPSED_KEY, next ? "1" : "0");
-			} catch {
-				// per-viewer convenience only - fine to no-op when storage is unavailable
-			}
-			return next;
-		});
-	}
-
-	function toggleGroup(label: string) {
-		setCollapsedGroups((prev) => {
-			const next = { ...prev, [label]: !prev[label] };
-			writeStoredGroupsCollapsed(next);
-			return next;
-		});
-	}
-
-	function renderNavItem(item: NavItem) {
+	function toShellItem(item: NavItem): ShellNavItem {
 		const permitted = isPermitted(item);
 		const blocked = permitted && setupBlocked(item);
 		const enabled = item.built && permitted && !blocked;
@@ -220,114 +185,66 @@ export function AppLayout() {
 				? "You don't have permission to view this"
 				: blocked
 					? (item.setupGate as NonNullable<NavItem["setupGate"]>).message
-					: "";
-		const tooltip = collapsed ? (reason ? `${item.label} — ${reason}` : item.label) : reason;
-		return (
-			<Tooltip key={item.path} title={tooltip} placement="right">
-				<span>
-					<ListItemButton
-						selected={location.pathname.startsWith(item.path)}
-						disabled={!enabled}
-						onClick={() => navigate(item.path)}
-						sx={{ justifyContent: collapsed ? "center" : "flex-start", px: collapsed ? 1.5 : 2, mx: 1, width: "auto" }}
-					>
-						<ListItemIcon sx={{ minWidth: collapsed ? 0 : 40, justifyContent: "center" }}>{item.icon}</ListItemIcon>
-						{!collapsed && <ListItemText primary={item.label} />}
-					</ListItemButton>
-				</span>
-			</Tooltip>
-		);
+					: undefined;
+		return { label: item.label, path: item.path, icon: item.icon, disabled: !enabled, reason };
 	}
 
-	const drawerWidth = collapsed ? DRAWER_WIDTH_COLLAPSED : DRAWER_WIDTH;
+	// A module the platform owner switched off, or one the caller has no permission for,
+	// disappears entirely (not just greyed out) so people only see what is theirs to use.
+	// Backend enforces both on every call, this only stops the UI offering dead ends.
+	const groups: ShellNavGroup[] = [
+		...(isPathEnabled(DASHBOARD_ITEM.path) ? [{ label: null, items: [toShellItem(DASHBOARD_ITEM)] }] : []),
+		...NAV_GROUPS.map((group) => ({
+			label: group.label,
+			items: group.items.filter((item) => isPathEnabled(item.path) && isPermitted(item)).map(toShellItem),
+		})).filter((group) => group.items.length > 0),
+	];
+	const currentModuleOff = !isPathEnabled(location.pathname);
+
+	const settingsGroups = useVisibleSettingsGroups();
+	const shortcuts = useMemo<SearchPage[]>(
+		() => [
+			...QUICK_ACTIONS.filter((action) => permissionsLoaded && isPathEnabled(action.path) && hasAnyPermission(action.permissions)).map(
+				({ label, path, keywords }) => ({ label, path, keywords, group: "Quick actions" }),
+			),
+			...settingsGroups
+				.flatMap((group) => group.sections)
+				.map(({ key, label, description }) => ({ label, path: `/settings/${key}`, sublabel: description, keywords: description, group: "Settings" })),
+		],
+		[settingsGroups, permissionsLoaded, isPathEnabled, hasAnyPermission],
+	);
+	const searchPages: SearchPage[] = [
+		...groups.flatMap((group) => group.items).filter((item) => !item.disabled).map((item) => ({ label: item.label, path: item.path })),
+		...shortcuts,
+	];
+	// Every campus the caller may see, whatever campus is picked in the top bar; the backend leaves out what they may not view.
+	const academicYearId = useSelectedAcademicYearId();
+	const lookupRecords = useCallback(
+		async (query: string) => (await globalSearch(query, academicYearId)).map(toSearchOption),
+		[academicYearId],
+	);
 
 	return (
-		<Box sx={{ display: "flex" }}>
-			<AppBar position="fixed" sx={{ zIndex: (theme) => theme.zIndex.drawer + 1 }}>
-				<Toolbar sx={{ gap: 2 }}>
-					<ButtonBase onClick={() => navigate("/")} disableRipple sx={{ borderRadius: 1 }} aria-label="Go to home">
-						<Wordmark size="small" text={profile?.organisationName ?? "OPERION"} />
-					</ButtonBase>
-					<Box sx={{ flexGrow: 1 }} />
-					<ContextSelectors />
-					<Stack direction="row" spacing={0.5} sx={{ alignItems: "center" }}>
+		<AppShell
+			subtitle={profile?.organisationName ?? "School ERP"}
+			groups={groups}
+			collapsedKey={SIDEBAR_COLLAPSED_KEY}
+			groupsKey={NAV_GROUPS_COLLAPSED_KEY}
+			homePath="/"
+			override={
+				currentModuleOff ? (
+					<Alert severity="info">This feature is not enabled for your organisation. Contact your administrator if you need it.</Alert>
+				) : undefined
+			}
+			topbar={
+				<>
+					<ContextSelectors search={<GlobalSearch pages={searchPages} lookup={lookupRecords} />} />
+					<Stack direction="row" spacing={1} sx={{ alignItems: "center", flexShrink: 0 }}>
 						<NotificationBell />
 						<ProfileMenu />
 					</Stack>
-				</Toolbar>
-			</AppBar>
-			<Drawer
-				variant="permanent"
-				sx={{
-					width: drawerWidth,
-					flexShrink: 0,
-					transition: (theme) => theme.transitions.create("width", { duration: theme.transitions.duration.shortest }),
-					[`& .MuiDrawer-paper`]: {
-						width: drawerWidth,
-						boxSizing: "border-box",
-						overflowX: "hidden",
-						transition: (theme) => theme.transitions.create("width", { duration: theme.transitions.duration.shortest }),
-					},
-				}}
-			>
-				<Toolbar />
-				<Box sx={{ display: "flex", justifyContent: collapsed ? "center" : "flex-end", px: 1, py: 0.5 }}>
-					<Tooltip title={collapsed ? "Expand sidebar" : "Collapse sidebar"} placement="right">
-						<IconButton size="small" onClick={toggleCollapsed} aria-label="Toggle sidebar">
-							{collapsed ? <ChevronRightIcon fontSize="small" /> : <ChevronLeftIcon fontSize="small" />}
-						</IconButton>
-					</Tooltip>
-				</Box>
-				<Box sx={{ overflowY: "auto" }}>
-					<List>{renderNavItem(DASHBOARD_ITEM)}</List>
-					<Divider sx={{ my: 0.5 }} />
-					{NAV_GROUPS.map((group, groupIndex) => {
-						const groupOpen = collapsed || !collapsedGroups[group.label];
-						return (
-						<Box key={group.label}>
-							{groupIndex > 0 && <Divider sx={{ my: 0.5 }} />}
-							{!collapsed && (
-								<ListSubheader
-									component="div"
-									disableSticky
-									onClick={() => toggleGroup(group.label)}
-									sx={{
-										display: "flex",
-										alignItems: "center",
-										justifyContent: "space-between",
-										cursor: "pointer",
-										lineHeight: "2rem",
-										fontSize: "0.68rem",
-										fontWeight: 700,
-										letterSpacing: "0.08em",
-										color: colors.inkFaint,
-										backgroundColor: "transparent",
-									}}
-								>
-									{group.label.toUpperCase()}
-									<ExpandMoreIcon
-										fontSize="small"
-										sx={{
-											transition: (theme) => theme.transitions.create("transform", { duration: theme.transitions.duration.shortest }),
-											transform: groupOpen ? "rotate(0deg)" : "rotate(-90deg)",
-										}}
-									/>
-								</ListSubheader>
-							)}
-							<Collapse in={groupOpen} timeout="auto">
-							<List>{group.items.map((item) => renderNavItem(item))}</List>
-							</Collapse>
-						</Box>
-						);
-					})}
-				</Box>
-			</Drawer>
-			<Box component="main" sx={{ flexGrow: 1, p: { xs: 2, md: 4 } }}>
-				<Toolbar />
-				<Box sx={{ maxWidth: 1280, mx: "auto" }}>
-					<Outlet />
-				</Box>
-			</Box>
-		</Box>
+				</>
+			}
+		/>
 	);
 }

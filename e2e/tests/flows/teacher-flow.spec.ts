@@ -40,16 +40,17 @@ test("Teacher: sees only permitted modules, marks attendance, enters marks, and 
 		await expect(page).toHaveURL(/\/students/); // no ORGANISATION_MANAGE - IndexRedirect sends non-admins here
 	});
 
-	await test.step("Only permitted modules are visible/enabled - the rest of the sidebar is genuinely disabled, not just missing a link", async () => {
+	await test.step("Only permitted modules are offered - the rest are left out of the sidebar, and the pinned Dashboard link is disabled", async () => {
 		const layout = new AppLayoutPage(page);
 		await layout.open();
 
 		for (const label of ["Students", "Academics", "Attendance", "Examinations", "Communication"]) {
 			expect(await layout.isNavItemEnabled(label), `${label} should be enabled for the teacher bundle`).toBe(true);
 		}
-		for (const label of ["Dashboard", "Fees", "Transport", "Library", "Inventory", "Purchase", "Sales", "Reports", "HR"]) {
-			expect(await layout.isNavItemEnabled(label), `${label} should be disabled for the teacher bundle`).toBe(false);
+		for (const label of ["Fees", "Transport", "Library", "Inventory", "Purchase", "Sales", "Reports", "HR"]) {
+			await expect(layout.navItem(label), `${label} should not be offered to the teacher bundle`).toHaveCount(0);
 		}
+		expect(await layout.isNavItemEnabled("Dashboard")).toBe(false);
 		expect(await layout.isNavItemEnabled("Settings")).toBe(true); // ungated per AppLayout.tsx
 
 		diagnostics.assertClean("nav check");
@@ -89,6 +90,7 @@ test("Teacher: sees only permitted modules, marks attendance, enters marks, and 
 		const marksEntry = new MarksEntryPage(page);
 		await marksEntry.open(exam.id, schedule.id);
 		await marksEntry.enterMarksFor("E2E Student", 88, "Good work");
+		await marksEntry.fillBlankMarks(50); // other specs admit students into this shared class
 		await marksEntry.submitMarks();
 
 		await expect(marksEntry.savedMarksRow("E2E Student")).toBeVisible();

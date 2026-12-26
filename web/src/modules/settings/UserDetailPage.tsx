@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
@@ -8,6 +8,7 @@ import Dialog from "@mui/material/Dialog";
 import DialogActions from "@mui/material/DialogActions";
 import DialogContent from "@mui/material/DialogContent";
 import DialogTitle from "@mui/material/DialogTitle";
+import Divider from "@mui/material/Divider";
 import Grid from "@mui/material/Grid";
 import IconButton from "@mui/material/IconButton";
 import Menu from "@mui/material/Menu";
@@ -25,10 +26,16 @@ import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import AddIcon from "@mui/icons-material/Add";
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
-import EditIcon from "@mui/icons-material/Edit";
 import MoreVertIcon from "@mui/icons-material/MoreVert";
 import RemoveCircleIcon from "@mui/icons-material/RemoveCircle";
+import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
+import CheckCircleIcon from "@mui/icons-material/CheckCircle";
 import { Can } from "../../auth/Can";
+import { useAuth } from "../../auth/AuthContext";
+import { useCan } from "../../auth/useCan";
+import { useStaffByPerson } from "./useStaffByPerson";
+import { UserSessionsSection } from "./UserSessionsSection";
+import { ResetPasswordButton } from "./ResetPasswordButton";
 import { MemberStatusChip } from "../../components/MemberStatusChip";
 import { getAuditLogs, type AuditLogResponse } from "../../api/auditLogs";
 import { ApiError } from "../../api/client";
@@ -38,6 +45,7 @@ import { grantMembership, listMemberships, revokeMembership, type MembershipResp
 import { listPersons, type PersonResponse } from "../../api/persons";
 import { listRoles, type RoleResponse } from "../../api/roles";
 import { changeUserStatus, getUser, updateUser, type UserResponse } from "../../api/users";
+import { SHOW_EMPTY_OPTION } from "../../components/showEmptyOption";
 
 /** Mirrors RoleController's status pattern (see RoleController.changeStatus) - the same
  * action also serves as "deactivate" (status DISABLED), see UserService.changeStatus.
@@ -75,11 +83,13 @@ function computeStatus(user: UserResponse | null, memberships: MembershipRespons
 export function UserDetailPage() {
 	const { userId } = useParams<{ userId: string }>();
 	const navigate = useNavigate();
-	const location = useLocation();
 	const [searchParams, setSearchParams] = useSearchParams();
-	// Reachable from both /members/:userId and /settings/users/:userId - back goes to
-	// whichever list the caller entered from, not always Settings.
-	const fromMembers = location.pathname.startsWith("/members");
+	const canManageMembers = useCan("MEMBERSHIP_MANAGE");
+	const { session } = useAuth();
+	// The backend refuses any role grant to your own login (even for the Owner); hide the action here too.
+	const isSelf = session?.userId === Number(userId);
+	const { byPersonId: staffByPerson } = useStaffByPerson();
+	// Back always goes one level up, to the users list (/members now redirects there too).
 
 	const [user, setUser] = useState<UserResponse | null>(null);
 	const [memberships, setMemberships] = useState<MembershipResponse[]>([]);
@@ -123,7 +133,10 @@ export function UserDetailPage() {
 
 	useEffect(() => {
 		if (searchParams.get("action") === "grant") {
-			setDialogOpen(true);
+			// The grant dialog is behind MEMBERSHIP_MANAGE; a hand-typed ?action=grant must not open it for anyone else.
+			if (canManageMembers && !isSelf) {
+				setDialogOpen(true);
+			}
 			const next = new URLSearchParams(searchParams);
 			next.delete("action");
 			setSearchParams(next, { replace: true });
@@ -217,63 +230,64 @@ export function UserDetailPage() {
 
 	const status = computeStatus(user, memberships);
 	const personName = memberships[0]?.personName ?? `Member #${userId}`;
-	const memberId = memberships.find((m) => m.memberId)?.memberId ?? "—";
+	// Staff ID is the HR staff profile's employee code (the membership copy is no longer written).
+	const memberId = (memberships[0] ? staffByPerson.get(memberships[0].personId)?.employeeCode ?? memberships[0].memberId : undefined) ?? "—";
 	const overflowActions = user ? (OVERFLOW_STATUS_ACTIONS[user.status] ?? []) : [];
 	const primaryStatusAction =
 		user?.status === "DISABLED" ? { label: "Reactivate member", nextStatus: "ACTIVE" } : { label: "Disable member", nextStatus: "DISABLED" };
 
 	return (
 		<Stack spacing={2}>
-			<Box>
-				<Button startIcon={<ArrowBackIcon />} onClick={() => navigate(fromMembers ? "/members" : "/settings")}>
-					{fromMembers ? "Back to members" : "Back to settings"}
-				</Button>
-			</Box>
-
 			<Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 2 }}>
 				<Box>
-					<Typography variant="h4" component="h1">
-						{personName}
-					</Typography>
-					{user && (
-						<Typography variant="body2" color="text.secondary">
-							{user.email} · {user.phone ?? "No phone on file"}
+					<Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
+						<Tooltip title="Back to users">
+							<IconButton
+								onClick={() => navigate("/settings/members")}
+								aria-label="Back to users"
+								sx={{ ml: -1 }}
+							>
+								<ArrowBackIcon />
+							</IconButton>
+						</Tooltip>
+						<Typography variant="h4" component="h1">
+							{personName}
 						</Typography>
-					)}
-					<Box sx={{ mt: 1 }}>
-						<MemberStatusChip status={status} />
-					</Box>
+						{/* Status sits beside the name (as on the student page); email and phone live in the Account card below. */}
+						<StatusMark status={status} />
+					</Stack>
 				</Box>
 				{user && (
 					<Can anyOf={["MEMBERSHIP_MANAGE"]}>
-						<Stack direction="row" spacing={1}>
-							<Button size="small" startIcon={<EditIcon />} onClick={openEdit}>
+						<Tooltip title="Member actions">
+							<span>
+								<IconButton aria-label="Member actions" disabled={statusSubmitting} onClick={(e) => setStatusMenuAnchor(e.currentTarget)}>
+									<MoreVertIcon />
+								</IconButton>
+							</span>
+						</Tooltip>
+						<Menu anchorEl={statusMenuAnchor} open={statusMenuAnchor !== null} onClose={() => setStatusMenuAnchor(null)}>
+							<MenuItem
+								onClick={() => {
+									setStatusMenuAnchor(null);
+									openEdit();
+								}}
+							>
 								Edit member
-							</Button>
-							<Button
-								size="small"
-								variant="outlined"
-								color={primaryStatusAction.nextStatus === "DISABLED" ? "error" : "primary"}
-								disabled={statusSubmitting}
+							</MenuItem>
+							<Divider />
+							<MenuItem
 								onClick={() => handleStatusChange(primaryStatusAction.nextStatus)}
+								sx={primaryStatusAction.nextStatus === "DISABLED" ? { color: "error.main" } : undefined}
 							>
 								{primaryStatusAction.label}
-							</Button>
-							{overflowActions.length > 0 && (
-								<>
-									<IconButton size="small" onClick={(e) => setStatusMenuAnchor(e.currentTarget)}>
-										<MoreVertIcon fontSize="small" />
-									</IconButton>
-									<Menu anchorEl={statusMenuAnchor} open={statusMenuAnchor !== null} onClose={() => setStatusMenuAnchor(null)}>
-										{overflowActions.map((action) => (
-											<MenuItem key={action.nextStatus} onClick={() => handleStatusChange(action.nextStatus)}>
-												{action.label}
-											</MenuItem>
-										))}
-									</Menu>
-								</>
-							)}
-						</Stack>
+							</MenuItem>
+							{overflowActions.map((action) => (
+								<MenuItem key={action.nextStatus} onClick={() => handleStatusChange(action.nextStatus)}>
+									{action.label}
+								</MenuItem>
+							))}
+						</Menu>
 					</Can>
 				)}
 			</Box>
@@ -289,7 +303,7 @@ export function UserDetailPage() {
 						<Grid container spacing={2}>
 							<AccountField label="Email" value={user?.email ?? "—"} />
 							<AccountField label="Phone" value={user?.phone ?? "No phone on file"} />
-							<AccountField label="Member ID" value={memberId} />
+							<AccountField label="Staff ID" value={memberId} />
 							<AccountField label="Status" value={<MemberStatusChip status={status} />} />
 							<AccountField label="Invitation date" value={user ? new Date(user.invitedAt).toLocaleDateString() : "—"} />
 							<AccountField label="Last login" value={user?.lastLoginAt ? new Date(user.lastLoginAt).toLocaleString() : "Never signed in"} />
@@ -336,12 +350,26 @@ export function UserDetailPage() {
 			<Paper sx={{ p: 3 }}>
 				<Stack spacing={2}>
 					<Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-						<Typography variant="h6">Access</Typography>
-						<Can anyOf={["MEMBERSHIP_MANAGE"]}>
-							<Button size="small" startIcon={<AddIcon />} onClick={() => setDialogOpen(true)}>
-								Grant role
-							</Button>
-						</Can>
+						<Stack direction="row" spacing={0.5} sx={{ alignItems: "center" }}>
+							<Typography variant="h6">Access</Typography>
+							{isSelf && (
+								<Tooltip
+									arrow
+									title="This is your own login. No one can add roles to their own login - not even the Owner - so nobody can give themselves more access. Ask another administrator to add a role for you."
+								>
+									<IconButton size="small" aria-label="Why can't I add roles here?">
+										<InfoOutlinedIcon fontSize="small" />
+									</IconButton>
+								</Tooltip>
+							)}
+						</Stack>
+						{!isSelf && (
+							<Can anyOf={["MEMBERSHIP_MANAGE"]}>
+								<Button size="small" startIcon={<AddIcon />} onClick={() => setDialogOpen(true)}>
+									Grant role
+								</Button>
+							</Can>
+						)}
 					</Box>
 
 					{memberships.length === 0 && <Alert severity="info">This member holds no roles yet.</Alert>}
@@ -364,7 +392,7 @@ export function UserDetailPage() {
 											<TableCell>{membership.roleName}</TableCell>
 											<TableCell>
 												{membership.campusId === null
-													? "Org-wide"
+													? "All campuses"
 													: (campuses.find((c) => c.id === membership.campusId)?.name ?? membership.campusId)}
 											</TableCell>
 											<TableCell>{membership.departmentName ?? "—"}</TableCell>
@@ -428,12 +456,13 @@ export function UserDetailPage() {
 						</TextField>
 						<TextField
 							select
-							label="Campus (optional — org-wide if left blank)"
+							slotProps={SHOW_EMPTY_OPTION}
+							label="Campus"
 							value={campusId}
 							onChange={(e) => setCampusId(e.target.value === "" ? "" : Number(e.target.value))}
 							fullWidth
 						>
-							<MenuItem value="">Org-wide</MenuItem>
+							<MenuItem value="">All campuses</MenuItem>
 							{campuses.map((campus) => (
 								<MenuItem key={campus.id} value={campus.id}>
 									{campus.name}
@@ -463,6 +492,14 @@ export function UserDetailPage() {
 					</Button>
 				</DialogActions>
 			</Dialog>
+
+			<Can anyOf={["MEMBERSHIP_MANAGE"]}>
+				{user && user.id !== session?.userId && <ResetPasswordButton userId={user.id} email={user.email} />}
+			</Can>
+
+			<Can anyOf={["MEMBERSHIP_VIEW", "MEMBERSHIP_MANAGE"]}>
+				{user && <UserSessionsSection userId={user.id} />}
+			</Can>
 
 			<Dialog open={editOpen} onClose={() => setEditOpen(false)} component="form" onSubmit={handleEditSave} fullWidth maxWidth="xs">
 				<DialogTitle>Edit member</DialogTitle>
@@ -502,4 +539,19 @@ function AccountField({ label, value }: { label: string; value: ReactNode }) {
 			</Typography>
 		</Grid>
 	);
+}
+
+/** Header only: Active shows as a green tick beside the name (same as the student page);
+ * every other status keeps its labelled chip, because those need reading. */
+function StatusMark({ status }: { status: string }) {
+	if (status === "ACTIVE") {
+		return (
+			<Tooltip title="Active">
+				<Box component="span" role="img" aria-label="Active" tabIndex={0} sx={{ display: "inline-flex" }}>
+					<CheckCircleIcon color="success" fontSize="small" />
+				</Box>
+			</Tooltip>
+		);
+	}
+	return <MemberStatusChip status={status} />;
 }

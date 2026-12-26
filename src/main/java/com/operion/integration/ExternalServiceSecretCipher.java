@@ -15,21 +15,21 @@ import org.springframework.stereotype.Component;
  * key) so a fixed constant is fine here - only the key needs to be kept safe.
  */
 @Component
-class ExternalServiceSecretCipher {
+public class ExternalServiceSecretCipher {
 
 	private static final String SALT = "8f3b9a2c1d4e5f60";
 
 	private final TextEncryptor encryptor;
 
-	ExternalServiceSecretCipher(@Value("${app.integration.secret-key}") String secretKey) {
+	public ExternalServiceSecretCipher(@Value("${app.integration.secret-key}") String secretKey) {
 		this.encryptor = Encryptors.text(secretKey, SALT);
 	}
 
-	String encrypt(String plainText) {
+	public String encrypt(String plainText) {
 		return encryptor.encrypt(plainText);
 	}
 
-	String decrypt(String cipherText) {
+	public String decrypt(String cipherText) {
 		return encryptor.decrypt(cipherText);
 	}
 }

@@ -3,6 +3,7 @@ import { expect, test } from "@playwright/test";
 test("platform CRM: lead pipeline, contacts, activity, follow-ups, conversion and dashboard", async ({ page }) => {
 	const run = Date.now();
 	const schoolName = `E2E CRM Lead ${run}`;
+	const followUp = `Send proposal ${run}`; // the dashboard lists follow-ups from every lead
 	const contactEmail = `principal-${run}@school.test`;
 
 	// --- Leads pipeline: create ---
@@ -35,9 +36,9 @@ test("platform CRM: lead pipeline, contacts, activity, follow-ups, conversion an
 
 	// follow-up task
 	await page.getByRole("button", { name: "Add task" }).click();
-	await page.getByLabel("Title").fill("Send proposal");
+	await page.getByLabel("Title").fill(followUp);
 	await page.getByRole("button", { name: "Add", exact: true }).click();
-	await expect(page.getByText("Send proposal")).toBeVisible();
+	await expect(page.getByText(followUp)).toBeVisible();
 
 	// --- Convert only becomes available once WON ---
 	await page.getByRole("button", { name: "Won", exact: true }).click();
@@ -55,6 +56,10 @@ test("platform CRM: lead pipeline, contacts, activity, follow-ups, conversion an
 	// --- Organisation detail carries the same contact/activity/task sections, scoped to the org ---
 	await page.getByRole("link", { name: "view the organisation" }).click();
 	await expect(page).toHaveURL(/\/platform\/organisations\/\d+$/);
+	// Empty sections are tucked behind the "..." menu (UX-2): contacts is empty here, so it's hidden until opened.
+	await expect(page.getByText("No contacts yet.")).toBeHidden();
+	await page.getByRole("button", { name: "More sections" }).click();
+	await page.getByRole("menuitem", { name: "Add contact" }).click();
 	await expect(page.getByText("No contacts yet.")).toBeVisible();
 	await page.getByRole("button", { name: "Add contact" }).click();
 	await page.getByLabel("Name").fill("Omar Finance");
@@ -65,5 +70,5 @@ test("platform CRM: lead pipeline, contacts, activity, follow-ups, conversion an
 	await page.goto("/platform/dashboard");
 	await expect(page.getByRole("heading", { name: "Sales pipeline" })).toBeVisible();
 	await expect(page.getByText("Win rate")).toBeVisible();
-	await expect(page.getByText("Send proposal")).toBeVisible();
+	await expect(page.getByText(followUp)).toBeVisible();
 });

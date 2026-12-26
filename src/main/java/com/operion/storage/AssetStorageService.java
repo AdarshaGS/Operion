@@ -1,5 +1,7 @@
 package com.operion.storage;
 
+import java.util.Optional;
+
 import org.springframework.web.multipart.MultipartFile;
 
 /**
@@ -14,6 +16,12 @@ public interface AssetStorageService {
 	/** Validates type/size and persists the file, returning a stable reference. */
 	String store(MultipartFile file);
 
-	/** Resolves a previously stored reference back to a URL the frontend can fetch directly. */
+	/** Resolves a stored reference to the path the frontend fetches it from, with its login token. */
 	String resolveUrl(String reference);
+
+	/** Whether {@code reference} is one this storage handed out and still holds - false for anything else, including a path. */
+	boolean exists(String reference);
+
+	/** The stored bytes for {@code reference}, for server-side rendering (PDFs embed images rather than fetch URLs); empty when the reference isn't one this storage holds. */
+	Optional<byte[]> read(String reference);
 }

@@ -12,6 +12,7 @@ public final class TenantContext {
 
 	private static final ThreadLocal<Long> CURRENT_ORGANISATION_ID = new ThreadLocal<>();
 	private static final ThreadLocal<Long> CURRENT_ACTOR_ID = new ThreadLocal<>();
+	private static final ThreadLocal<Long> CURRENT_SESSION_ID = new ThreadLocal<>();
 
 	private TenantContext() {
 	}
@@ -25,6 +26,16 @@ public final class TenantContext {
 		return CURRENT_ORGANISATION_ID.get();
 	}
 
+	/** The caller's sign-in (UserSession) id, from the access token's "sid" claim; null for a pre-sessions token or
+	 * outside a request. Set by the JWT interceptor alongside the organisation and actor. */
+	public static void setSessionId(Long sessionId) {
+		CURRENT_SESSION_ID.set(sessionId);
+	}
+
+	public static Long getSessionId() {
+		return CURRENT_SESSION_ID.get();
+	}
+
 	public static Long getActorId() {
 		return CURRENT_ACTOR_ID.get();
 	}
@@ -32,5 +43,6 @@ public final class TenantContext {
 	public static void clear() {
 		CURRENT_ORGANISATION_ID.remove();
 		CURRENT_ACTOR_ID.remove();
+		CURRENT_SESSION_ID.remove();
 	}
 }

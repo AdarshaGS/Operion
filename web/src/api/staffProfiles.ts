@@ -1,4 +1,5 @@
 import { api } from "./client";
+import type { StaffInviteResponse } from "./users";
 
 export interface CreateStaffProfileRequest {
 	personId: number;
@@ -9,6 +10,30 @@ export interface CreateStaffProfileRequest {
 	dateOfJoining: string;
 	employmentType: string;
 	reportingManagerId?: number | null;
+	/** Optional: also give the new staff member a login. Needs MEMBERSHIP_MANAGE as well as HR_STAFF_MANAGE; the staff profile and
+	 * the login are created together or not at all. */
+	access?: StaffAccessRequest | null;
+}
+
+/** Login access for a staff member: a User plus a membership with `roleId`. With no `password` the User is invited by email
+ * (the response carries `invite`); with a `password` (8-72 characters) it is created ACTIVE and `invite` is null.
+ * `campusId` overrides the staff member's own campus for the membership; `phone` is the login's optional phone. */
+export interface StaffAccessRequest {
+	email: string;
+	roleId: number;
+	campusId?: number | null;
+	phone?: string | null;
+	password?: string | null;
+}
+
+/** Whether a staff member can sign in. `hasAccess` = an active membership exists. `status` is INVITED / ACTIVE / INACTIVE, or null
+ * if they never had access. `membershipId` and `roleName` are null unless the caller may view memberships. The whole summary is
+ * null on `StaffProfileResponse.access` for callers who hold neither MEMBERSHIP_VIEW nor MEMBERSHIP_MANAGE. */
+export interface StaffAccessSummary {
+	hasAccess: boolean;
+	membershipId: number | null;
+	roleName: string | null;
+	status: "INVITED" | "ACTIVE" | "INACTIVE" | null;
 }
 
 export interface StaffProfileResponse {
@@ -23,8 +48,15 @@ export interface StaffProfileResponse {
 	departmentName: string | null;
 	reportingManagerId: number | null;
 	dateOfJoining: string;
+	/** Set when an exit is recorded. */
+	dateOfLeaving?: string | null;
 	employmentType: string;
 	status: string;
+	/** Null when the caller may not view memberships - treat as "unknown", never as "no login". */
+	access: StaffAccessSummary | null;
+	/** Set only on the response that just issued an emailed-invite login (create-with-access, give-access) - carries the one-time claim token.
+	 * Null when the login was created active with a password. */
+	invite: StaffInviteResponse | null;
 }
 
 export interface ChangeStaffStatusRequest {
@@ -55,7 +87,7 @@ export interface StaffDocumentResponse {
 
 export interface VerifyStaffDocumentRequest {
 	verificationStatus: string;
-	verifiedBy: number;
+	verifiedBy?: number;
 }
 
 export interface TransferStaffRequest {
@@ -113,6 +145,11 @@ export interface StaffBankDetailResponse {
 
 export function createStaffProfile(request: CreateStaffProfileRequest): Promise<StaffProfileResponse> {
 	return api.post<StaffProfileResponse>("/api/v1/hr/staff", request);
+}
+
+/** Gives an existing, current staff member a login. 409 if they already have one or have left. */
+export function giveStaffAccess(staffProfileId: number, request: StaffAccessRequest): Promise<StaffProfileResponse> {
+	return api.post<StaffProfileResponse>(`/api/v1/hr/staff/${staffProfileId}/access`, request);
 }
 
 export function listStaffProfiles(campusId?: number): Promise<StaffProfileResponse[]> {

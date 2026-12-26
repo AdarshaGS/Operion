@@ -1,4 +1,5 @@
 import { api } from "./client";
+import type { FeeClearanceStatus } from "./admission";
 
 export interface CreateEnrollmentRequest {
 	academicYearId: number;
@@ -12,11 +13,13 @@ export interface StudentEnrollmentResponse {
 	studentId: number;
 	academicYearId: number;
 	sectionId: number;
+	schoolClassId: number;
 	rollNumber: number | null;
 	enrollmentStatus: string;
 	current: boolean;
 	enrolledDate: string;
 	exitDate: string | null;
+	feeClearanceStatus: FeeClearanceStatus;
 }
 
 export function createEnrollment(studentId: number, request: CreateEnrollmentRequest): Promise<StudentEnrollmentResponse> {

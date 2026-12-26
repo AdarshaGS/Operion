@@ -64,6 +64,11 @@ class StudentEnrolmentImportServiceTest {
 		}
 
 		@Bean
+		com.operion.student.AdmissionEnrollmentPort admissionEnrollmentPort() {
+			return org.mockito.Mockito.mock(com.operion.student.AdmissionEnrollmentPort.class);
+		}
+
+		@Bean
 		CustomFieldService customFieldService(CustomFieldDefinitionRepository customFieldDefinitionRepository) {
 			return new CustomFieldService(customFieldDefinitionRepository, new ObjectMapper());
 		}
@@ -71,6 +76,9 @@ class StudentEnrolmentImportServiceTest {
 
 	@Autowired
 	private StudentEnrolmentImportService studentEnrolmentImportService;
+
+	@Autowired
+	private com.operion.student.AdmissionEnrollmentPort admissionEnrollmentPort;
 
 	@Autowired
 	private OrganisationRepository organisationRepository;
@@ -179,5 +187,23 @@ class StudentEnrolmentImportServiceTest {
 		Person person = personRepository.save(new Person("Asha", "Rao"));
 		return studentService.admit(person, admissionNumber, LocalDate.of(2020, 6, 1), null, null, null, null, null, null, null,
 				null, null, null, null);
+	}
+
+	@Test
+	void anImportedRowHasItsClassFeesApplied_andADuplicateRowDoesNot() {
+		seedOrganisation("iso-enrolment-fees");
+		seedSection();
+		Student student = admitStudent("ADM-300");
+		org.mockito.Mockito.clearInvocations(admissionEnrollmentPort);
+
+		String csv = String.join("\n", HEADER, "ADM-300,2025-2026,Grade 5,A,3,2025-06-01", "ADM-300,2025-2026,Grade 5,A,4,2025-06-01");
+		MockMultipartFile file = new MockMultipartFile("file", "enrolments.csv", "text/csv", csv.getBytes(StandardCharsets.UTF_8));
+		List<ImportRowResult> results = studentEnrolmentImportService.importFile(file, false);
+
+		assertThat(results).extracting(ImportRowResult::status).containsExactly(ImportRowStatus.IMPORTED, ImportRowStatus.DUPLICATE);
+		org.mockito.ArgumentCaptor<com.operion.student.StudentEnrollment> applied =
+				org.mockito.ArgumentCaptor.forClass(com.operion.student.StudentEnrollment.class);
+		org.mockito.Mockito.verify(admissionEnrollmentPort, org.mockito.Mockito.times(1)).applyClassFees(applied.capture());
+		assertThat(applied.getValue().getStudent().getId()).isEqualTo(student.getId());
 	}
 }

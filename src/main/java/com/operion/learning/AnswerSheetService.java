@@ -1,5 +1,6 @@
 package com.operion.learning;
 
+import com.operion.common.InvalidRequestException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -15,8 +16,10 @@ import com.operion.examination.ExamSchedule;
 import com.operion.examination.ExamScheduleRepository;
 import com.operion.examination.ExamStatus;
 import com.operion.identity.PersonRepository;
+import com.operion.student.AdmissionFeeGate;
 import com.operion.student.StudentEnrollment;
 import com.operion.student.StudentEnrollmentRepository;
+import com.operion.organisation.AcademicYearGuard;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -47,10 +50,12 @@ public class AnswerSheetService {
 	private final SectionRepository sectionRepository;
 	private final StudentEnrollmentRepository enrollmentRepository;
 	private final PersonRepository personRepository;
+	private final AdmissionFeeGate admissionFeeGate;
 
 	public AnswerSheetService(AnswerSheetRepository sheetRepository, AnswerSheetPageRepository pageRepository,
 			AnswerSheetAnnotationRepository annotationRepository, ExamScheduleRepository scheduleRepository,
-			SectionRepository sectionRepository, StudentEnrollmentRepository enrollmentRepository, PersonRepository personRepository) {
+			SectionRepository sectionRepository, StudentEnrollmentRepository enrollmentRepository, PersonRepository personRepository,
+			AdmissionFeeGate admissionFeeGate) {
 		this.sheetRepository = sheetRepository;
 		this.pageRepository = pageRepository;
 		this.annotationRepository = annotationRepository;
@@ -58,6 +63,7 @@ public class AnswerSheetService {
 		this.sectionRepository = sectionRepository;
 		this.enrollmentRepository = enrollmentRepository;
 		this.personRepository = personRepository;
+		this.admissionFeeGate = admissionFeeGate;
 	}
 
 	/** Exam schedules of active exams the actor may work on (every one for managers/viewers). */
@@ -98,12 +104,14 @@ public class AnswerSheetService {
 				.orElseThrow(() -> new IllegalArgumentException("Enrollment not found: " + enrollmentId));
 		requireInScope(schedule, enrollment);
 		actor.requireWrite(enrollment.getSection().getId(), schedule.getSubject().getId());
+		AcademicYearGuard.requireOpen(enrollment.getAcademicYear(), "uploading an answer sheet");
+		admissionFeeGate.requireAllowed(enrollment, "upload an answer sheet");
 		List<String> refs = pageRefs == null ? List.of() : pageRefs.stream().filter(r -> r != null && !r.isBlank()).map(String::trim).toList();
 		if (refs.isEmpty()) {
-			throw new IllegalArgumentException("Attach at least one scanned page");
+			throw new InvalidRequestException("Attach at least one scanned page");
 		}
 		if (refs.size() > MAX_PAGES) {
-			throw new IllegalArgumentException("An answer sheet can have at most " + MAX_PAGES + " pages");
+			throw new InvalidRequestException("An answer sheet can have at most " + MAX_PAGES + " pages");
 		}
 		AnswerSheet sheet = sheetRepository.findByExamScheduleIdAndStudentEnrollmentId(scheduleId, enrollmentId).orElse(null);
 		if (sheet == null) {
@@ -135,6 +143,8 @@ public class AnswerSheetService {
 		AnswerSheet sheet = sheet(sheetId);
 		ExamSchedule schedule = sheet.getExamSchedule();
 		actor.requireWrite(sheet.getStudentEnrollment().getSection().getId(), schedule.getSubject().getId());
+		AcademicYearGuard.requireOpen(sheet.getStudentEnrollment().getAcademicYear(), "marking an answer sheet");
+		admissionFeeGate.requireAllowed(sheet.getStudentEnrollment(), "mark an answer sheet");
 		if (sheet.getStatus() == AnswerSheetStatus.RELEASED) {
 			throw new IllegalStateException("This sheet has been released and can no longer be changed");
 		}
@@ -145,24 +155,24 @@ public class AnswerSheetService {
 		double summed = 0;
 		for (AnnotationInput a : inputs) {
 			if (a.kind() == null || !byNumber.containsKey(a.pageNumber())) {
-				throw new IllegalArgumentException("Annotation refers to an unknown page or kind");
+				throw new InvalidRequestException("Annotation refers to an unknown page or kind");
 			}
 			if (a.x() < 0 || a.x() > 1 || a.y() < 0 || a.y() > 1) {
-				throw new IllegalArgumentException("Annotation position must be within the page");
+				throw new InvalidRequestException("Annotation position must be within the page");
 			}
 			if (a.label() != null && a.label().length() > 500) {
-				throw new IllegalArgumentException("Annotation text is too long");
+				throw new InvalidRequestException("Annotation text is too long");
 			}
 			if (a.kind() == AnnotationKind.MARKS) {
 				if (a.marks() == null || a.marks() < 0) {
-					throw new IllegalArgumentException("A marks annotation needs marks of zero or more");
+					throw new InvalidRequestException("A marks annotation needs marks of zero or more");
 				}
 				summed += a.marks();
 			}
 		}
 		double total = totalMarks != null ? totalMarks : summed;
 		if (total < 0 || total > schedule.getMaxMarks()) {
-			throw new IllegalArgumentException("Total marks must be between 0 and " + schedule.getMaxMarks());
+			throw new InvalidRequestException("Total marks must be between 0 and " + schedule.getMaxMarks());
 		}
 		annotationRepository.deleteByPageSheetId(sheetId);
 		annotationRepository.flush();
@@ -177,6 +187,8 @@ public class AnswerSheetService {
 	public AnswerSheet release(LearningActor actor, Long sheetId, Instant now) {
 		AnswerSheet sheet = sheet(sheetId);
 		actor.requireWrite(sheet.getStudentEnrollment().getSection().getId(), sheet.getExamSchedule().getSubject().getId());
+		AcademicYearGuard.requireOpen(sheet.getStudentEnrollment().getAcademicYear(), "releasing an answer sheet");
+		admissionFeeGate.requireAllowed(sheet.getStudentEnrollment(), "release an answer sheet");
 		sheet.release(now);
 		return sheet;
 	}
@@ -208,7 +220,7 @@ public class AnswerSheetService {
 		boolean sameClass = section.getSchoolClass().getId().equals(schedule.getSchoolClass().getId());
 		boolean sameSection = schedule.getSection() == null || schedule.getSection().getId().equals(section.getId());
 		if (!sameClass || !sameSection || !enrollment.isCurrent()) {
-			throw new IllegalArgumentException("This student is not in the class/section this exam schedule covers");
+			throw new InvalidRequestException("This student is not in the class/section this exam schedule covers");
 		}
 	}
 

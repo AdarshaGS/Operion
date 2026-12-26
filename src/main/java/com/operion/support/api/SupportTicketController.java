@@ -2,6 +2,9 @@ package com.operion.support.api;
 
 import java.util.List;
 
+import com.operion.platform.PlatformAdminRepository;
+import com.operion.common.TenantContext;
+import com.operion.support.SupportTicketModule;
 import com.operion.support.SupportTicketPriority;
 import com.operion.support.SupportTicketService;
 import com.operion.support.SupportTicketStatus;
@@ -22,13 +25,21 @@ public class SupportTicketController {
 
 	private final SupportTicketService supportTicketService;
 
-	public SupportTicketController(SupportTicketService supportTicketService) {
+	private final PlatformAdminRepository platformAdminRepository;
+
+	public SupportTicketController(SupportTicketService supportTicketService, PlatformAdminRepository platformAdminRepository) {
+		this.platformAdminRepository = platformAdminRepository;
 		this.supportTicketService = supportTicketService;
 	}
 
 	@GetMapping
 	public List<SupportTicketResponse> all() {
 		return supportTicketService.all().stream().map(SupportTicketResponse::from).toList();
+	}
+
+	@GetMapping("/modules")
+	public List<SupportTicketModuleOption> modules() {
+		return SupportTicketModule.options();
 	}
 
 	@GetMapping("/{id}")
@@ -39,7 +50,7 @@ public class SupportTicketController {
 	@PostMapping
 	public SupportTicketResponse create(@RequestBody CreateSupportTicketRequest request) {
 		return SupportTicketResponse.from(supportTicketService.create(request.organisationId(), request.subject(),
-				request.description(), SupportTicketPriority.valueOf(request.priority()), request.requesterEmail()));
+				request.description(), java.util.Objects.requireNonNullElse(SupportTicketPriorityParser.parse(request.priority()), SupportTicketPriority.MEDIUM), request.requesterEmail(), request.module()));
 	}
 
 	@PatchMapping("/{id}/status")
@@ -50,5 +61,25 @@ public class SupportTicketController {
 	@PatchMapping("/{id}/assignee")
 	public SupportTicketResponse assign(@PathVariable Long id, @RequestBody AssignSupportTicketRequest request) {
 		return SupportTicketResponse.from(supportTicketService.assign(id, request.assigneeEmail()));
+	}
+
+	@PatchMapping("/{id}")
+	public SupportTicketResponse update(@PathVariable Long id, @RequestBody UpdateSupportTicketRequest request) {
+		return SupportTicketResponse.from(supportTicketService.edit(id, request.subject(), request.description(),
+				SupportTicketPriorityParser.parse(request.priority()), request.module()));
+	}
+
+	@GetMapping("/{id}/comments")
+	public List<SupportTicketCommentResponse> comments(@PathVariable Long id) {
+		return supportTicketService.listComments(id).stream().map(SupportTicketCommentResponse::from).toList();
+	}
+
+	/** The author email comes from the authenticated platform admin (TenantContext actor), never the request body. */
+	@PostMapping("/{id}/comments")
+	public SupportTicketCommentResponse comment(@PathVariable Long id, @RequestBody CreateSupportTicketCommentRequest request) {
+		Long adminId = TenantContext.getActorId();
+		String email = platformAdminRepository.findById(adminId)
+				.orElseThrow(() -> new IllegalArgumentException("No platform admin with id " + adminId)).getEmail();
+		return SupportTicketCommentResponse.from(supportTicketService.commentAsPlatform(id, email, request.body()));
 	}
 }

@@ -11,6 +11,8 @@ import com.operion.academic.SchoolClassRepository;
 import com.operion.academic.Subject;
 import com.operion.academic.SubjectRepository;
 import com.operion.authorization.RequirePermission;
+import com.operion.common.EnumParam;
+import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -39,13 +41,13 @@ public class ClassSubjectController {
 
 	@PostMapping
 	@RequirePermission("CLASS_MANAGE")
-	public ClassSubjectResponse assign(@PathVariable Long classId, @RequestBody AssignSubjectRequest request) {
+	public ClassSubjectResponse assign(@PathVariable Long classId, @Valid @RequestBody AssignSubjectRequest request) {
 		SchoolClass schoolClass = schoolClassRepository.findById(classId)
 				.orElseThrow(() -> new IllegalArgumentException("No school class with id " + classId));
 		Subject subject = subjectRepository.findById(request.subjectId())
 				.orElseThrow(() -> new IllegalArgumentException("No subject with id " + request.subjectId()));
 
-		return ClassSubjectResponse.from(academicService.assignSubjectToClass(schoolClass, subject, request.mandatory()));
+		return ClassSubjectResponse.from(academicService.assignSubjectToClass(schoolClass, subject, request.weeklyPeriods()));
 	}
 
 	@GetMapping
@@ -60,7 +62,7 @@ public class ClassSubjectController {
 		ClassSubject classSubject = classSubjectRepository.findById(id)
 				.orElseThrow(() -> new IllegalArgumentException("No class subject with id " + id));
 		return ClassSubjectResponse.from(
-				academicService.changeClassSubjectStatus(classSubject, ClassSubjectStatus.valueOf(request.status())));
+				academicService.changeClassSubjectStatus(classSubject, EnumParam.parse(ClassSubjectStatus.class, request.status())));
 	}
 
 	@PatchMapping("/{id}")
@@ -69,6 +71,6 @@ public class ClassSubjectController {
 			@PathVariable Long classId, @PathVariable Long id, @RequestBody UpdateClassSubjectRequest request) {
 		ClassSubject classSubject = classSubjectRepository.findById(id)
 				.orElseThrow(() -> new IllegalArgumentException("No class subject with id " + id));
-		return ClassSubjectResponse.from(academicService.updateClassSubjectMandatory(classSubject, request.mandatory()));
+		return ClassSubjectResponse.from(academicService.updateClassSubject(classSubject, request.weeklyPeriods()));
 	}
 }

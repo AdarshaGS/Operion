@@ -1,6 +1,10 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import Alert from "@mui/material/Alert";
+import { Can } from "../../auth/Can";
+import { useCan } from "../../auth/useCan";
+import { DialogErrorAlert } from "../../components/DialogErrorAlert";
+import { useSuccessStamp } from "../../components/SuccessStampProvider";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Chip from "@mui/material/Chip";
@@ -9,6 +13,7 @@ import Dialog from "@mui/material/Dialog";
 import DialogActions from "@mui/material/DialogActions";
 import DialogContent from "@mui/material/DialogContent";
 import DialogTitle from "@mui/material/DialogTitle";
+import IconButton from "@mui/material/IconButton";
 import MenuItem from "@mui/material/MenuItem";
 import Paper from "@mui/material/Paper";
 import Stack from "@mui/material/Stack";
@@ -19,6 +24,7 @@ import TableContainer from "@mui/material/TableContainer";
 import TableHead from "@mui/material/TableHead";
 import TableRow from "@mui/material/TableRow";
 import TextField from "@mui/material/TextField";
+import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
 import { listCampuses, type CampusResponse } from "../../api/campuses";
@@ -46,6 +52,9 @@ function todayIso(): string {
 export function PurchaseOrderDetailPage() {
 	const { orderId } = useParams<{ orderId: string }>();
 	const navigate = useNavigate();
+	const successStamp = useSuccessStamp();
+	// The line-item action column only holds "Return", which needs PURCHASE_MANAGE.
+	const canManage = useCan("PURCHASE_MANAGE");
 
 	const [order, setOrder] = useState<PurchaseOrderDetailResponse | null>(null);
 	const [suppliers, setSuppliers] = useState<SupplierResponse[]>([]);
@@ -55,6 +64,8 @@ export function PurchaseOrderDetailPage() {
 	const [loading, setLoading] = useState(true);
 	const [actionSubmitting, setActionSubmitting] = useState(false);
 
+	// A rejection from inside a dialog shows in that dialog: the page alert sits behind the modal.
+	const [dialogError, setDialogError] = useState<string | null>(null);
 	const [receiveDialogOpen, setReceiveDialogOpen] = useState(false);
 	const [receiveEntryDate, setReceiveEntryDate] = useState(todayIso());
 	const [receiveQuantities, setReceiveQuantities] = useState<Record<number, string>>({});
@@ -115,6 +126,7 @@ export function PurchaseOrderDetailPage() {
 		}
 		setReceiveQuantities(initial);
 		setReceiveEntryDate(todayIso());
+		setDialogError(null);
 		setReceiveDialogOpen(true);
 	}
 
@@ -127,11 +139,12 @@ export function PurchaseOrderDetailPage() {
 		if (lines.length === 0) return;
 		setActionSubmitting(true);
 		try {
-			await receiveGoods(order.id, { entryDate: receiveEntryDate, lines });
+			const received = await receiveGoods(order.id, { entryDate: receiveEntryDate, lines });
+			if (received.status === "RECEIVED") successStamp.show("Order fully received");
 			setReceiveDialogOpen(false);
 			refresh();
 		} catch (err) {
-			setError(err instanceof ApiError ? err.message : "Failed to record goods receipt");
+			setDialogError(err instanceof ApiError ? err.message : "Failed to record goods receipt");
 		} finally {
 			setActionSubmitting(false);
 		}
@@ -139,6 +152,7 @@ export function PurchaseOrderDetailPage() {
 
 	function openReturnDialog(line: PurchaseOrderLineResponse) {
 		setReturnLine(line);
+		setDialogError(null);
 		setReturnQuantity("");
 		setReturnReason("DEFECTIVE");
 		setReturnDate(todayIso());
@@ -159,7 +173,7 @@ export function PurchaseOrderDetailPage() {
 			setReturnLine(null);
 			refresh();
 		} catch (err) {
-			setError(err instanceof ApiError ? err.message : "Failed to record purchase return");
+			setDialogError(err instanceof ApiError ? err.message : "Failed to record purchase return");
 		} finally {
 			setActionSubmitting(false);
 		}
@@ -179,15 +193,16 @@ export function PurchaseOrderDetailPage() {
 
 	return (
 		<Stack spacing={2}>
-			<Box>
-				<Button startIcon={<ArrowBackIcon />} onClick={() => navigate("/purchase")}>
-					Back to purchase orders
-				</Button>
-			</Box>
-
-			<Typography variant="h4" component="h1">
-				Purchase order #{order.id}
-			</Typography>
+			<Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
+				<Tooltip title="Back to purchase orders">
+					<IconButton onClick={() => navigate("/purchase")} aria-label="Back to purchase orders" sx={{ ml: -1 }}>
+						<ArrowBackIcon />
+					</IconButton>
+				</Tooltip>
+				<Typography variant="h4" component="h1">
+					Purchase order #{order.id}
+				</Typography>
+			</Stack>
 
 			{error && <Alert severity="error">{error}</Alert>}
 
@@ -208,7 +223,8 @@ export function PurchaseOrderDetailPage() {
 						<Chip label={order.status} color={PURCHASE_ORDER_STATUS_COLOR[order.status] ?? "default"} />
 					</Box>
 
-					<Stack direction="row" spacing={1} sx={{ flexWrap: "wrap" }}>
+					<Can anyOf={["PURCHASE_MANAGE"]}>
+						<Stack direction="row" spacing={1} sx={{ flexWrap: "wrap" }}>
 						{order.status === "DRAFT" && (
 							<Button size="small" variant="outlined" disabled={actionSubmitting} onClick={() => runAction(() => submitPurchaseOrder(order.id), "Failed to submit purchase order")}>
 								Submit
@@ -230,6 +246,7 @@ export function PurchaseOrderDetailPage() {
 							</Button>
 						)}
 					</Stack>
+					</Can>
 				</Stack>
 			</Paper>
 
@@ -245,7 +262,7 @@ export function PurchaseOrderDetailPage() {
 									<TableCell>Unit cost</TableCell>
 									<TableCell>Received</TableCell>
 									<TableCell>Returned</TableCell>
-									<TableCell></TableCell>
+									{canManage && <TableCell></TableCell>}
 								</TableRow>
 							</TableHead>
 							<TableBody>
@@ -256,13 +273,15 @@ export function PurchaseOrderDetailPage() {
 										<TableCell>{line.unitCost}</TableCell>
 										<TableCell>{line.quantityReceived}</TableCell>
 										<TableCell>{line.quantityReturned}</TableCell>
-										<TableCell>
-											{line.quantityReceived - line.quantityReturned > 0 && (
-												<Button size="small" onClick={() => openReturnDialog(line)}>
-													Return
-												</Button>
-											)}
-										</TableCell>
+										{canManage && (
+											<TableCell>
+												{line.quantityReceived - line.quantityReturned > 0 && (
+													<Button size="small" onClick={() => openReturnDialog(line)}>
+														Return
+													</Button>
+												)}
+											</TableCell>
+										)}
 									</TableRow>
 								))}
 							</TableBody>
@@ -275,6 +294,7 @@ export function PurchaseOrderDetailPage() {
 				<DialogTitle>Receive goods</DialogTitle>
 				<DialogContent>
 					<Stack spacing={2} sx={{ mt: 1 }}>
+						{dialogError && <DialogErrorAlert>{dialogError}</DialogErrorAlert>}
 						<TextField
 							label="Entry date"
 							type="date"
@@ -310,6 +330,7 @@ export function PurchaseOrderDetailPage() {
 				<DialogTitle>Return to supplier</DialogTitle>
 				<DialogContent>
 					<Stack spacing={2} sx={{ mt: 1 }}>
+						{dialogError && <DialogErrorAlert>{dialogError}</DialogErrorAlert>}
 						<TextField
 							label={`Quantity (max ${returnLine ? returnLine.quantityReceived - returnLine.quantityReturned : 0})`}
 							type="number"

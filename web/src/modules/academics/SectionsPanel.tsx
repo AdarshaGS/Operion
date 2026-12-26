@@ -19,15 +19,33 @@ import TableRow from "@mui/material/TableRow";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import AddIcon from "@mui/icons-material/Add";
+import { Can } from "../../auth/Can";
 import { ApiError } from "../../api/client";
 import { changeSectionStatus, createSection, listSections, updateSection, type SectionResponse } from "../../api/sections";
 
 /** Sections for one class offering - a standalone panel (#246) so it can be reused both
  * in the Academics tabbed configuration area and on SchoolClassSectionsPage's own
  * per-class route, from a single source of truth. */
-export function SectionsPanel({ classId, onSectionClick }: { classId: number; onSectionClick?: (section: SectionResponse) => void }) {
+export interface SectionDetail {
+	students: number | null;
+	classTeacher: string | null;
+}
+
+export function SectionsPanel({
+	classId,
+	onSectionClick,
+	title = "Sections",
+	details,
+}: {
+	classId: number;
+	onSectionClick?: (section: SectionResponse) => void;
+	title?: string;
+	/** When given, adds Class teacher and Students columns; a missing entry renders "—". */
+	details?: Map<number, SectionDetail>;
+}) {
 	const [sections, setSections] = useState<SectionResponse[] | null>(null);
 	const [error, setError] = useState<string | null>(null);
+	const [loadFailed, setLoadFailed] = useState(false);
 	const [dialogOpen, setDialogOpen] = useState(false);
 	const [name, setName] = useState("");
 	const [capacity, setCapacity] = useState("");
@@ -41,8 +59,14 @@ export function SectionsPanel({ classId, onSectionClick }: { classId: number; on
 
 	function refresh() {
 		listSections(classId)
-			.then(setSections)
-			.catch((err) => setError(err instanceof ApiError ? err.message : "Failed to load sections"));
+			.then((list) => {
+				setSections(list);
+				setLoadFailed(false);
+			})
+			.catch((err) => {
+				setLoadFailed(true);
+				setError(err instanceof ApiError ? err.message : "Failed to load sections");
+			});
 	}
 
 	useEffect(() => {
@@ -103,14 +127,20 @@ export function SectionsPanel({ classId, onSectionClick }: { classId: number; on
 		}
 	}
 
+	// Capacity and Room are optional - drop the column when no section has a value for it.
+	const showCapacity = (sections ?? []).some((s) => s.capacity != null);
+	const showRoom = (sections ?? []).some((s) => s.room);
+
 	return (
 		<Paper sx={{ p: 3 }}>
 			<Stack spacing={2}>
 				<Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-					<Typography variant="h6">Sections</Typography>
-					<Button size="small" startIcon={<AddIcon />} onClick={() => setDialogOpen(true)}>
-						Add section
-					</Button>
+					<Typography variant="h6">{title}</Typography>
+					<Can anyOf={["CLASS_MANAGE"]}>
+						<Button size="small" startIcon={<AddIcon />} onClick={() => setDialogOpen(true)}>
+							Add section
+						</Button>
+					</Can>
 				</Box>
 
 				{error && <Alert severity="error">{error}</Alert>}
@@ -121,16 +151,18 @@ export function SectionsPanel({ classId, onSectionClick }: { classId: number; on
 					</Box>
 				)}
 
-				{sections && sections.length === 0 && <Alert severity="info">No sections yet.</Alert>}
+				{!loadFailed && sections && sections.length === 0 && <Alert severity="info">No sections yet. Use "Add section" to create the first one.</Alert>}
 
-				{sections && sections.length > 0 && (
+				{!loadFailed && sections && sections.length > 0 && (
 					<TableContainer>
 						<Table size="small">
 							<TableHead>
 								<TableRow>
 									<TableCell>Name</TableCell>
-									<TableCell>Capacity</TableCell>
-									<TableCell>Room</TableCell>
+									{details && <TableCell>Class teacher</TableCell>}
+									{details && <TableCell>Students</TableCell>}
+									{showCapacity && <TableCell>Capacity</TableCell>}
+									{showRoom && <TableCell>Room</TableCell>}
 									<TableCell>Status</TableCell>
 									<TableCell />
 								</TableRow>
@@ -144,18 +176,22 @@ export function SectionsPanel({ classId, onSectionClick }: { classId: number; on
 										onClick={() => onSectionClick?.(section)}
 									>
 										<TableCell>{section.name}</TableCell>
-										<TableCell>{section.capacity ?? "—"}</TableCell>
-										<TableCell>{section.room ?? "—"}</TableCell>
+										{details && <TableCell>{details.get(section.id)?.classTeacher ?? "—"}</TableCell>}
+										{details && <TableCell>{details.get(section.id)?.students ?? "—"}</TableCell>}
+										{showCapacity && <TableCell>{section.capacity ?? "—"}</TableCell>}
+										{showRoom && <TableCell>{section.room ?? "—"}</TableCell>}
 										<TableCell>
 											<Chip label={section.status} size="small" />
 										</TableCell>
 										<TableCell onClick={(e) => e.stopPropagation()}>
-											<Button size="small" onClick={() => openEdit(section)}>
-												Edit
-											</Button>
-											<Button size="small" onClick={() => handleToggleStatus(section)}>
-												{section.status === "ACTIVE" ? "Deactivate" : "Reactivate"}
-											</Button>
+											<Can anyOf={["CLASS_MANAGE"]}>
+												<Button size="small" onClick={() => openEdit(section)}>
+													Edit
+												</Button>
+												<Button size="small" onClick={() => handleToggleStatus(section)}>
+													{section.status === "ACTIVE" ? "Deactivate" : "Reactivate"}
+												</Button>
+											</Can>
 										</TableCell>
 									</TableRow>
 								))}

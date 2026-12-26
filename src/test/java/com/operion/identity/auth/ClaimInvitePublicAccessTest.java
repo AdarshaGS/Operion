@@ -75,7 +75,7 @@ class ClaimInvitePublicAccessTest {
 		// of being rejected by the interceptor before the controller is ever invoked.
 		mockMvc.perform(post("/api/v1/job-applications")
 						.contentType(MediaType.APPLICATION_JSON)
-						.content("{\"organisationSlug\":\"no-such-org\",\"applicantName\":\"Test\",\"email\":\"test@example.com\"}"))
+						.content("{\"organisationSlug\":\"no-such-org\",\"applicantName\":\"Test\",\"email\":\"test@example.com\",\"phone\":\"9876543210\"}"))
 				.andExpect(status().isNotFound());
 	}
 
@@ -102,7 +102,7 @@ class ClaimInvitePublicAccessTest {
 				.andExpect(status().isNotFound());
 		mockMvc.perform(post("/api/v1/public/orgs/no-such-org/admission-inquiries")
 						.contentType(MediaType.APPLICATION_JSON)
-						.content("{\"firstName\":\"A\",\"lastName\":\"B\",\"dateOfBirth\":\"2018-01-01\",\"guardianName\":\"G\",\"guardianPhone\":\"1\"}"))
+						.content("{\"firstName\":\"A\",\"lastName\":\"B\",\"dateOfBirth\":\"2018-01-01\",\"gender\":\"MALE\",\"guardianName\":\"G\",\"guardianPhone\":\"1\"}"))
 				.andExpect(status().isNotFound());
 	}
 }

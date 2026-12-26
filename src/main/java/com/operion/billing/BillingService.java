@@ -11,12 +11,14 @@ import java.util.stream.Collectors;
 import com.operion.audit.AuditLogRepository;
 import com.operion.audit.AuditLogRepository.OrganisationLastActivity;
 import com.operion.audit.AuditLogService;
+import com.operion.common.InvalidRequestException;
 import com.operion.common.TenantContext;
 import com.operion.organisation.Organisation;
 import com.operion.organisation.OrganisationRepository;
 import com.operion.student.StudentRepository;
 import com.operion.student.StudentStatus;
 import org.springframework.stereotype.Service;
+import com.operion.common.persistence.PlatformTransactional;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -35,10 +37,12 @@ public class BillingService {
 	private final StudentRepository studentRepository;
 	private final AuditLogService auditLogService;
 	private final AuditLogRepository auditLogRepository;
+	private final PlatformInvoiceService platformInvoiceService;
 
 	public BillingService(PlanRepository planRepository, SubscriptionRepository subscriptionRepository,
 			PlatformInvoiceRepository platformInvoiceRepository, OrganisationRepository organisationRepository,
-			StudentRepository studentRepository, AuditLogService auditLogService, AuditLogRepository auditLogRepository) {
+			StudentRepository studentRepository, AuditLogService auditLogService, AuditLogRepository auditLogRepository,
+			PlatformInvoiceService platformInvoiceService) {
 		this.planRepository = planRepository;
 		this.subscriptionRepository = subscriptionRepository;
 		this.platformInvoiceRepository = platformInvoiceRepository;
@@ -46,18 +50,19 @@ public class BillingService {
 		this.studentRepository = studentRepository;
 		this.auditLogService = auditLogService;
 		this.auditLogRepository = auditLogRepository;
+		this.platformInvoiceService = platformInvoiceService;
 	}
 
 	/** Plan is a global catalog entity, not org-scoped - unlike the subscription/invoice
 	 * audit calls below, this never needs to borrow TenantContext to stamp an organisation_id. */
-	@Transactional
+	@PlatformTransactional
 	public Plan createPlan(String code, String name, BigDecimal pricePerStudentPerYear) {
 		Plan plan = planRepository.save(new Plan(code, name, pricePerStudentPerYear));
 		auditLogService.record("Plan", plan.getId(), "CREATE", null, plan.getStatus());
 		return plan;
 	}
 
-	@Transactional
+	@PlatformTransactional
 	public Plan changePlanStatus(Long planId, PlanStatus target) {
 		Plan plan = planRepository.findById(planId).orElseThrow(() -> new IllegalArgumentException("No plan with id " + planId));
 		PlanStatus previous = plan.getStatus();
@@ -73,7 +78,7 @@ public class BillingService {
 	 * ACTIVE subscription per org is enforced here, same "one active row" convention as
 	 * StudentEnrollment.is_current / the transport module's one-ACTIVE-assignment rule.
 	 */
-	@Transactional
+	@PlatformTransactional
 	public Subscription subscribe(Long organisationId, Long planId, LocalDate startDate) {
 		Organisation organisation = organisationRepository.findById(organisationId)
 				.orElseThrow(() -> new IllegalArgumentException("No organisation with id " + organisationId));
@@ -112,11 +117,8 @@ public class BillingService {
 	}
 
 	/**
-	 * Snapshots the org's current ACTIVE student headcount and bills it against the
-	 * org's ACTIVE subscription's rate for the given period - no date-based proration,
-	 * pricePerStudentPerYear is applied as a flat per-period rate (fine for the annual
-	 * cycle this is designed around; a shorter/partial period is an edge case out of
-	 * scope for this pass).
+	 * Creates a DRAFT invoice for the org's ACTIVE subscription: one pre-filled line whose unit price is the explicit,
+	 * platform-admin-entered pre-tax amount, which must be greater than zero. studentCountAtBilling is still snapshotted from the live ACTIVE headcount for the record.
 	 *
 	 * Deliberately NOT @Transactional, same reasoning as OrganisationService.provision:
 	 * Hibernate resolves the tenant identifier once per session, not per query, so
@@ -127,51 +129,30 @@ public class BillingService {
 	 * Subscription aren't tenant-scoped at all and Student's count is the only
 	 * tenant-scoped read, isolated to its own short-lived session in countActiveStudents.
 	 */
-	public PlatformInvoice generateInvoice(Long organisationId, LocalDate periodStart, LocalDate periodEnd, LocalDate dueDate) {
-		Organisation organisation = organisationRepository.findById(organisationId)
+	public PlatformInvoice generateInvoice(Long organisationId, LocalDate periodStart, LocalDate periodEnd, LocalDate dueDate,
+			BigDecimal requestedAmount) {
+		if (requestedAmount == null) {
+			throw new InvalidRequestException("Invoice amount is required");
+		}
+		if (requestedAmount.signum() <= 0) {
+			throw new InvalidRequestException("Invoice amount must be greater than zero");
+		}
+		organisationRepository.findById(organisationId)
 				.orElseThrow(() -> new IllegalArgumentException("No organisation with id " + organisationId));
-		Subscription subscription = subscriptionRepository.findByOrganisationIdAndStatus(organisationId, SubscriptionStatus.ACTIVE)
+		subscriptionRepository.findByOrganisationIdAndStatus(organisationId, SubscriptionStatus.ACTIVE)
 				.orElseThrow(() -> new IllegalStateException("Organisation " + organisationId + " has no active subscription"));
 
 		int studentCount = countActiveStudents(organisationId);
-		BigDecimal amount = subscription.getPricePerStudentPerYear().multiply(BigDecimal.valueOf(studentCount));
-
-		PlatformInvoice invoice = platformInvoiceRepository.save(
-				new PlatformInvoice(organisation, subscription, periodStart, periodEnd, studentCount, amount, dueDate));
-
-		// Same TenantContext-borrow as subscribe() above - deliberately not wrapped in
-		// this method's own @Transactional (there isn't one, see the class comment on
-		// why), but AuditLog isn't tenant-scoped so it doesn't need one either.
-		Long previousOrganisationId = TenantContext.getOrganisationId();
-		Long previousActorId = TenantContext.getActorId();
-		try {
-			TenantContext.set(organisationId, previousActorId);
-			auditLogService.record("PlatformInvoice", invoice.getId(), "GENERATE", null, amount);
-		} finally {
-			TenantContext.set(previousOrganisationId, previousActorId);
+		BigDecimal amount = requestedAmount.setScale(2, RoundingMode.HALF_UP);
+		if (amount.signum() <= 0) {
+			throw new InvalidRequestException("Invoice amount must be greater than zero");
 		}
-
-		return invoice;
+		return platformInvoiceService.createDraft(organisationId, periodStart, periodEnd, dueDate, amount, studentCount);
 	}
 
-	@Transactional
+	@PlatformTransactional
 	public PlatformInvoice markPaid(Long invoiceId) {
-		PlatformInvoice invoice = platformInvoiceRepository.findById(invoiceId)
-				.orElseThrow(() -> new IllegalArgumentException("No platform invoice with id " + invoiceId));
-		invoice.markPaid(Instant.now());
-		invoice = platformInvoiceRepository.save(invoice);
-
-		Long organisationId = invoice.getOrganisation().getId();
-		Long previousOrganisationId = TenantContext.getOrganisationId();
-		Long previousActorId = TenantContext.getActorId();
-		try {
-			TenantContext.set(organisationId, previousActorId);
-			auditLogService.record("PlatformInvoice", invoice.getId(), "STATUS_CHANGE", PlatformInvoiceStatus.ISSUED, PlatformInvoiceStatus.PAID);
-		} finally {
-			TenantContext.set(previousOrganisationId, previousActorId);
-		}
-
-		return invoice;
+		return platformInvoiceService.markPaid(invoiceId);
 	}
 
 	public List<PlatformInvoice> invoiceHistory(Long organisationId) {

@@ -18,7 +18,7 @@ import org.springframework.stereotype.Service;
 @Service
 public class RefreshTokenService {
 
-	private static final Duration REFRESH_TOKEN_VALIDITY = Duration.ofDays(30);
+	public static final Duration REFRESH_TOKEN_VALIDITY = Duration.ofDays(30);
 
 	private final RefreshTokenRepository refreshTokenRepository;
 	private final PasswordEncoder passwordEncoder;
@@ -32,25 +32,28 @@ public class RefreshTokenService {
 	/** Caller must already have TenantContext set (from login()'s or refresh()'s own
 	 * org-slug resolution) - this entity is tenant-scoped like every other. */
 	public IssuedRefreshToken issue(Long userId) {
+		return issue(userId, null);
+	}
+
+	/** As {@link #issue(Long)}, tied to the sign-in (UserSession) it belongs to; null for none. */
+	public IssuedRefreshToken issue(Long userId, Long sessionId) {
 		String rawToken = generateToken();
-		RefreshToken token = refreshTokenRepository
-				.save(new RefreshToken(userId, passwordEncoder.encode(rawToken), Instant.now().plus(REFRESH_TOKEN_VALIDITY)));
+		RefreshToken token = refreshTokenRepository.save(
+				new RefreshToken(userId, sessionId, passwordEncoder.encode(rawToken), Instant.now().plus(REFRESH_TOKEN_VALIDITY)));
 		return new IssuedRefreshToken(rawToken, token.getExpiresAt());
 	}
 
 	/** Finds the still-valid token matching the given raw value and revokes it in the same
 	 * step (rotation) - within the org TenantContext already scopes queries to. Empty if no
 	 * match, expired, or already used/revoked; the caller treats all three identically. */
-	public Optional<Long> consumeAndRevoke(String rawToken) {
+	public Optional<ConsumedRefreshToken> consumeAndRevoke(String rawToken) {
 		return refreshTokenRepository.findByRevokedFalse().stream()
 				.filter(candidate -> passwordEncoder.matches(rawToken, candidate.getTokenHash()))
 				.findFirst()
 				.filter(RefreshToken::isValid)
-				.map(token -> {
-					token.revoke();
-					refreshTokenRepository.save(token);
-					return token.getUserId();
-				});
+				// Atomic: of two concurrent redemptions of the same token only the one whose UPDATE flips the row proceeds.
+				.filter(token -> refreshTokenRepository.revokeIfActive(token.getId()) == 1)
+				.map(token -> new ConsumedRefreshToken(token.getUserId(), token.getSessionId()));
 	}
 
 	/** "Sign out everywhere" - revokes every still-active refresh token for this user, not
@@ -64,10 +67,24 @@ public class RefreshTokenService {
 		});
 	}
 
+	/** Revokes every still-active refresh token of one sign-in (session), leaving the user's others alone. */
+	public void revokeAllForSession(Long sessionId) {
+		refreshTokenRepository.revokeAllBySessionId(sessionId);
+	}
+
+	/** Revokes the user's pre-sessions refresh tokens (no session id), which a per-session revoke cannot reach. */
+	public void revokeSessionlessForUser(Long userId) {
+		refreshTokenRepository.revokeAllSessionlessForUser(userId);
+	}
+
 	private String generateToken() {
 		byte[] bytes = new byte[32];
 		secureRandom.nextBytes(bytes);
 		return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+	}
+
+	/** sessionId is null for a token issued before sessions existed. */
+	public record ConsumedRefreshToken(Long userId, Long sessionId) {
 	}
 
 	public record IssuedRefreshToken(String rawToken, Instant expiresAt) {

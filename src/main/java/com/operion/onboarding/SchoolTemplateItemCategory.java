@@ -7,5 +7,14 @@ public enum SchoolTemplateItemCategory {
 	ROLE,
 	FEE_CATEGORY,
 	ITEM_CATEGORY,
-	GRADING_BAND
+	ITEM,
+	ASSET_TYPE,
+	CLASS,
+	LEAVE_TYPE,
+	SECTION,
+	SUBJECT,
+	GRADING_BAND,
+	CERTIFICATE_TYPE,
+	/** A fixed-date holiday; code holds the month and day as MM-DD. Applied to the Working calendar of the target year. */
+	HOLIDAY
 }

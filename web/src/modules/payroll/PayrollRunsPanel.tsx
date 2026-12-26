@@ -15,7 +15,9 @@ import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import { Can } from "../../auth/Can";
 import { ApiError } from "../../api/client";
-import { generatePayrollRun, listPayrollRuns, type PayrollRunResponse } from "../../api/payroll";
+import { generatePayrollRun, listPayrollRuns, previewPayrollRun, type PayrollRunResponse, type RunPreviewResponse } from "../../api/payroll";
+import type { BulkSalaryStructureState } from "./BulkSalaryStructurePage";
+import { SkippedStaffList } from "./SkippedStaffList";
 import { money, monthLabel, runStatusColor } from "./format";
 
 export function PayrollRunsPanel() {
@@ -25,21 +27,61 @@ export function PayrollRunsPanel() {
 	const [year, setYear] = useState(String(now.getFullYear()));
 	const [month, setMonth] = useState(String(now.getMonth() + 1));
 	const [error, setError] = useState<string | null>(null);
+	const [loaded, setLoaded] = useState(false);
+	const [submitting, setSubmitting] = useState(false);
+	const [preview, setPreview] = useState<RunPreviewResponse | null>(null);
+	const [showSkipped, setShowSkipped] = useState(false);
 
 	useEffect(() => {
 		listPayrollRuns()
-			.then(setRuns)
+			.then((list) => {
+				setRuns(list);
+				setLoaded(true);
+			})
 			.catch((err) => setError(err instanceof ApiError ? err.message : "Failed to load payroll runs"));
 	}, []);
 
+	// Before generating: who the run would cover and who it would leave out. Needs PAYROLL_MANAGE, so a failure just hides it.
+	useEffect(() => {
+		const y = Number(year);
+		const m = Number(month);
+		if (!(y >= 2000 && y <= 2100 && m >= 1 && m <= 12)) {
+			setPreview(null);
+			return;
+		}
+		let cancelled = false;
+		previewPayrollRun(y, m)
+			.then((p) => {
+				if (!cancelled) setPreview(p);
+			})
+			.catch(() => {
+				if (!cancelled) setPreview(null);
+			});
+		return () => {
+			cancelled = true;
+		};
+	}, [year, month]);
+
+	const noStructure = preview?.skippedStaff.filter((s) => s.reason === "NO_SALARY_STRUCTURE") ?? [];
+	const noLeavingDate = preview?.skippedStaff.filter((s) => s.reason === "LEFT_WITHOUT_DATE") ?? [];
+
+	function openBulkSetup() {
+		const state: BulkSalaryStructureState = { preselectedIds: noStructure.map((s) => s.staffProfileId) };
+		navigate("/payroll/salary-setup", { state });
+	}
+
 	async function handleGenerate(event: FormEvent) {
 		event.preventDefault();
+		if (submitting) return;
+		setSubmitting(true);
 		setError(null);
 		try {
 			const run = await generatePayrollRun(Number(year), Number(month));
 			navigate(`/payroll/runs/${run.id}`);
 		} catch (err) {
 			setError(err instanceof ApiError ? err.message : "Failed to generate payroll run");
+		} finally {
+			setSubmitting(false);
 		}
 	}
 
@@ -58,12 +100,43 @@ export function PayrollRunsPanel() {
 							))}
 						</TextField>
 						<TextField label="Year" type="number" value={year} onChange={(e) => setYear(e.target.value)} sx={{ width: 120 }} />
-						<Button type="submit" variant="contained">
+						<Button type="submit" variant="contained" disabled={submitting}>
 							Generate run
+						</Button>
+						<Button variant="outlined" onClick={openBulkSetup}>
+							Set up for multiple staff
 						</Button>
 					</Stack>
 				</Can>
-				{runs.length === 0 ? (
+				{preview && (
+					<Can anyOf={["PAYROLL_MANAGE"]}>
+						{preview.skippedStaff.length === 0 ? (
+							<Alert severity="info">{preview.includedCount} staff will be included.</Alert>
+						) : (
+							<Alert
+								severity="warning"
+								action={
+									<Stack direction="row" spacing={1}>
+										<Button size="small" onClick={() => setShowSkipped((v) => !v)}>
+											{showSkipped ? "Hide list" : "Show list"}
+										</Button>
+										{noStructure.length > 0 && (
+											<Button size="small" onClick={openBulkSetup}>
+												Set up salary structures
+											</Button>
+										)}
+									</Stack>
+								}
+							>
+								{preview.includedCount} staff will be included.
+								{noStructure.length > 0 && ` ${noStructure.length} staff have no salary structure and will be left out.`}
+								{noLeavingDate.length > 0 && ` ${noLeavingDate.length} staff who left have no leaving date and will be left out.`}
+								{showSkipped && <SkippedStaffList staff={preview.skippedStaff} />}
+							</Alert>
+						)}
+					</Can>
+				)}
+				{!loaded ? null : runs.length === 0 ? (
 					<Alert severity="info">
 						No payroll runs yet. A run covers every active staff member with a salary structure in force for the month.
 					</Alert>
