@@ -1,6 +1,7 @@
 package com.operion.certificate;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -49,4 +50,25 @@ public interface CertificateRequestRepository extends JpaRepository<CertificateR
 	/** [AttendanceStatus, count] for one enrollment. */
 	@Query("select a.attendanceStatus, count(a) from StudentAttendance a where a.studentEnrollment.id = :enrollmentId group by a.attendanceStatus")
 	List<Object[]> attendanceCounts(@Param("enrollmentId") Long enrollmentId);
+
+	/** Fees paid by a student in one academic year: CLEARED payment allocations minus refunds (bounced payments excluded). */
+	@Query("select coalesce(sum(a.allocatedAmount), 0) from PaymentAllocation a"
+			+ " where a.invoice.studentFeeAssignment.studentEnrollment.student.id = :studentId and a.invoice.academicYear.id = :academicYearId"
+			+ " and a.payment.status = com.operion.finance.PaymentStatus.CLEARED")
+	BigDecimal feeAllocated(@Param("studentId") Long studentId, @Param("academicYearId") Long academicYearId);
+
+	@Query("select coalesce(sum(r.amount), 0) from Refund r"
+			+ " where r.invoice.studentFeeAssignment.studentEnrollment.student.id = :studentId and r.invoice.academicYear.id = :academicYearId"
+			+ " and r.payment.status = com.operion.finance.PaymentStatus.CLEARED")
+	BigDecimal feeRefunded(@Param("studentId") Long studentId, @Param("academicYearId") Long academicYearId);
+
+	@Query("select count(distinct a.payment.id) from PaymentAllocation a"
+			+ " where a.invoice.studentFeeAssignment.studentEnrollment.student.id = :studentId and a.invoice.academicYear.id = :academicYearId"
+			+ " and a.payment.status = com.operion.finance.PaymentStatus.CLEARED")
+	long feeReceiptCount(@Param("studentId") Long studentId, @Param("academicYearId") Long academicYearId);
+
+	@Query("select max(a.payment.paymentDate) from PaymentAllocation a"
+			+ " where a.invoice.studentFeeAssignment.studentEnrollment.student.id = :studentId and a.invoice.academicYear.id = :academicYearId"
+			+ " and a.payment.status = com.operion.finance.PaymentStatus.CLEARED")
+	LocalDate feeLastPaymentDate(@Param("studentId") Long studentId, @Param("academicYearId") Long academicYearId);
 }

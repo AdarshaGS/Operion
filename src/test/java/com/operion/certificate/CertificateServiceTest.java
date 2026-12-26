@@ -50,6 +50,11 @@ import com.operion.finance.FeeService.InstallmentInput;
 import com.operion.finance.FeeStructure;
 import com.operion.finance.FeeStructureGroup;
 import com.operion.finance.FeeStructureInstallmentRepository;
+import com.operion.finance.FeeService.AllocationInput;
+import com.operion.finance.Invoice;
+import com.operion.finance.InvoiceRepository;
+import com.operion.finance.Payment;
+import com.operion.finance.PaymentMethod;
 import com.operion.finance.StudentFeeAssignment;
 import com.operion.identity.Person;
 import com.operion.identity.PersonRepository;
@@ -108,6 +113,7 @@ class CertificateServiceTest {
 	@Autowired private StudentExitRepository exitRepository;
 	@Autowired private StudentGuardianRepository studentGuardianRepository;
 	@Autowired private FeeStructureInstallmentRepository installmentRepository;
+	@Autowired private InvoiceRepository invoiceRepository;
 	@Autowired private BookRepository bookRepository;
 	@Autowired private BookCopyRepository bookCopyRepository;
 	@Autowired private BorrowRecordRepository borrowRecordRepository;
@@ -273,6 +279,34 @@ class CertificateServiceTest {
 		tx(() -> service.approve(reissue.getId()));
 		as(CLERK);
 		assertThat(tx(() -> service.issue(reissue.getId(), "Still waived")).getCertificateNumber()).isEqualTo("TC-" + year + "-0002");
+	}
+
+	@Test
+	void feePaymentTokensCountClearedPaymentsNetOfRefundsAndIgnoreBouncedOnes() {
+		Fixture f = fixture("cert-fee-" + System.nanoTime());
+		Invoice invoice = invoiceRepository.findByStudentFeeAssignmentId(f.feeAssignment().getId()).get(0);
+		AcademicYear year = enrollmentRepository.findByStudentId(f.student().getId()).get(0).getAcademicYear();
+		LocalDate day = LocalDate.of(2025, 7, 1);
+		Payment first = feeService.recordPayment(year, new BigDecimal("1000.00"), PaymentMethod.CASH, day, null,
+				List.of(new AllocationInput(invoice.getId(), new BigDecimal("1000.00"))));
+		feeService.recordPayment(year, new BigDecimal("2000.00"), PaymentMethod.CASH, day.plusDays(10), null,
+				List.of(new AllocationInput(invoice.getId(), new BigDecimal("2000.00"))));
+		Payment bounced = feeService.recordPayment(year, new BigDecimal("1500.00"), PaymentMethod.CHEQUE, day.plusDays(20), null,
+				List.of(new AllocationInput(invoice.getId(), new BigDecimal("1500.00"))), "CHQ-1", "First Bank");
+		feeService.bouncePayment(bounced);
+		feeService.recordRefund(first, invoice, new BigDecimal("500.00"), "Overpaid", CLERK, day.plusDays(25), null, null);
+
+		DocumentBrandingService branding = new DocumentBrandingService(brandingRepository, configurationRepository, organisationRepository, noAssets);
+		Map<String, String> values = new CertificateMergeFields(enrollmentRepository, exitRepository, studentGuardianRepository, requestRepository)
+				.values(studentRepository.findById(f.student().getId()).orElseThrow(), branding.current(), "Scholarship", null, "FP-1", LocalDate.now());
+
+		assertThat(values.get("fee.totalPaid")).contains("2,500.00");
+		assertThat(values.get("fee.totalPaidInWords")).containsIgnoringCase("Two Thousand Five Hundred");
+		assertThat(values.get("fee.receiptCount")).isEqualTo("2");
+		assertThat(values.get("fee.academicYear")).isEqualTo("2025-2026");
+		assertThat(values.get("fee.lastPaymentDate")).contains("2025");
+		assertThat(values.get("fee.lastPaymentDate")).contains("11");
+		assertThat(CertificateMergeFields.CATALOG).containsKeys("fee.totalPaid", "fee.totalPaidInWords", "fee.receiptCount", "fee.lastPaymentDate");
 	}
 
 	@Test

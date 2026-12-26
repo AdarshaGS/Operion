@@ -17,6 +17,7 @@ import org.springframework.stereotype.Component;
 import com.operion.attendance.AttendanceStatus;
 import com.operion.document.DocumentBranding;
 import com.operion.document.pdf.DateText;
+import com.operion.document.pdf.MoneyText;
 import com.operion.identity.Person;
 import com.operion.parent.StudentGuardian;
 import com.operion.parent.StudentGuardianRepository;
@@ -85,6 +86,7 @@ public class CertificateMergeFields {
 			values.put("class.current", latest.getSection().getSchoolClass().label() + " - " + latest.getSection().getName());
 			values.put("academicYear", latest.getAcademicYear().getName());
 			putAttendance(values, latest.getId());
+			putFees(values, student.getId(), latest.getAcademicYear().getId(), school.currencyCode());
 		}
 
 		exitRepository.findByStudentId(student.getId()).stream()
@@ -141,6 +143,19 @@ public class CertificateMergeFields {
 		values.put("attendance.daysPresent", present.stripTrailingZeros().toPlainString());
 	}
 
+	/** Fees paid in the latest enrollment's academic year - totals only, cleared payments net of refunds. */
+	private void putFees(Map<String, String> values, Long studentId, Long academicYearId, String currency) {
+		BigDecimal paid = requestRepository.feeAllocated(studentId, academicYearId).subtract(requestRepository.feeRefunded(studentId, academicYearId));
+		values.put("fee.academicYear", values.get("academicYear"));
+		values.put("fee.totalPaid", MoneyText.format(paid, currency));
+		values.put("fee.totalPaidInWords", MoneyText.inWords(paid, currency));
+		values.put("fee.receiptCount", String.valueOf(requestRepository.feeReceiptCount(studentId, academicYearId)));
+		LocalDate last = requestRepository.feeLastPaymentDate(studentId, academicYearId);
+		if (last != null) {
+			values.put("fee.lastPaymentDate", DateText.format(last));
+		}
+	}
+
 	private Optional<StudentGuardian> primaryGuardian(Long studentId) {
 		return studentGuardianRepository.findByStudentId(studentId).stream()
 				.filter(link -> link.getStatus() == StudentGuardianStatus.ACTIVE)
@@ -178,6 +193,11 @@ public class CertificateMergeFields {
 		catalog.put("academicYear", "Academic year of the current (or last) enrollment");
 		catalog.put("attendance.workingDays", "Days attendance was marked in that enrollment");
 		catalog.put("attendance.daysPresent", "Days present in that enrollment (half day = 0.5)");
+		catalog.put("fee.academicYear", "Academic year the fee totals cover (same as academicYear)");
+		catalog.put("fee.totalPaid", "Total fees paid in that year, net of refunds (cleared payments only)");
+		catalog.put("fee.totalPaidInWords", "Total fees paid, in words");
+		catalog.put("fee.receiptCount", "Number of receipts in that year");
+		catalog.put("fee.lastPaymentDate", "Date of the most recent payment in that year");
 		catalog.put("exit.date", "Date of leaving (from the student's exit record)");
 		catalog.put("exit.type", "Exit type, e.g. Transfer");
 		catalog.put("exit.reason", "Reason for leaving");
