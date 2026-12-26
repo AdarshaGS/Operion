@@ -19,6 +19,7 @@ import {
 	type SchoolTemplateCategoryStatus,
 	type SchoolTemplatePreviewResponse,
 } from "../../api/schoolTemplate";
+import { useSuccessStamp } from "../../components/SuccessStampProvider";
 import { colors } from "../../theme";
 
 type Choice = "template" | "copy";
@@ -43,6 +44,7 @@ function pending(rows: SchoolTemplateCategoryStatus[]): number {
  * copy-forward dialog. Dismissable at every step - "Skip for now" leaves the year as it is. */
 export function NewYearSetupDialog({ year, canCopyForward, onClose, onCopyForward }: Props) {
 	const navigate = useNavigate();
+	const successStamp = useSuccessStamp();
 	const [choice, setChoice] = useState<Choice>("template");
 	const [preview, setPreview] = useState<SchoolTemplatePreviewResponse | null>(null);
 	const [result, setResult] = useState<SchoolTemplateApplyResponse | null>(null);
@@ -85,6 +87,7 @@ export function NewYearSetupDialog({ year, canCopyForward, onClose, onCopyForwar
 		setError(null);
 		try {
 			setResult(await applySchoolTemplate(undefined, yearId));
+			successStamp.show("New academic year ready");
 		} catch (err) {
 			setError(err instanceof ApiError ? err.message : "Failed to apply the starter template");
 		} finally {

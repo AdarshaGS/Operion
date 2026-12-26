@@ -4,6 +4,7 @@ import Alert from "@mui/material/Alert";
 import { Can } from "../../auth/Can";
 import { useCan } from "../../auth/useCan";
 import { DialogErrorAlert } from "../../components/DialogErrorAlert";
+import { useSuccessStamp } from "../../components/SuccessStampProvider";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Chip from "@mui/material/Chip";
@@ -51,6 +52,7 @@ function todayIso(): string {
 export function PurchaseOrderDetailPage() {
 	const { orderId } = useParams<{ orderId: string }>();
 	const navigate = useNavigate();
+	const successStamp = useSuccessStamp();
 	// The line-item action column only holds "Return", which needs PURCHASE_MANAGE.
 	const canManage = useCan("PURCHASE_MANAGE");
 
@@ -137,7 +139,8 @@ export function PurchaseOrderDetailPage() {
 		if (lines.length === 0) return;
 		setActionSubmitting(true);
 		try {
-			await receiveGoods(order.id, { entryDate: receiveEntryDate, lines });
+			const received = await receiveGoods(order.id, { entryDate: receiveEntryDate, lines });
+			if (received.status === "RECEIVED") successStamp.show("Order fully received");
 			setReceiveDialogOpen(false);
 			refresh();
 		} catch (err) {

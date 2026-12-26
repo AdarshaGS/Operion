@@ -23,7 +23,8 @@ import { createOrGetGuardian } from "../../api/guardians";
 import { createPerson, GENDER_OPTIONS } from "../../api/persons";
 import { listSchoolClasses, type SchoolClassResponse } from "../../api/schoolClasses";
 import { listSections, type SectionResponse } from "../../api/sections";
-import { admitStudent } from "../../api/students";
+import { admitStudent, searchStudents } from "../../api/students";
+import { useSuccessStamp } from "../../components/SuccessStampProvider";
 import { GUARDIAN_RELATIONSHIP_TYPES, linkGuardian, type GuardianRelationshipType } from "../../api/studentGuardians";
 import { useCampusFiltered, useSelectedCampusId } from "../../layout/selectedCampus";
 import { useSchoolClassLabel } from "../../utils/useSchoolClassLabel";
@@ -102,6 +103,7 @@ export function StudentCreatePage() {
 
 function StudentCreateForm() {
 	const navigate = useNavigate();
+	const successStamp = useSuccessStamp();
 	const classLabel = useSchoolClassLabel();
 	const selectedCampusId = useSelectedCampusId();
 	// Admitting writes the student (STUDENT_MANAGE) then enrols them in the chosen section (STUDENT_ENROLLMENT_MANAGE);
@@ -216,6 +218,11 @@ function StudentCreateForm() {
 					contactPriority: 1,
 				});
 			}
+			searchStudents({ page: 0, size: 1 })
+				.then((res) => {
+					if (res.totalElements === 1) successStamp.show("First student admitted");
+				})
+				.catch(() => {});
 			navigate(`/students/${student.id}`, { replace: true });
 		} catch (err) {
 			setError(err instanceof ApiError ? err.message : "Failed to admit student");

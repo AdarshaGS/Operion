@@ -42,6 +42,7 @@ import {
 } from "../../api/marks";
 import { type PersonResponse, listPersons } from "../../api/persons";
 import { listSections } from "../../api/sections";
+import { useSuccessStamp } from "../../components/SuccessStampProvider";
 import { listStudents, type StudentResponse } from "../../api/students";
 import { listSubjects, type SubjectResponse } from "../../api/subjects";
 import { useAuth } from "../../auth/AuthContext";
@@ -64,6 +65,7 @@ function auditTooltip(entry: MarksEntryResponse): string {
  * listSections + listSectionEnrollments since no "enrollments by class/section" endpoint
  * exists (same list+compose tradeoff already documented for FeesPage's class lookup). */
 export function MarksEntryPage() {
+  const successStamp = useSuccessStamp();
   const { examId, scheduleId } = useParams<{
     examId: string;
     scheduleId: string;
@@ -244,6 +246,7 @@ export function MarksEntryPage() {
     setSubmitting(true);
     try {
       setRegister(await approveRegister(Number(scheduleId)));
+      successStamp.show("Marks approved");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Failed to approve");
     } finally {

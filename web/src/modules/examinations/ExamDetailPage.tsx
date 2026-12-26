@@ -55,6 +55,7 @@ import { listSections, type SectionResponse } from "../../api/sections";
 import { listStudents, type StudentResponse } from "../../api/students";
 import { listSubjects, type SubjectResponse } from "../../api/subjects";
 import { useAuth } from "../../auth/AuthContext";
+import { useSuccessStamp } from "../../components/SuccessStampProvider";
 import { useCampusFiltered, useSelectedCampusId } from "../../layout/selectedCampus";
 import { useSchoolClassLabel } from "../../utils/useSchoolClassLabel";
 
@@ -76,6 +77,7 @@ function registerLabel(register: MarksEntryRegisterResponse | undefined): string
 }
 
 export function ExamDetailPage() {
+  const successStamp = useSuccessStamp();
   const { examId } = useParams<{ examId: string }>();
   const navigate = useNavigate();
   const { hasPermission } = useAuth();
@@ -294,6 +296,7 @@ export function ExamDetailPage() {
         Number(gradingScaleId),
       );
       setPublishedReport(reportCard);
+      successStamp.show("Report card published");
       setReportDialogOpen(false);
     } catch (err) {
       setReportError(

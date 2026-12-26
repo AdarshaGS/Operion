@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useState } from "react";
 import Alert from "@mui/material/Alert";
 import Button from "@mui/material/Button";
 import Chip from "@mui/material/Chip";
@@ -21,7 +21,7 @@ import { ApiError } from "../../../api/client";
 import type { ImportRowResult, ImportRowStatus } from "../../../api/imports";
 import { downloadCsvFile, toCsv } from "../../../utils/csv";
 import type { ImportEntityConfig } from "./ImportConfig";
-import { SuccessStamp } from "../../../components/SuccessStamp";
+import { useSuccessStamp } from "../../../components/SuccessStampProvider";
 import { importSuccessMessage } from "./importSuccessMessage";
 
 type Step = "start" | "busy" | "preview" | "summary";
@@ -70,20 +70,23 @@ export function ImportWorkflowDialog({
 	const [file, setFile] = useState<File | null>(null);
 	const [results, setResults] = useState<ImportRowResult[]>([]);
 	const [error, setError] = useState<string | null>(null);
-	const [successMessage, setSuccessMessage] = useState<string | null>(null);
-	const clearSuccess = useCallback(() => setSuccessMessage(null), []);
+	const successStamp = useSuccessStamp();
 
 	function reset() {
 		setStep("start");
 		setFile(null);
 		setResults([]);
 		setError(null);
-		setSuccessMessage(null);
 	}
 
 	function handleClose() {
 		reset();
 		onClose();
+	}
+
+	function showImportSuccess(rowResults: ImportRowResult[]) {
+		const message = importSuccessMessage(rowResults);
+		if (message) successStamp.show(message);
 	}
 
 	async function handleFileSelected(selected: File) {
@@ -97,7 +100,7 @@ export function ImportWorkflowDialog({
 				setStep("preview");
 			} else {
 				setStep("summary");
-				setSuccessMessage(importSuccessMessage(rowResults));
+				showImportSuccess(rowResults);
 				onImported?.();
 			}
 		} catch (err) {
@@ -114,7 +117,7 @@ export function ImportWorkflowDialog({
 			const rowResults = await config.runImport(file, false);
 			setResults(rowResults);
 			setStep("summary");
-			setSuccessMessage(importSuccessMessage(rowResults));
+			showImportSuccess(rowResults);
 			onImported?.();
 		} catch (err) {
 			setError(err instanceof ApiError ? err.message : "Import failed");
@@ -128,102 +131,99 @@ export function ImportWorkflowDialog({
 	const duplicateCount = countBy(results, "DUPLICATE");
 
 	return (
-		<>
-			<Dialog open={open} onClose={handleClose} maxWidth="md" fullWidth>
-				<DialogTitle>Import {config.label}</DialogTitle>
-				<DialogContent>
-					<Stack spacing={2} sx={{ pt: 1 }}>
-						{error && <Alert severity="error">{error}</Alert>}
+		<Dialog open={open} onClose={handleClose} maxWidth="md" fullWidth>
+			<DialogTitle>Import {config.label}</DialogTitle>
+			<DialogContent>
+				<Stack spacing={2} sx={{ pt: 1 }}>
+					{error && <Alert severity="error">{error}</Alert>}
 
-						{step === "start" && (
-							<>
-								<Typography variant="body2" color="text.secondary">
-									{config.description}
-								</Typography>
-								<Stack direction="row" spacing={2} sx={{ flexWrap: "wrap" }}>
-									<Button variant="outlined" startIcon={<DownloadIcon />} onClick={() => downloadTemplate(config)}>
-										Download template
-									</Button>
-									<Button component="label" variant="contained" startIcon={<CloudUploadIcon />}>
-										Upload file
-										<input
-											type="file"
-											hidden
-											accept=".csv,text/csv,.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-											onChange={(event) => {
-												const selected = event.target.files?.[0];
-												if (selected) {
-													handleFileSelected(selected);
-												}
-												event.target.value = "";
-											}}
-										/>
-									</Button>
-								</Stack>
-							</>
-						)}
-
-						{step === "busy" && (
-							<Stack spacing={2} sx={{ alignItems: "center", py: 4 }}>
-								<CircularProgress />
-								<Typography variant="body2" color="text.secondary">
-									{config.supportsPreview && results.length === 0 ? "Validating..." : "Importing..."}
-								</Typography>
+					{step === "start" && (
+						<>
+							<Typography variant="body2" color="text.secondary">
+								{config.description}
+							</Typography>
+							<Stack direction="row" spacing={2} sx={{ flexWrap: "wrap" }}>
+								<Button variant="outlined" startIcon={<DownloadIcon />} onClick={() => downloadTemplate(config)}>
+									Download template
+								</Button>
+								<Button component="label" variant="contained" startIcon={<CloudUploadIcon />}>
+									Upload file
+									<input
+										type="file"
+										hidden
+										accept=".csv,text/csv,.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+										onChange={(event) => {
+											const selected = event.target.files?.[0];
+											if (selected) {
+												handleFileSelected(selected);
+											}
+											event.target.value = "";
+										}}
+									/>
+								</Button>
 							</Stack>
-						)}
-
-						{(step === "preview" || step === "summary") && (
-							<>
-								<Stack direction="row" spacing={1} sx={{ flexWrap: "wrap" }}>
-									<Chip label={`Total rows: ${results.length}`} size="small" />
-									{step === "preview" && <Chip label={`Valid: ${validCount}`} color="info" size="small" />}
-									{step === "summary" && <Chip label={`Imported: ${importedCount}`} color="success" size="small" />}
-									{errorCount > 0 && <Chip label={`Errors: ${errorCount}`} color="error" size="small" />}
-									{duplicateCount > 0 && <Chip label={`Duplicates: ${duplicateCount}`} color="warning" size="small" />}
-								</Stack>
-
-								{(errorCount > 0 || duplicateCount > 0) && (
-									<Button size="small" startIcon={<DownloadIcon />} onClick={() => downloadErrorReport(config, results)}>
-										Download error report
-									</Button>
-								)}
-
-								<TableContainer sx={{ maxHeight: 360 }}>
-									<Table size="small" stickyHeader>
-										<TableHead>
-											<TableRow>
-												<TableCell>Row</TableCell>
-												<TableCell>Status</TableCell>
-												<TableCell>Message</TableCell>
-											</TableRow>
-										</TableHead>
-										<TableBody>
-											{results.map((result) => (
-												<TableRow key={result.row}>
-													<TableCell>{result.row}</TableCell>
-													<TableCell>
-														<Chip label={result.status} color={STATUS_COLOR[result.status]} size="small" />
-													</TableCell>
-													<TableCell>{result.message}</TableCell>
-												</TableRow>
-											))}
-										</TableBody>
-									</Table>
-								</TableContainer>
-							</>
-						)}
-					</Stack>
-				</DialogContent>
-				<DialogActions>
-					<Button onClick={handleClose}>{step === "summary" ? "Close" : "Cancel"}</Button>
-					{step === "preview" && (
-						<Button variant="contained" disabled={validCount === 0} onClick={handleConfirm}>
-							Confirm import ({validCount})
-						</Button>
+						</>
 					)}
-				</DialogActions>
-			</Dialog>
-			{successMessage && <SuccessStamp title={successMessage} onDone={clearSuccess} />}
-		</>
+
+					{step === "busy" && (
+						<Stack spacing={2} sx={{ alignItems: "center", py: 4 }}>
+							<CircularProgress />
+							<Typography variant="body2" color="text.secondary">
+								{config.supportsPreview && results.length === 0 ? "Validating..." : "Importing..."}
+							</Typography>
+						</Stack>
+					)}
+
+					{(step === "preview" || step === "summary") && (
+						<>
+							<Stack direction="row" spacing={1} sx={{ flexWrap: "wrap" }}>
+								<Chip label={`Total rows: ${results.length}`} size="small" />
+								{step === "preview" && <Chip label={`Valid: ${validCount}`} color="info" size="small" />}
+								{step === "summary" && <Chip label={`Imported: ${importedCount}`} color="success" size="small" />}
+								{errorCount > 0 && <Chip label={`Errors: ${errorCount}`} color="error" size="small" />}
+								{duplicateCount > 0 && <Chip label={`Duplicates: ${duplicateCount}`} color="warning" size="small" />}
+							</Stack>
+
+							{(errorCount > 0 || duplicateCount > 0) && (
+								<Button size="small" startIcon={<DownloadIcon />} onClick={() => downloadErrorReport(config, results)}>
+									Download error report
+								</Button>
+							)}
+
+							<TableContainer sx={{ maxHeight: 360 }}>
+								<Table size="small" stickyHeader>
+									<TableHead>
+										<TableRow>
+											<TableCell>Row</TableCell>
+											<TableCell>Status</TableCell>
+											<TableCell>Message</TableCell>
+										</TableRow>
+									</TableHead>
+									<TableBody>
+										{results.map((result) => (
+											<TableRow key={result.row}>
+												<TableCell>{result.row}</TableCell>
+												<TableCell>
+													<Chip label={result.status} color={STATUS_COLOR[result.status]} size="small" />
+												</TableCell>
+												<TableCell>{result.message}</TableCell>
+											</TableRow>
+										))}
+									</TableBody>
+								</Table>
+							</TableContainer>
+						</>
+					)}
+				</Stack>
+			</DialogContent>
+			<DialogActions>
+				<Button onClick={handleClose}>{step === "summary" ? "Close" : "Cancel"}</Button>
+				{step === "preview" && (
+					<Button variant="contained" disabled={validCount === 0} onClick={handleConfirm}>
+						Confirm import ({validCount})
+					</Button>
+				)}
+			</DialogActions>
+		</Dialog>
 	);
 }

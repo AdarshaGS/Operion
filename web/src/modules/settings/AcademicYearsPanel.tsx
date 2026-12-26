@@ -29,10 +29,12 @@ import {
 	type AcademicYearResponse,
 	type RolloverReport,
 } from "../../api/academicYears";
+import { useSuccessStamp } from "../../components/SuccessStampProvider";
 import { NewYearSetupDialog } from "./NewYearSetupDialog";
 import { RolloverDialog } from "./RolloverDialog";
 
 export function AcademicYearsPanel() {
+	const successStamp = useSuccessStamp();
 	const [years, setYears] = useState<AcademicYearResponse[]>([]);
 	const [error, setError] = useState<string | null>(null);
 	const [dialogOpen, setDialogOpen] = useState(false);
@@ -57,6 +59,7 @@ export function AcademicYearsPanel() {
 	async function handleMarkCurrent(id: number) {
 		try {
 			await markAcademicYearCurrent(id);
+			successStamp.show("Academic year set as current");
 			refresh();
 		} catch (err) {
 			setError(err instanceof ApiError ? err.message : "Failed to mark academic year current");

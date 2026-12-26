@@ -39,6 +39,7 @@ import { PlatformApiError } from "./api/platformClient";
 import { createSubscription, listSubscriptions, type SubscriptionResponse } from "./api/subscriptions";
 import { colors } from "../theme";
 import { IconTile, SectionCard } from "../components/DashboardKit";
+import { useSuccessStamp } from "../components/SuccessStampProvider";
 import { PlatformPageTitle } from "./layout/PlatformPageTitle";
 import { ActivityTimeline } from "./crm/ActivityTimeline";
 import { ContactsSection } from "./crm/ContactsSection";
@@ -95,6 +96,7 @@ function ToggleTile({ label, checked, children }: { label: string; checked: bool
 export function OrganisationDetailPage() {
 	const { organisationId } = useParams<{ organisationId: string }>();
 	const orgId = Number(organisationId);
+	const successStamp = useSuccessStamp();
 
 	const [organisation, setOrganisation] = useState<OrganisationResponse | null>(null);
 	const [plans, setPlans] = useState<PlanResponse[]>([]);
@@ -207,6 +209,7 @@ export function OrganisationDetailPage() {
 	async function handleMarkPaid(id: number) {
 		try {
 			await markInvoicePaid(id);
+			successStamp.show("Invoice marked paid");
 			refresh();
 		} catch (err) {
 			setError(err instanceof PlatformApiError ? err.message : "Failed to mark invoice paid");

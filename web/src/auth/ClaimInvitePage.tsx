@@ -10,6 +10,7 @@ import Typography from "@mui/material/Typography";
 import { ApiError } from "../api/client";
 import { Wordmark } from "../branding/Wordmark";
 import { colors } from "../theme";
+import { useSuccessStamp } from "../components/SuccessStampProvider";
 import { useAuth } from "./AuthContext";
 import { useUrlToken } from "./useUrlToken";
 
@@ -18,6 +19,7 @@ import { useUrlToken } from "./useUrlToken";
 export function ClaimInvitePage() {
 	const { isAuthenticated, claimInvite } = useAuth();
 	const navigate = useNavigate();
+	const successStamp = useSuccessStamp();
 	// Token is read once, then removed from the address bar - see useUrlToken.
 	const urlToken = useUrlToken();
 
@@ -42,6 +44,7 @@ export function ClaimInvitePage() {
 		setSubmitting(true);
 		try {
 			await claimInvite(organisationSlug.trim(), token.trim(), password);
+			successStamp.show("Account activated");
 			navigate("/students", { replace: true });
 		} catch (err) {
 			setError(err instanceof ApiError ? err.message : "Couldn't set up your account - the link may have expired");

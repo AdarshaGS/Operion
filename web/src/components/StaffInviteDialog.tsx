@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
@@ -13,6 +14,7 @@ import Typography from "@mui/material/Typography";
 import ContentCopyIcon from "@mui/icons-material/ContentCopy";
 import { getSession } from "../api/tokenStore";
 import type { StaffInviteResponse } from "../api/users";
+import { useSuccessStamp } from "./SuccessStampProvider";
 
 interface StaffInviteDialogProps {
 	invite: StaffInviteResponse | null;
@@ -39,6 +41,14 @@ function claimLink(claimToken: string): string {
  * the signed-in user typed at login; a session from before that was recorded has none, in which case the link omits `org=`
  * and the claim page asks for it. */
 export function StaffInviteDialog({ invite, onClose }: StaffInviteDialogProps) {
+	const successStamp = useSuccessStamp();
+	const inviteId = invite?.inviteId;
+	const emailSent = invite?.emailSent;
+	useEffect(() => {
+		if (inviteId === undefined) return;
+		successStamp.show(emailSent ? "Invite sent" : "Login access granted");
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [inviteId]);
 	return (
 		<Dialog open={invite !== null} onClose={onClose} fullWidth maxWidth="sm">
 			<DialogTitle>Staff invite issued</DialogTitle>

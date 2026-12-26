@@ -31,6 +31,7 @@ import {
 } from "../../api/promotions";
 import { useAuth } from "../../auth/AuthContext";
 import { filterByCampus, useSelectedCampusId } from "../../layout/selectedCampus";
+import { useSuccessStamp } from "../../components/SuccessStampProvider";
 import { colors } from "../../theme";
 import { useSchoolClassLabel } from "../../utils/useSchoolClassLabel";
 import {
@@ -113,6 +114,7 @@ async function loadContext(
  * student succeeds or fails on its own so a full section or a missing target never stops the rest.
  */
 export function StudentPromotionPage() {
+	const successStamp = useSuccessStamp();
 	const classLabel = useSchoolClassLabel();
 	const { hasPermission } = useAuth();
 	const canGraduate = hasPermission("STUDENT_EXIT_MANAGE");
@@ -297,6 +299,8 @@ export function StudentPromotionPage() {
 				decisions,
 			});
 			setOutcomes((prev) => mergeOutcomes(prev, result));
+			const promoted = result.filter((o) => o.succeeded && !o.skipped && o.action === "PROMOTE").length;
+			successStamp.show(promoted > 0 ? `${promoted} ${promoted === 1 ? "student" : "students"} promoted` : "Promotion complete");
 		} catch (err) {
 			setError(errorMessage(err, "Failed to apply promotions"));
 		} finally {
