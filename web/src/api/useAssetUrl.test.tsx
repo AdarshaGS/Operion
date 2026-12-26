@@ -12,7 +12,7 @@ const revoke = vi.fn();
 let counter = 0;
 
 function ok(): Response {
-	return new Response(new Blob(["x"]), { status: 200 });
+	return new Response("x", { status: 200 });
 }
 
 beforeEach(() => {

@@ -40,7 +40,7 @@ it("loads the logo by its reference and holds Print until it has arrived", async
 	expect(await screen.findByRole("button", { name: "Print" })).toBeDisabled();
 	expect(apiFetch).toHaveBeenCalledWith("/uploads/abc.png");
 
-	await act(async () => answer(new Response(new Blob(["x"]), { status: 200 })));
+	await act(async () => answer(new Response("x", { status: 200 })));
 	expect(await screen.findByAltText("Logo")).toHaveAttribute("src", "blob:logo");
 	expect(screen.getByRole("button", { name: "Print" })).toBeEnabled();
 });
