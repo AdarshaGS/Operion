@@ -4,14 +4,14 @@ import java.time.LocalDate;
 import java.util.List;
 
 import com.operion.authorization.RequirePermission;
-import com.operion.common.EnumParam;
-import com.operion.common.TenantContext;
-import com.operion.performance.KpiMetric;
+import com.operion.performance.AppraisalGroupService;
 import com.operion.performance.KpiService;
-import com.operion.performance.KpiSettings;
-import com.operion.performance.KpiSettingsRepository;
 import jakarta.validation.Valid;
 import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -29,44 +29,44 @@ public class KpiController {
 	private static final int DEFAULT_PERIOD_DAYS = 30;
 
 	private final KpiService kpiService;
-	private final KpiSettingsRepository settingsRepository;
+	private final AppraisalGroupService groupService;
 
-	public KpiController(KpiService kpiService, KpiSettingsRepository settingsRepository) {
+	public KpiController(KpiService kpiService, AppraisalGroupService groupService) {
 		this.kpiService = kpiService;
-		this.settingsRepository = settingsRepository;
+		this.groupService = groupService;
 	}
 
-	@GetMapping("/metrics")
-	public List<KpiDefinitionResponse> metrics() {
-		return kpiService.definitions().stream().map(KpiDefinitionResponse::from).toList();
+	/** Every group with its metrics, designations and rules; the default group is created on first read when missing. */
+	@GetMapping("/groups")
+	public List<AppraisalGroupResponse> groups(@RequestParam(required = false) Long campusId) {
+		return groupService.list(campusId).stream().map(AppraisalGroupResponse::from).toList();
 	}
 
-	@PutMapping("/metrics/{metric}")
+	@PostMapping("/groups")
 	@RequirePermission("KPI_MANAGE")
-	public KpiDefinitionResponse configure(@PathVariable String metric, @Valid @RequestBody ConfigureKpiRequest request) {
-		return KpiDefinitionResponse.from(kpiService.configure(EnumParam.parse(KpiMetric.class, metric), request.enabled(),
-				request.weight(), request.target(), request.days()));
+	public AppraisalGroupResponse createGroup(@Valid @RequestBody AppraisalGroupRequest request) {
+		return AppraisalGroupResponse.from(groupService.create(request.toInput()));
+	}
+
+	@PutMapping("/groups/{id}")
+	@RequirePermission("KPI_MANAGE")
+	public AppraisalGroupResponse updateGroup(@PathVariable Long id, @Valid @RequestBody AppraisalGroupRequest request) {
+		return AppraisalGroupResponse.from(groupService.update(id, request.toInput()));
+	}
+
+	@DeleteMapping("/groups/{id}")
+	@RequirePermission("KPI_MANAGE")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	public void deleteGroup(@PathVariable Long id) {
+		groupService.delete(id);
 	}
 
 	@GetMapping("/scorecard")
 	public ScorecardResponse scorecard(@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
-			@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+			@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+			@RequestParam(required = false) Long campusId) {
 		LocalDate end = to != null ? to : LocalDate.now();
 		LocalDate start = from != null ? from : end.minusDays(DEFAULT_PERIOD_DAYS - 1);
-		return ScorecardResponse.from(kpiService.scorecard(start, end));
-	}
-
-	@GetMapping("/settings")
-	public KpiSettingsRequest settings() {
-		return new KpiSettingsRequest(settingsRepository.findByOrganisationId(TenantContext.getOrganisationId())
-				.map(KpiSettings::isTeacherSelfView).orElse(false));
-	}
-
-	@PutMapping("/settings")
-	@RequirePermission("KPI_MANAGE")
-	public KpiSettingsRequest updateSettings(@RequestBody KpiSettingsRequest request) {
-		KpiSettings settings = settingsRepository.findByOrganisationId(TenantContext.getOrganisationId()).orElseGet(KpiSettings::new);
-		settings.setTeacherSelfView(request.teacherSelfView());
-		return new KpiSettingsRequest(settingsRepository.save(settings).isTeacherSelfView());
+		return ScorecardResponse.from(kpiService.scorecard(start, end, campusId));
 	}
 }

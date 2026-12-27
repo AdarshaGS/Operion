@@ -319,3 +319,28 @@ export function listStaffForStructures(): Promise<StructureStaff[]> {
 export function bulkCreateSalaryStructures(request: BulkSalaryStructureRequest): Promise<BulkSalaryStructureResponse> {
 	return api.post<BulkSalaryStructureResponse>("/api/v1/payroll/salary-structures/bulk", request);
 }
+
+export interface SalaryRaiseCandidate {
+	staffProfileId: number;
+	name: string;
+	employeeCode: string | null;
+	designation: string | null;
+	currentBasic: number | null;
+	currentEffectiveFrom: string | null;
+	blockedReason: string | null;
+}
+
+export interface BulkSalaryRaiseRequest {
+	effectiveFrom: string;
+	payArrears: boolean;
+	raises: { staffProfileId: number; currentBasic: number; newBasic: number }[];
+}
+
+export function listSalaryRaiseCandidates(campusId?: number | null): Promise<SalaryRaiseCandidate[]> {
+	return api.get<SalaryRaiseCandidate[]>(`/api/v1/payroll/salary-structures/raise-candidates${campusId == null ? "" : `?campusId=${campusId}`}`);
+}
+
+/** General raise, not tied to an appraisal. All or nothing. */
+export function bulkRaiseSalaries(request: BulkSalaryRaiseRequest): Promise<{ applied: number }> {
+	return api.post<{ applied: number }>("/api/v1/payroll/salary-structures/bulk-raise", request);
+}

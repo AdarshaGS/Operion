@@ -6,6 +6,7 @@ import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import { ApiError } from "../../api/client";
 import {
+	acknowledgeMyAppraisal,
 	addMyGoal,
 	getMyAppraisal,
 	getMyScorecard,
@@ -69,8 +70,8 @@ export function MyPerformancePanel() {
 				<TextField label="From" type="date" size="small" value={from} onChange={(e) => setFrom(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
 				<TextField label="To" type="date" size="small" value={to} onChange={(e) => setTo(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
 			</Stack>
-			{scorecard && scorecard.metrics.length === 0 && <Alert severity="info">Your organisation is not tracking any metrics yet.</Alert>}
-			{scorecard && scorecard.metrics.length > 0 && <ScorecardTable scorecard={scorecard} />}
+			{scorecard && scorecard.groups.every((g) => g.metrics.length === 0) && <Alert severity="info">Your organisation is not tracking any metrics yet.</Alert>}
+			{scorecard && scorecard.groups.some((g) => g.metrics.length > 0) && <ScorecardTable scorecard={scorecard} />}
 
 			<Typography variant="h6">My appraisal</Typography>
 			{cycles.length === 0 && <Typography variant="body2" color="text.secondary">There are no appraisal cycles yet.</Typography>}
@@ -89,6 +90,8 @@ export function MyPerformancePanel() {
 					onRate={(input) => submitSelfAppraisal(cycleId, input).then(load)}
 					onAddGoal={(title, description) => addMyGoal(cycleId, title, description).then(load)}
 					onMarkGoal={() => Promise.resolve()}
+					acknowledgedAt={appraisal.acknowledgedAt ?? null}
+					onAcknowledge={() => acknowledgeMyAppraisal(cycleId).then(load)}
 				/>
 			)}
 		</Stack>

@@ -233,14 +233,15 @@ window.OPERION_MAP = {
 
 		performance: {
 			name: "Performance", route: "/performance", perm: ["KPI_VIEW"],
-			what: "Teacher KPIs computed from existing data, appraisal cycles, and insights.",
+			what: "Staff scores computed from existing data, appraisal cycles with manager ratings, and salary raises once a cycle is closed.",
 			needs: ["Teacher assignments, attendance and exam data"],
 			subs: [
-				{ key: "overview", label: "Overview", path: "/performance", tab: "Overview", desc: "Where appraisals stand this cycle." },
-				{ key: "scorecard", label: "Scorecard", path: "/performance", tab: "Scorecard", desc: "Each teacher's KPI scores side by side." },
-				{ key: "cycles", label: "Appraisal cycles", path: "/performance", tab: "Appraisal cycles", desc: "Named review periods: who is pending review, ratings and goals." },
+				{ key: "staff", label: "Staff", path: "/performance", tab: "Staff", desc: "Everyone in the cycle, with their score, manager rating and review status." },
+				{ key: "scorecard", label: "Metric scores", path: "/performance", tab: "⋮ menu", desc: "Each person's metric scores side by side." },
+				{ key: "eligible", label: "Eligible", path: "/performance", tab: "Eligible", desc: "Who meets their group's rules, and bulk raises once the cycle is closed." },
+				{ key: "cycles", label: "Appraisal cycles", path: "/performance", tab: "⋮ menu", desc: "One open cycle at a time. It closes only when every manager rating is in." },
 				{ key: "insights", label: "Insights", path: "/performance", tab: "Insights", desc: "Trends across staff." },
-				{ key: "metrics", label: "Metrics", path: "/performance", tab: "Metrics", desc: "Which KPIs are measured and how they are weighted." },
+				{ key: "groups", label: "Groups and metrics", path: "/performance", tab: "⋮ menu", desc: "Groups of designations, the metrics each is scored on, and its rules for a raise." },
 			],
 		},
 

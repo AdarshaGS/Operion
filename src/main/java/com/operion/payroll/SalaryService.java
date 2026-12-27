@@ -107,14 +107,8 @@ public class SalaryService {
 	public SalaryStructure createStructure(StaffProfile staff, LocalDate effectiveFrom, BigDecimal basicAmount,
 			List<LineInput> lines, boolean payArrears) {
 		YearMonth effectiveMonth = effectiveFrom == null ? null : YearMonth.from(effectiveFrom);
-		if (payArrears && effectiveMonth != null) {
-			if (!effectiveMonth.isBefore(YearMonth.from(workingDayService.today()))) {
-				throw new IllegalStateException("Arrears can only be paid when the revision takes effect in a past month");
-			}
-			if (!hasFinalizedPayslipFrom(staff.getId(), effectiveMonth)) {
-				throw new IllegalStateException("There is no finalized payslip from " + effectiveMonth
-						+ " onward for this staff member, so there are no arrears to pay");
-			}
+		if (payArrears) {
+			checkArrears(staff.getId(), effectiveFrom);
 		}
 		Optional<SalaryStructure> latest = structureRepository
 				.findFirstByStaffProfileIdOrderByEffectiveFromDesc(staff.getId());
@@ -142,6 +136,21 @@ public class SalaryService {
 		auditLogService.record("SalaryStructure", structure.getId(), "CREATE", null,
 				"staff " + staff.getId() + " from " + effectiveFrom + (payArrears ? " (with arrears)" : ""));
 		return structure;
+	}
+
+	/** The arrears rules on their own (nothing saved): throws IllegalStateException when a revision from this date cannot carry arrears. */
+	public void checkArrears(Long staffProfileId, LocalDate effectiveFrom) {
+		if (effectiveFrom == null) {
+			return;
+		}
+		YearMonth effectiveMonth = YearMonth.from(effectiveFrom);
+		if (!effectiveMonth.isBefore(YearMonth.from(workingDayService.today()))) {
+			throw new IllegalStateException("Arrears can only be paid when the revision takes effect in a past month");
+		}
+		if (!hasFinalizedPayslipFrom(staffProfileId, effectiveMonth)) {
+			throw new IllegalStateException("There is no finalized payslip from " + effectiveMonth
+					+ " onward for this staff member, so there are no arrears to pay");
+		}
 	}
 
 	/** A staff member a bulk setup left alone, and why. */

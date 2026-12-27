@@ -55,4 +55,9 @@ public class MyPerformanceController {
 	public AppraisalService.GoalView addGoal(@PathVariable Long cycleId, @Valid @RequestBody GoalRequest request) {
 		return service.addGoal(cycleId, request.title(), request.description());
 	}
+
+	@PostMapping("/cycles/{cycleId}/acknowledge")
+	public AppraisalService.Acknowledgement acknowledge(@PathVariable Long cycleId) {
+		return service.acknowledge(cycleId);
+	}
 }

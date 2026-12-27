@@ -257,6 +257,14 @@ The epic itself advised "don't start without a concrete customer commitment" (th
 
 **Gotchas hit**: a `@Transactional(readOnly = true)` method that writes an audit row passes every `@DataJpaTest` (they run `NOT_SUPPORTED`, no transaction) but fails on real MySQL with "Connection is read-only" - found only by running the jar against MySQL; anything that audits must not be read-only. `audit_logs` is not `@TenantId`-filtered, so non-transactional tests must scope assertions by `organisationId`. Role-create API field is `portal` (not `isPortal`), and it must be sent. **Not built**: guardian self-service consent capture through the portal, automated erasure, bulk consent import, per-region export templates, live government connectors.
 
+### Performance appraisal rework (2026-12, V102-V106)
+
+- **One open cycle at a time**; it covers all active and on-leave staff. The MANAGER rating may come only from the reporting manager or an Owner (`ManagerRatingPolicy`). A cycle cannot close while anyone in any campus still needs one; the only exception is a sole Owner nobody can rate.
+- **Groups** (`AppraisalGroup`, linked to designations, "All staff" by default) hold the metrics, weights, targets and raise rules. They replace `/performance/metrics` and `/performance/settings`; the `kpi_settings` table is unused.
+- **Closing freezes** scores, ratings and eligibility into `appraisal_results`; closed cycles are read from there, except the Insights attendance trend, which is live.
+- **Raises** (`SalaryRaiseService`, shared by appraisal raises and the general bulk raise) create a new salary structure version, all or nothing, with staff rows locked. One raise per person per cycle; only an Owner may raise someone not eligible, with a reason. Needs `PAYROLL_MANAGE`.
+- **`STAFF_PERFORMANCE_SELF_VIEW`** (off by default) decides whether staff see their own result; it is checked on the server for every `/performance/me` endpoint.
+
 ---
 
 **Not yet decided** (surface options before picking): backfilling Academic Foundation's test gap vs. `FEE_DISCOUNT_APPROVE` vs. a production build/deploy story vs. rolling the Fees module's deeper design-system treatment out to the remaining modules vs. #354 (student-id tenant-scoping bug) vs. #191 (deferred `StorageLocation`, still backlog/no-milestone) vs. a per-button portal-nav retrofit if the portal shell ever grows more than 2-3 tiles. Check the GitHub milestones list directly for what's queued next - Examinations & Results, Fees & Finance, Library, Inventory Hardening, and Self-Service Portals are all fully closed now; Transport is the next similarly-scoped gap-closing candidate, Payroll and Timetable & Scheduling have both since shipped (payslip history is live, own-timetable tiles are now buildable). Local `main` was several commits ahead of `origin/main` and not yet pushed as of this session, with multiple concurrent sessions' work interleaved on it - coordinate before pushing.

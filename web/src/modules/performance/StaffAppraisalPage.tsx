@@ -1,13 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
+import { flushSync } from "react-dom";
 import { Link as RouterLink, useParams, useSearchParams } from "react-router-dom";
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import IconButton from "@mui/material/IconButton";
-import MenuItem from "@mui/material/MenuItem";
 import Skeleton from "@mui/material/Skeleton";
 import Stack from "@mui/material/Stack";
-import TextField from "@mui/material/TextField";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
@@ -17,6 +16,7 @@ import { loadErrorMessage } from "../hr/loadError";
 import { CloseCycleDialog } from "./CloseCycleDialog";
 import { EvaluationSection } from "./EvaluationSection";
 import { GoalsSection } from "./GoalsSection";
+import { SalaryRaiseSection } from "./SalaryRaiseSection";
 import { ReviewStatusChip } from "./ReviewStatusChip";
 import { pickCycle } from "./reviewFormat";
 import { PresenceSection, StaffInformationSection, WorkflowSection } from "./StaffSideSections";
@@ -26,7 +26,7 @@ const RATING_FORM_ID = "appraisal-rating-form";
 /** One staff member's appraisal for one cycle - /performance/staff/:personId?cycle=:id. */
 export function StaffAppraisalPage() {
 	const personId = Number(useParams().personId);
-	const [searchParams, setSearchParams] = useSearchParams();
+	const [searchParams] = useSearchParams();
 	const { hasAnyPermission } = useAuth();
 	const canReview = hasAnyPermission(["KPI_REVIEW"]);
 	const canManage = hasAnyPermission(["KPI_MANAGE"]);
@@ -34,6 +34,7 @@ export function StaffAppraisalPage() {
 	const [appraisal, setAppraisal] = useState<Appraisal | null>(null);
 	const [error, setError] = useState<string | null>(null);
 	const [closing, setClosing] = useState(false);
+	const [editingRating, setEditingRating] = useState(false);
 
 	const requested = Number(searchParams.get("cycle")) || null;
 	const cycle = cycles ? pickCycle(cycles, requested) : null;
@@ -54,6 +55,7 @@ export function StaffAppraisalPage() {
 
 	useEffect(() => {
 		setAppraisal(null);
+		setEditingRating(false);
 		void load();
 	}, [load]);
 
@@ -63,6 +65,8 @@ export function StaffAppraisalPage() {
 	const firstName = staff?.name.split(" ")[0] ?? "this person";
 
 	function focusRatingForm() {
+		// The form is closed until asked for; render it first so there is something to focus.
+		flushSync(() => setEditingRating(true));
 		const form = document.getElementById(RATING_FORM_ID);
 		form?.scrollIntoView({ behavior: "smooth", block: "center" });
 		form?.querySelector<HTMLElement>("input,textarea")?.focus({ preventScroll: true });
@@ -70,32 +74,15 @@ export function StaffAppraisalPage() {
 
 	return (
 		<Stack spacing={2.5}>
-			<Box>
-				<Stack direction={{ xs: "column", md: "row" }} spacing={2} sx={{ justifyContent: "space-between", alignItems: { md: "flex-start" } }}>
-					<Box>
-						<Stack direction="row" spacing={1.5} sx={{ alignItems: "center", flexWrap: "wrap", rowGap: 0.5 }}>
-							<Tooltip title="Back to performance">
-								<IconButton component={RouterLink} to={backTo} aria-label="Back to performance" sx={{ ml: -1 }}>
-									<ArrowBackIcon />
-								</IconButton>
-							</Tooltip>
-							<Typography component="h1" variant="h4" sx={{ overflowWrap: "anywhere", fontSize: { xs: "1.6rem", sm: "2.125rem" } }}>{staff?.name ?? (appraisal || error ? "Appraisal" : <Skeleton width={220} />)}</Typography>
-							{staff && <ReviewStatusChip status={staff.reviewStatus} />}
-						</Stack>
-						{staff && (
-							<Typography color="text.secondary">
-								{[staff.designation, staff.department, staff.employeeCode].filter(Boolean).join(" · ") || "No staff profile details recorded"}
-							</Typography>
-						)}
-					</Box>
-					{cycles && cycles.length > 0 && (
-						<TextField select size="small" label="Appraisal cycle" value={cycleId ?? ""} sx={{ minWidth: 220 }}
-							onChange={(e) => setSearchParams({ cycle: e.target.value }, { replace: true })}>
-							{cycles.map((c) => <MenuItem key={c.id} value={c.id}>{c.name}{c.status === "CLOSED" ? " (closed)" : ""}</MenuItem>)}
-						</TextField>
-					)}
-				</Stack>
-			</Box>
+			<Stack direction="row" spacing={1.5} sx={{ alignItems: "center", flexWrap: "wrap", rowGap: 0.5 }}>
+				<Tooltip title="Back to performance">
+					<IconButton component={RouterLink} to={backTo} aria-label="Back to performance" sx={{ ml: -1 }}>
+						<ArrowBackIcon />
+					</IconButton>
+				</Tooltip>
+				<Typography component="h1" variant="h4" sx={{ overflowWrap: "anywhere", fontSize: { xs: "1.6rem", sm: "2.125rem" } }}>{staff?.name ?? (appraisal || error ? "Appraisal" : <Skeleton width={220} />)}</Typography>
+				{staff && <ReviewStatusChip status={staff.reviewStatus} />}
+			</Stack>
 
 			{error && <Alert severity="error" action={<Button color="inherit" size="small" onClick={() => void load()}>Retry</Button>}>{error}</Alert>}
 			{cycles && cycles.length === 0 && (
@@ -112,6 +99,7 @@ export function StaffAppraisalPage() {
 				<Box sx={{ display: "grid", gap: 2.5, alignItems: "start", gridTemplateColumns: { xs: "minmax(0, 1fr)", lg: "minmax(0, 2fr) minmax(0, 1fr)" } }}>
 					<Stack spacing={2.5} sx={{ minWidth: 0 }}>
 						<EvaluationSection appraisal={appraisal} canRate={canReview} formId={RATING_FORM_ID}
+							editing={editingRating} onEditingChange={setEditingRating}
 							onRate={(input) => reload(giveFeedback(cycleId, personId, input))} />
 						<GoalsSection goals={appraisal.goals} staffFirstName={firstName} cycleOpen={appraisal.cycle.status === "OPEN"} canManage={canReview}
 							onAdd={(title, description) => reload(addGoal(cycleId, personId, title, description))}
@@ -122,12 +110,13 @@ export function StaffAppraisalPage() {
 						<PresenceSection staff={staff} appraisal={appraisal} />
 						<WorkflowSection staff={staff} appraisal={appraisal} canReview={canReview} canManage={canManage}
 							onRateNow={focusRatingForm} onCloseCycle={() => setClosing(true)} />
+						<SalaryRaiseSection cycleId={cycleId} personId={personId} />
 					</Stack>
 				</Box>
 			)}
 
 			{closing && appraisal && (
-				<CloseCycleDialog cycle={appraisal.cycle} pending={null} onClose={() => setClosing(false)}
+				<CloseCycleDialog cycle={appraisal.cycle} onClose={() => setClosing(false)}
 					onClosed={() => { setClosing(false); loadCycles(); void load(); }} />
 			)}
 		</Stack>

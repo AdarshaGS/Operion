@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Chip from "@mui/material/Chip";
 import Divider from "@mui/material/Divider";
-import LinearProgress from "@mui/material/LinearProgress";
+import IconButton from "@mui/material/IconButton";
 import MenuItem from "@mui/material/MenuItem";
 import Rating from "@mui/material/Rating";
 import Stack from "@mui/material/Stack";
@@ -18,11 +18,14 @@ import TextField from "@mui/material/TextField";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import AssessmentOutlinedIcon from "@mui/icons-material/AssessmentOutlined";
+import AddIcon from "@mui/icons-material/Add";
+import EditIcon from "@mui/icons-material/Edit";
 import { ApiError } from "../../api/client";
 import type { Appraisal, Feedback, FeedbackInput, FeedbackSource } from "../../api/performance";
-import { EmptyNote, SectionCard } from "../../components/DashboardKit";
+import { SectionCard } from "../../components/DashboardKit";
 import { colors } from "../../theme";
-import { formatScore, formatValue, targetLabel } from "./kpiFormat";
+import { formatScore, formatValue, targetValue } from "./kpiFormat";
+import { InfoNote } from "./InfoNote";
 import { formatDate } from "./reviewFormat";
 
 const SOURCE_LABEL: Record<FeedbackSource, string> = { SELF: "Self-appraisal", MANAGER: "Manager", PEER: "Peer" };
@@ -34,43 +37,50 @@ export interface EvaluationSectionProps {
 	onRate: (input: FeedbackInput) => Promise<unknown>;
 	/** Lets the workflow card jump here. */
 	formId: string;
+	/** Whether your rating form is open. Otherwise a saved rating is text with a pencil button, and a missing one has an add button. */
+	editing: boolean;
+	onEditingChange: (editing: boolean) => void;
 }
 
 /**
  * The scored part of an appraisal: the metrics the organisation tracks (each with its weight and target), then the
  * reviewers' 1-5 ratings. The metric scores are calculated from records and are not editable; only the ratings are entered.
  */
-export function EvaluationSection({ appraisal, canRate, onRate, formId }: EvaluationSectionProps) {
+export function EvaluationSection({ appraisal, canRate, onRate, formId, editing, onEditingChange }: EvaluationSectionProps) {
 	const open = appraisal.cycle.status === "OPEN";
-	// Held here so it survives the reload that follows a save, and is cleared when another cycle or person is shown.
-	const [saved, setSaved] = useState(false);
 	const row = appraisal.scorecard.teachers[0] ?? null;
 	const staffId = row?.personId;
-	useEffect(() => setSaved(false), [appraisal.cycle.id, staffId]);
-	const metrics = appraisal.scorecard.metrics;
+	const mine = appraisal.feedback.find((f) => f.mine) ?? null;
+	const canEdit = canRate && open;
+	const showForm = canEdit && editing;
+	const readable = showForm ? appraisal.feedback.filter((f) => f !== mine) : appraisal.feedback;
+	// A one-person scorecard holds just that person's group.
+	const metrics = appraisal.scorecard.groups[0]?.metrics ?? [];
 	const totalWeight = metrics.reduce((sum, m) => sum + m.weight, 0);
 
-	return (
-		<SectionCard title="Performance evaluation" icon={<AssessmentOutlinedIcon fontSize="small" />} tint="violet">
-			<Stack spacing={2.5}>
-				<Stack direction="row" spacing={2} sx={{ alignItems: "center", flexWrap: "wrap", rowGap: 1 }}>
-					<Box>
-						<Typography variant="caption" color="text.secondary">Overall score</Typography>
-						<Typography sx={{ fontSize: "2.2rem", fontWeight: 800, lineHeight: 1.1, color: colors.ink, fontVariantNumeric: "tabular-nums" }}>
-							{row ? formatScore(row.overallScore) : "—"}
-						</Typography>
-					</Box>
-					<Tooltip title={open
-						? "The cycle is still open, so this score is provisional and moves as new records are added."
-						: "The cycle is closed. The score is calculated from the records currently held for the review period."}>
-						<Chip size="small" variant="outlined" color={open ? "warning" : "default"} label={open ? "Provisional" : "Cycle closed"} />
-					</Tooltip>
-				</Stack>
+	const overallScore = (
+		<Stack direction="row" spacing={2} sx={{ alignItems: "center", flexWrap: "wrap", rowGap: 1 }}>
+			<Box>
+				<Typography variant="caption" color="text.secondary">Overall score</Typography>
+				<Typography sx={{ fontSize: "1.75rem", fontWeight: 800, lineHeight: 1.1, color: colors.ink, fontVariantNumeric: "tabular-nums" }}>
+					{row ? formatScore(row.overallScore) : "—"}
+				</Typography>
+			</Box>
+			<Tooltip title={open
+				? "The cycle is still open, so this score can change as new records are added."
+				: "The cycle is closed. This score was fixed when the cycle closed and does not change."}>
+				<Chip size="small" variant="outlined" color={open ? "warning" : "default"} label={open ? "In progress" : "Cycle closed"} />
+			</Tooltip>
+		</Stack>
+	);
 
+	return (
+		<SectionCard title="Performance evaluation" icon={<AssessmentOutlinedIcon fontSize="small" />} tint="violet" headerExtra={overallScore}>
+			<Stack spacing={2.5}>
 				{metrics.length === 0 ? (
 					<Alert severity="info" variant="outlined">No metrics are being tracked, so there is no calculated score. Ratings below still apply.</Alert>
 				) : !row ? (
-					<Alert severity="info" variant="outlined">No scorecard is available: this person has no active class assignment.</Alert>
+					<Alert severity="info" variant="outlined">No scorecard is available for this person in this cycle.</Alert>
 				) : (
 					<TableContainer>
 						<Table size="small" aria-label="Evaluation criteria" sx={{ minWidth: 540 }}>
@@ -78,8 +88,9 @@ export function EvaluationSection({ appraisal, canRate, onRate, formId }: Evalua
 								<TableRow>
 									<TableCell>Criterion</TableCell>
 									<TableCell align="right">Weight</TableCell>
+									<TableCell align="right">Target</TableCell>
 									<TableCell align="right">Result</TableCell>
-									<TableCell sx={{ minWidth: 150 }}>Score</TableCell>
+									<TableCell align="right">Score</TableCell>
 								</TableRow>
 							</TableHead>
 							<TableBody>
@@ -90,27 +101,13 @@ export function EvaluationSection({ appraisal, canRate, onRate, formId }: Evalua
 										<TableRow key={m.metric}>
 											<TableCell>
 												<Typography variant="body2" sx={{ fontWeight: 600 }}>{m.label}</Typography>
-												<Typography variant="caption" color="text.secondary" component="div">{m.description}</Typography>
-												<Typography variant="caption" color="text.secondary">{targetLabel(m)}</Typography>
 											</TableCell>
 											<TableCell align="right">{share}%</TableCell>
+											<TableCell align="right" sx={{ whiteSpace: "nowrap" }}>{targetValue(m)}</TableCell>
 											<TableCell align="right" sx={{ fontVariantNumeric: "tabular-nums" }}>
 												{formatValue(cell.value, m.unit)}
-												{cell.previous !== null && (
-													<Typography component="div" variant="caption" color="text.secondary">was {formatValue(cell.previous, m.unit)}</Typography>
-												)}
-												<Typography component="div" variant="caption" color="text.secondary" sx={{ whiteSpace: "nowrap" }}>{cell.sample ? `${cell.sample} records` : "No records"}</Typography>
 											</TableCell>
-											<TableCell>
-												{cell.score === null ? (
-													<Typography variant="caption" color="text.secondary">Not scored — left out of the overall score</Typography>
-												) : (
-													<Stack spacing={0.5}>
-														<Typography variant="caption" sx={{ fontVariantNumeric: "tabular-nums" }}>{formatScore(cell.score)}</Typography>
-														<LinearProgress variant="determinate" value={Math.min(100, cell.score)} sx={{ height: 5, borderRadius: 3 }} aria-label={`${m.label} score`} />
-													</Stack>
-												)}
-											</TableCell>
+											<TableCell align="right" sx={{ fontVariantNumeric: "tabular-nums" }}>{formatScore(cell.score)}</TableCell>
 										</TableRow>
 									);
 								})}
@@ -118,23 +115,32 @@ export function EvaluationSection({ appraisal, canRate, onRate, formId }: Evalua
 						</Table>
 					</TableContainer>
 				)}
-				{metrics.length > 0 && (
-					<Typography variant="caption" color="text.secondary">
-						The overall score is the weighted average of the criteria that have a score. A criterion with no records is left out, never counted as zero.
-					</Typography>
-				)}
 
 				<Divider />
-				<Typography variant="subtitle1" component="h3" sx={{ fontWeight: 700 }}>Reviewer ratings</Typography>
-				{appraisal.feedback.length === 0 ? (
-					<EmptyNote>No ratings have been recorded for this cycle yet.</EmptyNote>
-				) : (
+				<Stack direction="row" spacing={0.5} sx={{ alignItems: "center" }}>
+					<Typography variant="subtitle1" component="h3" sx={{ fontWeight: 700 }}>Reviewer ratings</Typography>
+					{appraisal.feedback.length === 0 && (
+						<InfoNote note="No ratings have been recorded for this cycle yet." />
+					)}
+					{canEdit && mine === null && !editing && (
+						<Tooltip title="Add review">
+							<IconButton color="primary" onClick={() => onEditingChange(true)} aria-label="Add review" sx={{ ml: "auto !important" }}>
+								<AddIcon />
+							</IconButton>
+						</Tooltip>
+					)}
+				</Stack>
+				{readable.length > 0 && (
 					<Stack spacing={1.5} divider={<Divider flexItem />}>
-						{appraisal.feedback.map((f) => <RatingRow key={f.id} feedback={f} />)}
+						{readable.map((f) => <RatingRow key={f.id} feedback={f} onEdit={canEdit && f.mine ? () => onEditingChange(true) : undefined} />)}
 					</Stack>
 				)}
 
-				{canRate && open && <RatingForm key={`${appraisal.cycle.id}:${staffId}`} feedback={appraisal.feedback.find((f) => f.mine) ?? null} onRate={onRate} formId={formId} saved={saved} onSavedChange={setSaved} />}
+				{showForm && (
+					<RatingForm key={`${appraisal.cycle.id}:${staffId}`} canRateAsManager={appraisal.staff?.canRateAsManager ?? false}
+						reportingManagerName={appraisal.staff?.reportingManagerName ?? null} feedback={mine} onRate={onRate} formId={formId}
+						onDone={() => onEditingChange(false)} />
+				)}
 				{canRate && !open && (
 					<Alert severity="info" variant="outlined">This cycle is closed, so ratings can no longer be added or changed.</Alert>
 				)}
@@ -146,7 +152,7 @@ export function EvaluationSection({ appraisal, canRate, onRate, formId }: Evalua
 	);
 }
 
-function RatingRow({ feedback }: { feedback: Feedback }) {
+function RatingRow({ feedback, onEdit }: { feedback: Feedback; onEdit?: () => void }) {
 	return (
 		<Stack spacing={0.5}>
 			<Stack direction="row" spacing={1} sx={{ alignItems: "center", flexWrap: "wrap", rowGap: 0.5 }}>
@@ -155,6 +161,13 @@ function RatingRow({ feedback }: { feedback: Feedback }) {
 				<Rating value={feedback.rating} readOnly size="small" aria-label={`Rated ${feedback.rating} out of 5`} />
 				<Typography variant="body2" color="text.secondary">{feedback.rating}/5 · {RATING_WORDS[feedback.rating]}</Typography>
 				<Typography variant="caption" color="text.secondary" sx={{ ml: "auto !important" }}>{formatDate(feedback.updatedAt)}</Typography>
+				{onEdit && (
+					<Tooltip title="Edit">
+						<IconButton size="small" color="primary" onClick={onEdit} aria-label="Edit your rating">
+							<EditIcon fontSize="small" />
+						</IconButton>
+					</Tooltip>
+				)}
 			</Stack>
 			{feedback.comment ? (
 				<Typography variant="body2" sx={{ whiteSpace: "pre-wrap" }}>{feedback.comment}</Typography>
@@ -165,23 +178,13 @@ function RatingRow({ feedback }: { feedback: Feedback }) {
 	);
 }
 
-/** One rating per reviewer per cycle: saving again replaces your earlier rating, so the form opens pre-filled with it. */
-function RatingForm({ feedback, onRate, formId, saved, onSavedChange }: { feedback: Feedback | null; onRate: (input: FeedbackInput) => Promise<unknown>; formId: string; saved: boolean; onSavedChange: (saved: boolean) => void }) {
-	const [source, setSource] = useState<FeedbackSource>(feedback && feedback.source !== "SELF" ? feedback.source : "MANAGER");
+/** One rating per reviewer per cycle: saving again replaces your earlier rating, so the pencil opens the form pre-filled with it. */
+function RatingForm({ canRateAsManager, reportingManagerName, feedback, onRate, formId, onDone }: { canRateAsManager: boolean; reportingManagerName: string | null; feedback: Feedback | null; onRate: (input: FeedbackInput) => Promise<unknown>; formId: string; onDone: () => void }) {
+	const [source, setSource] = useState<FeedbackSource>(!canRateAsManager ? "PEER" : feedback && feedback.source !== "SELF" ? feedback.source : "MANAGER");
 	const [rating, setRating] = useState<number | null>(feedback?.rating ?? null);
 	const [comment, setComment] = useState(feedback?.comment ?? "");
 	const [saving, setSaving] = useState(false);
 	const [error, setError] = useState<string | null>(null);
-	const mounted = useRef(false);
-
-	// Editing after a save clears the confirmation; the remount that follows a save must not.
-	useEffect(() => {
-		if (mounted.current) {
-			onSavedChange(false);
-		}
-		mounted.current = true;
-	}, [source, rating, comment, onSavedChange]);
-
 	const unchanged = feedback !== null && feedback.source === source && feedback.rating === rating && (feedback.comment ?? "") === comment.trim();
 
 	function save() {
@@ -191,7 +194,7 @@ function RatingForm({ feedback, onRate, formId, saved, onSavedChange }: { feedba
 		setSaving(true);
 		setError(null);
 		onRate({ source, rating, comment })
-			.then(() => onSavedChange(true))
+			.then(onDone)
 			.catch((err) => setError(err instanceof ApiError ? err.message : "The rating could not be saved"))
 			.finally(() => setSaving(false));
 	}
@@ -200,22 +203,33 @@ function RatingForm({ feedback, onRate, formId, saved, onSavedChange }: { feedba
 		<Box id={formId} component="form" onSubmit={(e) => { e.preventDefault(); save(); }}
 			sx={{ p: 2, borderRadius: 2, border: `1px solid ${colors.rule}`, backgroundColor: colors.paperSunken }}>
 			<Stack spacing={2}>
-				<Typography variant="subtitle2" component="h4">{feedback ? "Update your rating" : "Add your rating"}</Typography>
+				<Typography variant="subtitle2" component="h4">{feedback ? "Edit your rating" : "Add your rating"}</Typography>
 				{error && <Alert severity="error">{error}</Alert>}
-				{saved && <Alert severity="success">Rating saved.</Alert>}
 				<Stack direction={{ xs: "column", sm: "row" }} spacing={2} sx={{ alignItems: { sm: "center" } }}>
-					<TextField select size="small" label="Rating as" value={source} onChange={(e) => setSource(e.target.value as FeedbackSource)} sx={{ minWidth: 150 }}>
-						<MenuItem value="MANAGER">Manager</MenuItem>
-						<MenuItem value="PEER">Peer</MenuItem>
-					</TextField>
+					{canRateAsManager ? (
+						<TextField select size="small" label="Rating as" value={source} onChange={(e) => setSource(e.target.value as FeedbackSource)} sx={{ minWidth: 150 }}>
+							<MenuItem value="MANAGER">Manager</MenuItem>
+							<MenuItem value="PEER">Peer</MenuItem>
+						</TextField>
+					) : (
+						<Typography variant="body2" sx={{ fontWeight: 600 }}>Rating as Peer</Typography>
+					)}
 					<Stack direction="row" sx={{ alignItems: "center", flexWrap: "wrap", columnGap: 1, rowGap: 0.5 }}>
 						<Rating name={`${formId}-rating`} value={rating} onChange={(_e, value) => setRating(value)} />
 						<Typography variant="body2" color="text.secondary" sx={{ minWidth: { sm: 190 } }}>{rating ? RATING_WORDS[rating] : "Choose 1 to 5"}</Typography>
 					</Stack>
 				</Stack>
+				{!canRateAsManager && (
+					<Typography variant="caption" color="text.secondary">
+						{reportingManagerName
+							? `Only the reporting manager, ${reportingManagerName}, or the school owner can give the manager rating.`
+							: "No reporting manager is set for this person, so only the school owner can give the manager rating."}
+					</Typography>
+				)}
 				<TextField label="Comments" multiline minRows={2} fullWidth size="small" value={comment} onChange={(e) => setComment(e.target.value)}
 					helperText="Visible to administrators. The staff member sees manager comments only once the cycle closes, and never who gave a peer rating." />
 				<Stack direction="row" spacing={1} sx={{ justifyContent: "flex-end" }}>
+					<Button onClick={onDone} disabled={saving}>Cancel</Button>
 					<Button type="submit" variant="contained" disabled={rating === null || saving || unchanged}>
 						{saving ? "Saving…" : feedback ? "Update rating" : "Save rating"}
 					</Button>
