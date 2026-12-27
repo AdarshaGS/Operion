@@ -34,9 +34,11 @@ import { FeeDemandPage } from "./modules/fees/FeeDemandPage";
 import { FeesSetupPage } from "./modules/fees/FeesSetupPage";
 import { RecordPaymentPage } from "./modules/fees/RecordPaymentPage";
 import { HrPage } from "./modules/hr/HrPage";
+import { BulkSalaryRaisePage } from "./modules/payroll/BulkSalaryRaisePage";
 import { BulkSalaryStructurePage } from "./modules/payroll/BulkSalaryStructurePage";
 import { PayrollPage } from "./modules/payroll/PayrollPage";
 import { PerformancePage } from "./modules/performance/PerformancePage";
+import { AddGroupPage } from "./modules/performance/AddGroupPage";
 import { StaffAppraisalPage } from "./modules/performance/StaffAppraisalPage";
 import { PayrollRunDetailPage } from "./modules/payroll/PayrollRunDetailPage";
 import { PayslipPage } from "./modules/payroll/PayslipPage";
@@ -203,7 +205,9 @@ function App() {
 							<Route path="/hr/staff/:staffProfileId" element={<StaffDetailPage />} />
 							<Route path="/payroll" element={<PayrollPage />} />
 							<Route path="/payroll/salary-setup" element={<BulkSalaryStructurePage />} />
+							<Route path="/payroll/raise-salaries" element={<BulkSalaryRaisePage />} />
 							<Route path="/performance" element={<PerformancePage />} />
+							<Route path="/performance/groups/new" element={<AddGroupPage />} />
 							<Route path="/performance/staff/:personId" element={<StaffAppraisalPage />} />
 							<Route path="/payroll/runs/:runId" element={<PayrollRunDetailPage />} />
 							<Route path="/payroll/payslips/:payslipId" element={<PayslipPage />} />

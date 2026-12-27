@@ -14,7 +14,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 
 /**
- * One organisation's choice for one built-in metric: tracked or not, how much it weighs against the
+ * One appraisal group's choice for one built-in metric: tracked or not, how much it weighs against the
  * others, the value that earns full marks (a percentage, or a count per 30 days) and, for metrics that
  * need one, a day threshold. A metric with no row is not tracked.
  */
@@ -26,6 +26,10 @@ public class KpiDefinition extends TenantScopedEntity {
 
 	public static final int DEFAULT_WEIGHT = 1;
 	private static final int MAX_DAYS = 90;
+
+	/** Null only while a new group is being validated, before it has an id. */
+	@Column(name = "group_id", nullable = false)
+	private Long groupId;
 
 	@Enumerated(EnumType.STRING)
 	@Column(nullable = false, length = 50)
@@ -43,12 +47,17 @@ public class KpiDefinition extends TenantScopedEntity {
 	@Column(name = "param_days")
 	private Integer paramDays;
 
-	public KpiDefinition(KpiMetric metric) {
+	public KpiDefinition(Long groupId, KpiMetric metric) {
+		this.groupId = groupId;
 		this.metric = metric;
 		this.enabled = false;
 		this.weight = DEFAULT_WEIGHT;
 		this.target = BigDecimal.valueOf(metric.defaultTarget());
 		this.paramDays = metric.defaultDays();
+	}
+
+	void attachTo(Long groupId) {
+		this.groupId = groupId;
 	}
 
 	public void configure(boolean enabled, int weight, BigDecimal target, Integer paramDays) {

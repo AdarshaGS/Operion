@@ -1,5 +1,6 @@
 package com.operion.hr;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -29,6 +30,9 @@ public interface StaffProfileRepository extends JpaRepository<StaffProfile, Long
 	List<StaffProfile> findByCampusIdAndStatusIn(Long campusId, List<StaffProfileStatus> statuses);
 
 	Optional<StaffProfile> findByPersonId(Long personId);
+
+	/** The profiles of these people in one query (tenant-scoped). */
+	List<StaffProfile> findByPersonIdIn(Collection<Long> personIds);
 
 	boolean existsByPersonId(Long personId);
 

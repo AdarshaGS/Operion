@@ -6,26 +6,32 @@ import java.util.List;
 import com.operion.academic.TeacherAssignmentRepository;
 import com.operion.academic.TeacherAssignmentStatus;
 import com.operion.authorization.AuthorizationDeniedException;
-import com.operion.common.TenantContext;
+import com.operion.configuration.GlobalConfigKey;
+import com.operion.configuration.GlobalConfigurationService;
+import com.operion.hr.StaffProfileRepository;
+import com.operion.hr.StaffProfileStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * A teacher's view of their own performance. Not behind a permission - every active teacher may look at
- * themself - but off until the organisation turns on {@link KpiSettings#isTeacherSelfView()}.
+ * A staff member's view of their own performance. Not behind a permission - everyone with an active or on-leave staff
+ * profile, or an active class assignment, may look at themself - but off until the organisation turns on {@link GlobalConfigKey#STAFF_PERFORMANCE_SELF_VIEW}.
  */
 @Service
 public class MyPerformanceService {
 
-	private final KpiSettingsRepository settingsRepository;
+	private final GlobalConfigurationService configurationService;
 	private final CallerPerson callerPerson;
 	private final TeacherAssignmentRepository assignmentRepository;
+	private final StaffProfileRepository staffProfileRepository;
 	private final KpiService kpiService;
 	private final AppraisalService appraisalService;
 
-	public MyPerformanceService(KpiSettingsRepository settingsRepository, CallerPerson callerPerson,
-			TeacherAssignmentRepository assignmentRepository, KpiService kpiService, AppraisalService appraisalService) {
-		this.settingsRepository = settingsRepository;
+	public MyPerformanceService(GlobalConfigurationService configurationService, CallerPerson callerPerson,
+			TeacherAssignmentRepository assignmentRepository, StaffProfileRepository staffProfileRepository, KpiService kpiService,
+			AppraisalService appraisalService) {
+		this.staffProfileRepository = staffProfileRepository;
+		this.configurationService = configurationService;
 		this.callerPerson = callerPerson;
 		this.assignmentRepository = assignmentRepository;
 		this.kpiService = kpiService;
@@ -34,7 +40,7 @@ public class MyPerformanceService {
 
 	@Transactional(readOnly = true)
 	public KpiService.Scorecard scorecard(LocalDate from, LocalDate to) {
-		return kpiService.scorecardFor(callingTeacher(), from, to);
+		return kpiService.selfScorecard(callingTeacher(), from, to);
 	}
 
 	@Transactional(readOnly = true)
@@ -59,16 +65,22 @@ public class MyPerformanceService {
 		return appraisalService.addGoal(cycleId, callingTeacher(), title, description);
 	}
 
-	/** The caller's person id, once the organisation allows self-view and the caller is an active teacher. */
+	@Transactional
+	public AppraisalService.Acknowledgement acknowledge(Long cycleId) {
+		return appraisalService.acknowledge(cycleId, callingTeacher());
+	}
+
+	/** The caller's person id, once the organisation allows self-view and the caller is active staff. */
 	private Long callingTeacher() {
-		boolean enabled = settingsRepository.findByOrganisationId(TenantContext.getOrganisationId()).map(KpiSettings::isTeacherSelfView).orElse(false);
-		if (!enabled) {
-			throw new AuthorizationDeniedException("Teachers cannot view their own performance in this organisation");
+		if (!configurationService.isEnabled(GlobalConfigKey.STAFF_PERFORMANCE_SELF_VIEW)) {
+			throw new AuthorizationDeniedException("Staff cannot view their own performance in this organisation");
 		}
 		Long personId = callerPerson.personId();
 		boolean teaches = assignmentRepository.findByTeacherPersonId(personId).stream().anyMatch(a -> a.getStatus() == TeacherAssignmentStatus.ACTIVE);
-		if (!teaches) {
-			throw new AuthorizationDeniedException("Only teachers with an active class assignment can view this");
+		boolean staff = staffProfileRepository.findByPersonId(personId)
+				.filter(p -> p.getStatus() == StaffProfileStatus.ACTIVE || p.getStatus() == StaffProfileStatus.ON_LEAVE).isPresent();
+		if (!teaches && !staff) {
+			throw new AuthorizationDeniedException("Only active staff can view this");
 		}
 		return personId;
 	}

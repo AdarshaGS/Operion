@@ -1,71 +1,107 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type SyntheticEvent } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
-import Chip from "@mui/material/Chip";
+import Divider from "@mui/material/Divider";
+import IconButton from "@mui/material/IconButton";
+import ListItemText from "@mui/material/ListItemText";
+import Menu from "@mui/material/Menu";
 import MenuItem from "@mui/material/MenuItem";
 import Paper from "@mui/material/Paper";
 import Stack from "@mui/material/Stack";
 import Tab from "@mui/material/Tab";
 import Tabs from "@mui/material/Tabs";
 import TextField from "@mui/material/TextField";
+import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import AddIcon from "@mui/icons-material/Add";
+import ArrowBackIcon from "@mui/icons-material/ArrowBack";
+import MoreVertIcon from "@mui/icons-material/MoreVert";
 import { useAuth } from "../../auth/AuthContext";
-import { getCycleOverview, listCycleSummaries, type CycleOverview, type CycleSummary } from "../../api/performance";
+import { getCycleOverview, listCycleSummaries, type AppraisalCycle, type CycleOverview, type CycleSummary } from "../../api/performance";
+import { useSelectedCampusId } from "../../layout/selectedCampus";
 import { loadErrorMessage } from "../hr/loadError";
+import { CloseCycleDialog } from "./CloseCycleDialog";
 import { CreateCycleDialog } from "./CreateCycleDialog";
 import { CyclesPanel } from "./CyclesPanel";
+import { CycleSummaryCards } from "./CycleSummaryCards";
 import { InsightsPanel } from "./InsightsPanel";
-import { KpiMetricsPanel } from "./KpiMetricsPanel";
+import { EligiblePanel } from "./EligiblePanel";
+import { GroupsPanel } from "./GroupsPanel";
 import { OverviewPanel } from "./OverviewPanel";
-import { formatPeriod, pickCycle } from "./reviewFormat";
+import { pickCycle } from "./reviewFormat";
 import { ScorecardPanel } from "./ScorecardPanel";
 
-type PerformanceTab = "overview" | "scorecard" | "cycles" | "insights" | "metrics";
+type PerformanceTab = "staff" | "eligible" | "insights" | "scores" | "cycles" | "groups";
+
+const MENU_PAGE_TITLES: Partial<Record<PerformanceTab, string>> = { scores: "Metric scores", cycles: "Appraisal cycles", groups: "Groups and metrics" };
+
+/** Old links used ?tab=overview or ?tab=scorecard; both now land on Staff. */
+function tabFromLink(value: string | null, canManage: boolean): PerformanceTab {
+	if (value === "groups") {
+		return canManage ? "groups" : "staff";
+	}
+	return value === "eligible" || value === "insights" || value === "scores" || value === "cycles" ? value : "staff";
+}
 
 export function PerformancePage() {
 	const { hasAnyPermission } = useAuth();
 	const canManage = hasAnyPermission(["KPI_MANAGE"]);
 	const canReview = hasAnyPermission(["KPI_REVIEW"]);
+	const campusId = useSelectedCampusId();
 	const [searchParams, setSearchParams] = useSearchParams();
-	const [tab, setTab] = useState<PerformanceTab>("overview");
-	const [summaries, setSummaries] = useState<CycleSummary[] | null>(null);
+	const navigate = useNavigate();
+	// The tab lives in the address, so Back from another page and a refresh return to it.
+	const tab = tabFromLink(searchParams.get("tab"), canManage);
+	// Each response is tagged with the campus it was asked for, so data of an earlier campus is never shown as the current one's.
+	const [summariesState, setSummariesState] = useState<{ campusId: number | null; data: CycleSummary[] } | null>(null);
 	const [summariesError, setSummariesError] = useState<string | null>(null);
-	const [overview, setOverview] = useState<CycleOverview | null>(null);
+	const [overviewState, setOverviewState] = useState<{ campusId: number | null; data: CycleOverview } | null>(null);
 	const [overviewError, setOverviewError] = useState<string | null>(null);
 	const [overviewLoading, setOverviewLoading] = useState(false);
 	const [creating, setCreating] = useState(false);
+	const [closing, setClosing] = useState<AppraisalCycle | null>(null);
+	const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
+	// The Staff tab's search and filters, and the metric scores' dates, are shown here, beside the actions menu.
+	const [toolbarSlot, setToolbarSlot] = useState<HTMLElement | null>(null);
 	const request = useRef(0);
+	const summariesRequest = useRef(0);
 
+	const summaries = summariesState && summariesState.campusId === campusId ? summariesState.data : null;
 	const cycles = useMemo(() => (summaries ?? []).map((s) => s.cycle), [summaries]);
 	const requested = Number(searchParams.get("cycle")) || null;
 	const cycle = pickCycle(cycles, requested);
 	const cycleId = cycle?.id ?? null;
+	const overview = overviewState && overviewState.campusId === campusId && overviewState.data.cycle.id === cycleId ? overviewState.data : null;
+	const openSummary = (summaries ?? []).find((s) => s.cycle.status === "OPEN") ?? null;
+	const openCycle = openSummary?.cycle ?? null;
+	const blockingClose = openSummary?.blockingClose ?? 0;
 
 	const loadSummaries = useCallback(() => {
+		const mine = ++summariesRequest.current;
 		setSummariesError(null);
-		return listCycleSummaries()
-			.then(setSummaries)
-			.catch((err) => setSummariesError(loadErrorMessage(err, "Failed to load the appraisal cycles")));
-	}, []);
+		return listCycleSummaries(campusId)
+			.then((data) => mine === summariesRequest.current && setSummariesState({ campusId, data }))
+			.catch((err) => mine === summariesRequest.current && setSummariesError(loadErrorMessage(err, "Failed to load the appraisal cycles")));
+	}, [campusId]);
 
 	useEffect(() => {
 		void loadSummaries();
 	}, [loadSummaries]);
 
-	const needsOverview = tab === "overview" || tab === "insights";
+	// The totals above the tab row stay on the three tabs and metric scores, so the row does not move when switching between them.
+	const needsOverview = tab !== "cycles" && tab !== "groups";
 	const loadOverview = useCallback((id: number) => {
 		const mine = ++request.current;
 		setOverviewLoading(true);
 		setOverviewError(null);
-		getCycleOverview(id)
-			.then((data) => mine === request.current && setOverview(data))
+		getCycleOverview(id, campusId)
+			.then((data) => mine === request.current && setOverviewState({ campusId, data }))
 			.catch((err) => mine === request.current && setOverviewError(loadErrorMessage(err, "Failed to load the cycle overview")))
 			.finally(() => mine === request.current && setOverviewLoading(false));
-	}, []);
+	}, [campusId]);
 
-	// One overview call serves both the Overview and Insights tabs; switching tabs reuses it.
+	// One overview call serves the totals and the Staff, Eligible and Insights tabs; switching tabs reuses it.
 	useEffect(() => {
 		if (needsOverview && cycleId !== null && overview?.cycle.id !== cycleId) {
 			loadOverview(cycleId);
@@ -73,7 +109,19 @@ export function PerformancePage() {
 	}, [needsOverview, cycleId, overview?.cycle.id, loadOverview]);
 
 	function selectCycle(id: number) {
-		setSearchParams({ cycle: String(id) }, { replace: true });
+		show(tab, id);
+	}
+
+	/** Metric scores, cycles and groups are pages of their own, so the browser's Back leaves them for the tab they were opened from. */
+	function show(next: PerformanceTab, id: number | null = requested) {
+		const params: Record<string, string> = {};
+		if (id !== null) {
+			params.cycle = String(id);
+		}
+		if (next !== "staff") {
+			params.tab = next;
+		}
+		setSearchParams(params, { replace: next === tab || !(next in MENU_PAGE_TITLES) });
 	}
 
 	function refreshAll() {
@@ -83,79 +131,122 @@ export function PerformancePage() {
 		}
 	}
 
-	const showCycleSelector = (tab === "overview" || tab === "insights") && cycles.length > 0;
+	/** Anything that changes cycles or scoring: drop the cached overview (it reloads on the tabs that need it) and reload the cycles. */
+	function changed() {
+		setOverviewState(null);
+		return loadSummaries();
+	}
+
+	function closeMenu() {
+		setMenuAnchor(null);
+	}
+
+	// Metric scores, cycles and groups open from the actions menu: they show a back button and their title instead of the tabs.
+	const menuPageTitle = MENU_PAGE_TITLES[tab] ?? null;
+	const showCycleSelector = needsOverview && cycles.length > 0;
 	const noCycles = summaries !== null && cycles.length === 0;
+	const createBlockedBy = openCycle ? `Close ${openCycle.name} first` : null;
 
 	return (
 		<Stack spacing={2.5}>
-			<Stack direction={{ xs: "column", md: "row" }} spacing={2} sx={{ justifyContent: "space-between", alignItems: { md: "flex-start" } }}>
-				<Box>
-					<Typography component="h1" variant="h4">Performance</Typography>
-					<Typography color="text.secondary">Manage staff appraisals, review progress, and performance goals.</Typography>
-				</Box>
-				<Stack direction="row" spacing={1.5} sx={{ alignItems: "center", flexWrap: "wrap", rowGap: 1 }}>
-					{showCycleSelector && (
-						<TextField select size="small" label="Appraisal cycle" value={cycleId ?? ""} onChange={(e) => selectCycle(Number(e.target.value))} sx={{ minWidth: 220 }}>
-							{cycles.map((c) => (
-								<MenuItem key={c.id} value={c.id}>{c.name}{c.status === "CLOSED" ? " (closed)" : ""}</MenuItem>
-							))}
-						</TextField>
+			{needsOverview && !noCycles && !overviewError && !summariesError && <CycleSummaryCards overview={overview} />}
+			<Box sx={{ display: "flex", alignItems: "center", justifyContent: "flex-end", flexWrap: { xs: "wrap", md: "nowrap" } }}>
+				{menuPageTitle ? (
+					<Stack direction="row" spacing={1} sx={{ alignItems: "center", flexGrow: 1, minWidth: 0 }}>
+						<Tooltip title="Back to staff">
+							<IconButton aria-label="Back to staff" onClick={() => show("staff")} sx={{ ml: -1 }}>
+								<ArrowBackIcon />
+							</IconButton>
+						</Tooltip>
+						<Typography variant="h6" component="h2">{menuPageTitle}</Typography>
+					</Stack>
+				) : (
+					<Tabs value={tab} variant="scrollable" scrollButtons="auto" sx={{ flexGrow: 1, minWidth: 0, width: { xs: "100%", md: "auto" } }} onChange={(_e: SyntheticEvent, value: PerformanceTab) => show(value)}>
+						<Tab label="Staff" value="staff" />
+						<Tab label="Eligible" value="eligible" />
+						<Tab label="Insights" value="insights" />
+					</Tabs>
+				)}
+				{showCycleSelector && (
+					<TextField select size="small" value={cycleId ?? ""} onChange={(e) => selectCycle(Number(e.target.value))} sx={{ minWidth: 200, ml: 1 }}
+						slotProps={{ select: { inputProps: { "aria-label": "Appraisal cycle" } } }}>
+						{cycles.map((c) => (
+							<MenuItem key={c.id} value={c.id}>{c.name} · {c.status === "OPEN" ? "Open" : "Closed"}</MenuItem>
+						))}
+					</TextField>
+				)}
+				{(tab === "staff" || tab === "scores") && <Box ref={setToolbarSlot} sx={{ ml: 1, flexShrink: 0 }} />}
+				<IconButton aria-label="Performance actions" aria-haspopup="menu" onClick={(e) => setMenuAnchor(e.currentTarget)} sx={{ ml: 1 }}>
+					<MoreVertIcon />
+				</IconButton>
+				<Menu anchorEl={menuAnchor} open={menuAnchor !== null} onClose={closeMenu}>
+					{tab === "groups" && (
+						<MenuItem onClick={() => { closeMenu(); void navigate("/performance/groups/new"); }}>
+							<ListItemText primary="Add group" />
+						</MenuItem>
 					)}
-					{canManage && tab !== "metrics" && (
-						<Button variant="outlined" onClick={() => setTab("metrics")}>Configure metrics</Button>
-					)}
+					{tab === "groups" && <Divider />}
 					{canManage && (
-						<Button variant="contained" startIcon={<AddIcon />} onClick={() => setCreating(true)}>Create appraisal cycle</Button>
+						<MenuItem disabled={summaries === null || openCycle !== null} onClick={() => { closeMenu(); setCreating(true); }}>
+							<ListItemText primary="Create appraisal cycle" secondary={createBlockedBy ?? undefined} />
+						</MenuItem>
 					)}
-				</Stack>
-			</Stack>
-
-			{showCycleSelector && cycle && (
-				<Stack direction="row" spacing={1} sx={{ alignItems: "center", flexWrap: "wrap", rowGap: 0.5 }}>
-					<Chip size="small" label={cycle.status === "OPEN" ? "Open" : "Closed"} color={cycle.status === "OPEN" ? "success" : "default"} variant="outlined" />
-					<Typography variant="body2" color="text.secondary">Review period {formatPeriod(cycle.startDate, cycle.endDate)}</Typography>
-				</Stack>
-			)}
-
-			<Box sx={{ borderBottom: 1, borderColor: "divider" }}>
-				<Tabs value={tab} variant="scrollable" scrollButtons="auto" onChange={(_e: SyntheticEvent, value: PerformanceTab) => setTab(value)}>
-					<Tab label="Overview" value="overview" />
-					<Tab label="Scorecard" value="scorecard" />
-					<Tab label="Appraisal cycles" value="cycles" />
-					<Tab label="Insights" value="insights" />
-					{canManage && <Tab label="Metrics" value="metrics" />}
-				</Tabs>
+					<MenuItem selected={tab === "scores"} onClick={() => { closeMenu(); show("scores"); }}>
+						<ListItemText primary="Metric scores" />
+					</MenuItem>
+					<MenuItem selected={tab === "cycles"} onClick={() => { closeMenu(); show("cycles"); }}>
+						<ListItemText primary="Appraisal cycles" />
+					</MenuItem>
+					{canManage && (
+						<MenuItem selected={tab === "groups"} onClick={() => { closeMenu(); show("groups"); }}>
+							<ListItemText primary="Groups and metrics" />
+						</MenuItem>
+					)}
+					{canManage && openCycle && (
+						<MenuItem disabled={blockingClose > 0} onClick={() => { closeMenu(); setClosing(openCycle); }}>
+							<ListItemText primary="Close appraisal cycle"
+								secondary={blockingClose > 0 ? `${blockingClose} manager ${blockingClose === 1 ? "review" : "reviews"} pending` : openCycle.name} />
+						</MenuItem>
+					)}
+				</Menu>
 			</Box>
 
 			{needsOverview && noCycles ? (
-				<NoCycles canManage={canManage} onCreate={() => setCreating(true)} />
-			) : (
-				<>
-					{tab === "overview" && (
-						<OverviewPanel overview={overview} loading={overviewLoading || summaries === null} error={overviewError ?? summariesError}
-							onRetry={refreshAll} canReview={canReview} canManage={canManage} onOpenMetrics={() => setTab("metrics")} />
-					)}
-					{tab === "insights" && (
-						<InsightsPanel overview={overview} loading={overviewLoading || summaries === null} error={overviewError ?? summariesError}
-							onRetry={refreshAll} canManage={canManage} onOpenMetrics={() => setTab("metrics")} />
-					)}
-				</>
-			)}
-			{tab === "scorecard" && <ScorecardPanel cycleId={cycleId} />}
-			{tab === "cycles" && (
-				<CyclesPanel summaries={summaries} error={summariesError} onRetry={() => void loadSummaries()} canManage={canManage}
-					onCreate={() => setCreating(true)} onOpenCycle={(id) => { selectCycle(id); setTab("overview"); }}
-					onChanged={() => { setOverview(null); void loadSummaries(); }} />
-			)}
-			{tab === "metrics" && canManage && <KpiMetricsPanel />}
+					<NoCycles canManage={canManage} onCreate={() => setCreating(true)} />
+				) : (
+					<>
+						{tab === "staff" && (
+							<OverviewPanel toolbarSlot={toolbarSlot} overview={overview} loading={overviewLoading || summaries === null} error={overviewError ?? summariesError}
+								onRetry={refreshAll} canReview={canReview} canManage={canManage} onOpenMetrics={() => show("groups")} />
+						)}
+						{tab === "scores" && <ScorecardPanel key={cycleId ?? "none"} cycle={cycle} toolbarSlot={toolbarSlot} />}
+						{tab === "eligible" && (
+							<EligiblePanel overview={overview} loading={overviewLoading || summaries === null} error={overviewError ?? summariesError} onRetry={refreshAll}
+								canRaise={hasAnyPermission(["PAYROLL_MANAGE"])} onRaised={refreshAll} />
+						)}
+						{tab === "insights" && (
+							<InsightsPanel overview={overview} loading={overviewLoading || summaries === null} error={overviewError ?? summariesError}
+								onRetry={refreshAll} canManage={canManage} onOpenMetrics={() => show("groups")} />
+						)}
+					</>
+				)}
+				{tab === "cycles" && (
+					<CyclesPanel summaries={summaries} error={summariesError} onRetry={() => void loadSummaries()} canManage={canManage}
+						onCreate={() => setCreating(true)} onOpenCycle={(id) => show("staff", id)}
+						onChanged={() => void changed()} />
+				)}
+				{tab === "groups" && canManage && <GroupsPanel onSaved={() => setOverviewState(null)} />}
 
-			{creating && (
+				{creating && (
 				<CreateCycleDialog onClose={() => setCreating(false)}
 					onCreated={(created) => {
 						setCreating(false);
-						setOverview(null);
-						void loadSummaries().then(() => selectCycle(created.id));
+						void changed().then(() => selectCycle(created.id));
 					}} />
+			)}
+			{closing && (
+				<CloseCycleDialog cycle={closing} onClose={() => setClosing(null)}
+					onClosed={() => { setClosing(null); void changed(); }} />
 			)}
 		</Stack>
 	);

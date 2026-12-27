@@ -53,7 +53,7 @@ Run 2026-10-21 on a fresh `operion_auto` stack, jar built from `725f08f` (before
 
 | ID | Bug | Evidence | Severity | Status |
 |---|---|---|---|---|
-| AUTO-1 | Performance endpoints answer while the Performance module is switched off (module gate bypass) | PERF-01: `GET /api/v1/performance/metrics` → 200 with module off | Medium | open |
+| AUTO-1 | Performance endpoints answer while the Performance module is switched off (module gate bypass) | PERF-01: `GET /api/v1/performance/metrics` → 200 with module off | Medium | awaiting validation: `PerformanceModuleGateTest` shows every performance endpoint is refused while the module is off; PERF-01 not rerun (`/metrics` is now `/groups`) |
 | AUTO-2 | Resending a staff invite fails: `POST /users/{id}/resend-invite` → 404 "No user with id" | AUTH-22 | Medium | open — investigate |
 | AUTO-3 | A fee payment dated 2999-01-01 is accepted and gets a receipt number | FEE-25 | Medium (receipt data) | open |
 | AUTO-4 | Unknown grade-level stage (`GALACTIC`) accepted | ACA-06 | Low | open |

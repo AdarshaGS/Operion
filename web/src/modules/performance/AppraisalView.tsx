@@ -9,6 +9,7 @@ import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import { ApiError } from "../../api/client";
 import type { Appraisal, FeedbackInput, FeedbackSource, Goal, GoalStatus } from "../../api/performance";
+import { formatDate } from "./reviewFormat";
 import { ScorecardTable } from "./ScorecardTable";
 
 const GOAL_STATUSES: GoalStatus[] = ["OPEN", "ACHIEVED", "PARTLY_ACHIEVED", "MISSED"];
@@ -25,10 +26,13 @@ export interface AppraisalViewProps {
 	onRate: (input: FeedbackInput) => Promise<unknown>;
 	onAddGoal: (title: string, description: string) => Promise<unknown>;
 	onMarkGoal: (goal: Goal, status: GoalStatus) => Promise<unknown>;
+	/** Own view only: when the person confirmed they saw their closed result. */
+	acknowledgedAt?: string | null;
+	onAcknowledge?: () => Promise<unknown>;
 }
 
 /** One teacher's appraisal for one cycle: the scorecard over the cycle's dates, ratings, and goals. Shared by the administrator dialog and the teacher's own page. */
-export function AppraisalView({ appraisal, sources, canRate, canAddGoal, canMarkGoals, onRate, onAddGoal, onMarkGoal }: AppraisalViewProps) {
+export function AppraisalView({ appraisal, sources, canRate, canAddGoal, canMarkGoals, onRate, onAddGoal, onMarkGoal, acknowledgedAt, onAcknowledge }: AppraisalViewProps) {
 	const open = appraisal.cycle.status === "OPEN";
 	const [source, setSource] = useState<FeedbackSource>(sources[0] ?? "SELF");
 	const [rating, setRating] = useState("3");
@@ -36,12 +40,14 @@ export function AppraisalView({ appraisal, sources, canRate, canAddGoal, canMark
 	const [goalTitle, setGoalTitle] = useState("");
 	const [goalDescription, setGoalDescription] = useState("");
 	const [error, setError] = useState<string | null>(null);
+	const [acknowledging, setAcknowledging] = useState(false);
 
-	function run(action: () => Promise<unknown>, after?: () => void) {
+	function run(action: () => Promise<unknown>, after?: () => void, finish?: () => void) {
 		setError(null);
 		action()
 			.then(() => after?.())
-			.catch((err) => setError(err instanceof ApiError ? err.message : "That did not work"));
+			.catch((err) => setError(err instanceof ApiError ? err.message : "That did not work"))
+			.finally(() => finish?.());
 	}
 
 	return (
@@ -50,7 +56,14 @@ export function AppraisalView({ appraisal, sources, canRate, canAddGoal, canMark
 			<Typography component="div" variant="body2" color="text.secondary">
 				{appraisal.cycle.startDate} to {appraisal.cycle.endDate} <Chip size="small" label={appraisal.cycle.status === "OPEN" ? "Open" : "Closed"} sx={{ ml: 1 }} />
 			</Typography>
-			{appraisal.scorecard.metrics.length > 0 ? (
+			{!open && onAcknowledge && (
+				acknowledgedAt ? (
+					<Typography variant="body2" color="text.secondary">You saw this result on {formatDate(acknowledgedAt)}.</Typography>
+				) : (
+					<Stack direction="row"><Button variant="outlined" size="small" disabled={acknowledging} onClick={() => { setAcknowledging(true); run(onAcknowledge, undefined, () => setAcknowledging(false)); }}>I have seen my result</Button></Stack>
+				)
+			)}
+			{appraisal.scorecard.groups.some((g) => g.metrics.length > 0) ? (
 				<ScorecardTable scorecard={appraisal.scorecard} />
 			) : (
 				<Alert severity="info">No metrics are being tracked, so there is no scorecard for this cycle.</Alert>

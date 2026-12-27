@@ -40,4 +40,11 @@ public interface SalaryStructureRepository extends JpaRepository<SalaryStructure
 	/** Ids of staff with any structure at all (tenant-scoped). */
 	@Query("select distinct s.staffProfile.id from SalaryStructure s")
 	List<Long> findStaffIdsWithAnyStructure();
+
+	/** The latest structure of each of these staff members (the one with the newest effective date), in one query. */
+	@Query("""
+			select s from SalaryStructure s join fetch s.staffProfile
+			where s.staffProfile.id in :staffIds
+			and s.effectiveFrom = (select max(x.effectiveFrom) from SalaryStructure x where x.staffProfile.id = s.staffProfile.id)""")
+	List<SalaryStructure> findLatestForStaff(@Param("staffIds") Collection<Long> staffIds);
 }

@@ -63,7 +63,7 @@ export function PresenceSection({ staff, appraisal }: { staff: StaffInfo; apprai
 				</Stack>
 			)}
 			<Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 1.5, mb: 0 }}>
-				Presence is one signal, not a verdict on performance. It reaches the overall score only if the Presence metric is switched on under Metrics.
+				Presence is one signal, not a verdict on performance. It reaches the overall score only if the Presence metric is switched on under Groups and metrics.
 			</Typography>
 		</SectionCard>
 	);
@@ -89,7 +89,12 @@ export function WorkflowSection({ staff, appraisal, canReview, canManage, onRate
 	if (!open) {
 		pending = reviewed ? "Nothing pending. This appraisal is finalized." : "Nothing can be done: the cycle closed before a manager rating was recorded.";
 	} else if (!reviewed) {
-		pending = canReview ? "Pending: record a manager rating." : "Pending: waiting for a reviewer to record a manager rating.";
+		const waitingFor = staff.reportingManagerName
+			? `the reporting manager, ${staff.reportingManagerName}, or the school owner`
+			: "the school owner (no reporting manager is set)";
+		pending = canReview && staff.canRateAsManager
+			? "Pending: record a manager rating."
+			: `Pending: waiting for ${waitingFor} to give the manager rating.`;
 	} else {
 		pending = canManage ? "Pending: close the cycle to finalize every appraisal in it." : "Pending: the cycle is still open; ratings can be revised until it is closed.";
 	}
@@ -109,6 +114,11 @@ export function WorkflowSection({ staff, appraisal, canReview, canManage, onRate
 					<Typography variant="body2" color="text.secondary">{REVIEW_STATUS_HINT[staff.reviewStatus]}</Typography>
 					<Typography variant="body2" sx={{ fontWeight: 600 }}>{pending}</Typography>
 					<Typography variant="caption" color="text.secondary">Self-appraisal: {selfDone ? "submitted" : "not submitted"} (optional, does not change the status).</Typography>
+					{!open && (
+						<Typography variant="caption" color="text.secondary">
+							{staff.acknowledgedAt ? `Acknowledged by the staff member on ${formatDate(staff.acknowledgedAt)}.` : "Not acknowledged by the staff member yet."}
+						</Typography>
+					)}
 				</Stack>
 				{open && (canReview || canManage) && (
 					<Stack direction="row" spacing={1} sx={{ flexWrap: "wrap", rowGap: 1 }}>

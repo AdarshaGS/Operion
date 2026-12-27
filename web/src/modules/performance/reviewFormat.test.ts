@@ -17,6 +17,12 @@ function row(over: Partial<StaffRow>): StaffRow {
 		goalCount: 0,
 		goalsAchieved: 0,
 		lastUpdated: null,
+		groupId: 1,
+		groupName: "All staff",
+		scoredMetrics: 0,
+		eligible: false,
+		reasons: [],
+		topPerformer: false,
 		...over,
 	};
 }

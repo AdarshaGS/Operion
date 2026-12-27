@@ -100,10 +100,10 @@ export function CyclesPanel({ summaries, error, onRetry, canManage, onCreate, on
 				</TableContainer>
 			</Paper>
 			<Typography variant="caption" color="text.secondary">
-				A cycle has no saved roster: its staff are the teachers with an active class assignment, plus anyone already rated in it. A review counts as completed once a manager rating is recorded.
+				An open cycle lists all active staff, plus anyone already rated in it. A closed cycle keeps the results it stored when it closed. A review counts as completed once a manager rating is recorded.
 			</Typography>
 			{closing && (
-				<CloseCycleDialog cycle={closing.cycle} pending={closing.pending} onClose={() => setClosing(null)}
+				<CloseCycleDialog cycle={closing.cycle} onClose={() => setClosing(null)}
 					onClosed={() => { setClosing(null); onChanged(); }} />
 			)}
 		</Stack>
