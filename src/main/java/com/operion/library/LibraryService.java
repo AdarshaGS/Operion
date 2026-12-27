@@ -3,6 +3,10 @@ package com.operion.library;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
+import java.util.HashSet;
+import java.util.Locale;
+import java.util.Optional;
+import java.util.Set;
 
 import com.operion.common.InvalidRequestException;
 import com.operion.common.TenantContext;
@@ -101,28 +105,62 @@ public class LibraryService {
 			throw new IllegalStateException("This book has been withdrawn from the catalogue and its copies cannot be issued");
 		}
 		if (bookCopy.getStatus() != BookCopyStatus.AVAILABLE) {
-			throw new IllegalStateException("Book copy " + bookCopy.getId() + " is not available, was " + bookCopy.getStatus());
+			throw new IllegalStateException("Copy " + bookCopy.getAccessionNumber() + " of \"" + bookCopy.getBook().getTitle()
+					+ "\" is not available, it is " + bookCopy.getStatus().name().toLowerCase(Locale.ROOT));
 		}
 
 		boolean staff = staffProfileRepository.findByPersonId(borrower.getId()).isPresent();
 		LibrarySettings settings = currentSettings();
 
-		if (settings.isBlockIssueOnOverdue()
-				&& borrowRecordRepository.existsByBorrowerIdAndStatusAndDueDateBefore(borrower.getId(), BorrowStatus.BORROWED, LocalDate.now())) {
-			throw new IllegalStateException("Borrower " + borrower.getId() + " has an overdue book and cannot be issued another");
-		}
-
-		long activeLoans = borrowRecordRepository.countByBorrowerIdAndStatus(borrower.getId(), BorrowStatus.BORROWED);
-		int maxLoans = settings.maxLoansFor(staff);
-		if (activeLoans >= maxLoans) {
-			throw new IllegalStateException("Borrower " + borrower.getId() + " already has " + activeLoans + " book(s) out, the maximum is " + maxLoans);
-		}
+		borrowingBlock(borrower, staff, settings).ifPresent(reason -> {
+			throw new IllegalStateException(reason);
+		});
 
 		LocalDate effectiveDueDate = dueDate != null ? dueDate : borrowedDate.plusDays(settings.borrowingPeriodDaysFor(staff));
 
 		bookCopy.changeStatus(BookCopyStatus.BORROWED);
 		bookCopyRepository.save(bookCopy);
 		return borrowRecordRepository.save(new BorrowRecord(bookCopy, borrower, borrowedDate, effectiveDueDate));
+	}
+
+	/** Why this person cannot take another book right now, in words for the librarian; empty when they can. */
+	public Optional<String> borrowingBlock(Person borrower) {
+		return borrowingBlock(borrower, staffProfileRepository.findByPersonId(borrower.getId()).isPresent(), currentSettings());
+	}
+
+	/** Everyone to leave out of the borrower picker: those {@link #borrowingBlock(Person)} would refuse and, when a campus is
+	 * given, those who belong only to other campuses. */
+	public Set<Long> unavailableBorrowerIds(Long campusId) {
+		LibrarySettings settings = currentSettings();
+		Set<Long> staffIds = new HashSet<>(staffProfileRepository.findAllPersonIds());
+		Set<Long> unavailable = new HashSet<>();
+		for (Object[] row : borrowRecordRepository.countActiveLoansPerBorrower()) {
+			Long personId = (Long) row[0];
+			if ((Long) row[1] >= settings.maxLoansFor(staffIds.contains(personId))) {
+				unavailable.add(personId);
+			}
+		}
+		if (settings.isBlockIssueOnOverdue()) {
+			unavailable.addAll(borrowRecordRepository.findBorrowerIdsWithOverdueBooks(LocalDate.now()));
+		}
+		if (campusId != null) {
+			unavailable.addAll(borrowRecordRepository.findPersonIdsOnlyAtOtherCampuses(campusId));
+		}
+		return unavailable;
+	}
+
+	private Optional<String> borrowingBlock(Person borrower, boolean staff, LibrarySettings settings) {
+		if (settings.isBlockIssueOnOverdue()
+				&& borrowRecordRepository.existsByBorrowerIdAndStatusAndDueDateBefore(borrower.getId(), BorrowStatus.BORROWED, LocalDate.now())) {
+			return Optional.of(fullName(borrower) + " has an overdue book and cannot be issued another");
+		}
+		long activeLoans = borrowRecordRepository.countByBorrowerIdAndStatus(borrower.getId(), BorrowStatus.BORROWED);
+		int maxLoans = settings.maxLoansFor(staff);
+		if (activeLoans >= maxLoans) {
+			return Optional.of(fullName(borrower) + " already has " + activeLoans + (activeLoans == 1 ? " book" : " books")
+					+ " out, the maximum is " + maxLoans);
+		}
+		return Optional.empty();
 	}
 
 	@Transactional
@@ -192,6 +230,10 @@ public class LibraryService {
 		}
 		fine.waive(waivedBy, waivedReason);
 		return fineRepository.save(fine);
+	}
+
+	private static String fullName(Person person) {
+		return person.getLastName() == null ? person.getFirstName() : person.getFirstName() + " " + person.getLastName();
 	}
 
 	private static void requireTitle(String title) {

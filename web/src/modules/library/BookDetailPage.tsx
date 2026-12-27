@@ -37,6 +37,7 @@ import {
 } from "../../api/books";
 import { type CampusResponse, listCampuses } from "../../api/campuses";
 import { ApiError } from "../../api/client";
+import { useCampusFiltered, useSelectedCampusId } from "../../layout/selectedCampus";
 
 /** No GET-by-id exists for Book - resolving via list+find, same tradeoff documented
  * for SchoolClassSectionsPage/RouteDetailPage at this data scale. */
@@ -45,7 +46,10 @@ export function BookDetailPage() {
 	const navigate = useNavigate();
 
 	const [book, setBook] = useState<BookResponse | null>(null);
-	const [copies, setCopies] = useState<BookCopyResponse[]>([]);
+	const [allCopies, setAllCopies] = useState<BookCopyResponse[]>([]);
+	const selectedCampusId = useSelectedCampusId();
+	/** Copies at the campus picked in the top bar. */
+	const copies = useCampusFiltered(allCopies);
 	const [campuses, setCampuses] = useState<CampusResponse[]>([]);
 	const [error, setError] = useState<string | null>(null);
 	const [loading, setLoading] = useState(true);
@@ -83,12 +87,17 @@ export function BookDetailPage() {
 	function refreshCopies() {
 		if (!bookId) return;
 		listBookCopies(Number(bookId))
-			.then(setCopies)
+			.then(setAllCopies)
 			.catch((err) => setError(err instanceof ApiError ? err.message : "Failed to load copies"));
 	}
 
 	function campusName(id: number): string {
 		return campuses.find((c) => c.id === id)?.name ?? `Campus #${id}`;
+	}
+
+	function openAddCopy() {
+		setCampusId(selectedCampusId === null ? "" : String(selectedCampusId));
+		setDialogOpen(true);
 	}
 
 	async function handleAddCopy(event: FormEvent) {
@@ -208,13 +217,13 @@ export function BookDetailPage() {
 					<Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
 						<Typography variant="h6">Copies</Typography>
 						<Can anyOf={["LIBRARY_CATALOG_MANAGE"]}>
-							<Button size="small" startIcon={<AddIcon />} onClick={() => setDialogOpen(true)}>
+							<Button size="small" startIcon={<AddIcon />} onClick={openAddCopy}>
 								Add copy
 							</Button>
 						</Can>
 					</Box>
 
-					{copies.length === 0 && <Alert severity="info">No copies yet.</Alert>}
+					{copies.length === 0 && <Alert severity="info">{selectedCampusId === null ? "No copies yet." : "No copies at this campus yet."}</Alert>}
 
 					{copies.length > 0 && (
 						<TableContainer>
@@ -258,7 +267,7 @@ export function BookDetailPage() {
 				<DialogContent>
 					<Stack spacing={2} sx={{ mt: 1 }}>
 						<TextField select label="Campus" value={campusId} onChange={(e) => setCampusId(e.target.value)} required fullWidth>
-							{campuses.map((campus) => (
+							{campuses.filter((campus) => selectedCampusId === null || campus.id === selectedCampusId).map((campus) => (
 								<MenuItem key={campus.id} value={campus.id}>
 									{campus.name}
 								</MenuItem>

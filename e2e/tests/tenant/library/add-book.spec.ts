@@ -7,6 +7,7 @@ test("adding a book to the catalog through the real UI", async ({ page }) => {
 	await library.open();
 
 	await library.addBook({ title, author: "Ada Lovelace", category: "Fiction" });
-	await expect(library.bookRow(title)).toBeVisible();
-	await expect(library.bookRow(title)).toContainText("Ada Lovelace");
+	// With a campus picked, a new title opens on its own page: it is listed there only once it has a copy.
+	await expect(page.getByRole("heading", { name: title })).toBeVisible();
+	await expect(page.getByText("by Ada Lovelace")).toBeVisible();
 });

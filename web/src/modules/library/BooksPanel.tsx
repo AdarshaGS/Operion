@@ -19,6 +19,7 @@ import TableBody from "@mui/material/TableBody";
 import TableCell from "@mui/material/TableCell";
 import TableContainer from "@mui/material/TableContainer";
 import TableHead from "@mui/material/TableHead";
+import TablePagination from "@mui/material/TablePagination";
 import TableRow from "@mui/material/TableRow";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
@@ -26,32 +27,57 @@ import AddIcon from "@mui/icons-material/Add";
 import EditIcon from "@mui/icons-material/Edit";
 import { createBook, listBooks, updateBook, type BookResponse } from "../../api/books";
 import { ApiError } from "../../api/client";
+import { CompactFilterBar } from "../../components/CompactFilterBar";
+import { useSelectedCampusId } from "../../layout/selectedCampus";
 
 /** Suggestions only - Book.category is a free-text column (no backend catalog), so schools
  * can still type anything here. */
 const CATEGORY_SUGGESTIONS = ["Textbook", "Reference", "Fiction", "Non-fiction", "Magazine", "Other"];
 
+const PAGE_SIZE = 25;
+
+const NO_BOOKS: BookResponse[] = [];
+
 const EMPTY_FORM = { isbn: "", title: "", author: "", publisher: "", category: "", edition: "" };
 
 export function BooksPanel() {
 	const navigate = useNavigate();
-	const [books, setBooks] = useState<BookResponse[]>([]);
+	const selectedCampusId = useSelectedCampusId();
+	/** The last list loaded and the campus it is for, so one campus's books are never shown under another. */
+	const [loaded, setLoaded] = useState<{ campusId: number | null; books: BookResponse[] } | null>(null);
+	const [reloadCount, setReloadCount] = useState(0);
+	const isLoaded = loaded !== null && loaded.campusId === selectedCampusId;
+	const books = isLoaded ? loaded.books : NO_BOOKS;
 	const [error, setError] = useState<string | null>(null);
 	const [search, setSearch] = useState("");
 	const [categoryFilter, setCategoryFilter] = useState("");
+	const [page, setPage] = useState(0);
 
 	const [dialogOpen, setDialogOpen] = useState(false);
 	const [editingId, setEditingId] = useState<number | null>(null);
 	const [form, setForm] = useState(EMPTY_FORM);
 	const [submitting, setSubmitting] = useState(false);
 
-	function refresh() {
-		listBooks()
-			.then(setBooks)
-			.catch((err) => setError(err instanceof ApiError ? err.message : "Failed to load books"));
-	}
+	useEffect(() => {
+		let current = true;
+		listBooks(selectedCampusId)
+			.then((items) => {
+				if (!current) return;
+				setLoaded({ campusId: selectedCampusId, books: items });
+				setError(null);
+			})
+			.catch((err) => {
+				if (current) setError(err instanceof ApiError ? err.message : "Failed to load books");
+			});
+		return () => {
+			current = false;
+		};
+	}, [selectedCampusId, reloadCount]);
 
-	useEffect(refresh, []);
+	useEffect(() => {
+		setPage(0);
+		setCategoryFilter("");
+	}, [selectedCampusId]);
 
 	const categories = useMemo(() => Array.from(new Set(books.map((b) => b.category).filter((c): c is string => !!c))), [books]);
 
@@ -67,6 +93,20 @@ export function BooksPanel() {
 			);
 		});
 	}, [books, search, categoryFilter]);
+
+	// A refresh can shorten the list, so never stay on a page that no longer exists.
+	const shownPage = Math.min(page, Math.max(0, Math.ceil(visibleBooks.length / PAGE_SIZE) - 1));
+	const pageBooks = visibleBooks.slice(shownPage * PAGE_SIZE, (shownPage + 1) * PAGE_SIZE);
+
+	function changeSearch(value: string) {
+		setSearch(value);
+		setPage(0);
+	}
+
+	function changeCategory(value: string) {
+		setCategoryFilter(value);
+		setPage(0);
+	}
 
 	function openAddDialog() {
 		setEditingId(null);
@@ -103,10 +143,15 @@ export function BooksPanel() {
 			if (editingId != null) {
 				await updateBook(editingId, payload);
 			} else {
-				await createBook(payload);
+				const created = await createBook(payload);
+				if (selectedCampusId !== null) {
+					// A new title has no copy, so it is in no campus's list yet: open it to add one.
+					navigate(`/library/books/${created.id}`);
+					return;
+				}
 			}
 			setDialogOpen(false);
-			refresh();
+			setReloadCount((count) => count + 1);
 		} catch (err) {
 			setError(err instanceof ApiError ? err.message : "Failed to save book");
 		} finally {
@@ -117,8 +162,39 @@ export function BooksPanel() {
 	return (
 		<Paper sx={{ p: 3 }}>
 			<Stack spacing={2}>
-				<Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-					<Typography variant="h6">Books</Typography>
+				<Box sx={{ display: "flex", flexWrap: "wrap", gap: 1, alignItems: "center", minHeight: 40 }}>
+					<Typography variant="h6" sx={{ mr: "auto" }}>
+						Books
+					</Typography>
+					{books.length > 0 && (
+						<CompactFilterBar
+							iconOnly
+							inlineFilters
+							searchValue={search}
+							onSearchChange={changeSearch}
+							searchLabel="Search books"
+							searchPlaceholder="Title, author or category"
+							activeFilters={
+								categoryFilter ? [{ key: "category", label: `Category: ${categoryFilter}`, onDelete: () => changeCategory("") }] : []
+							}
+						>
+							<TextField
+								select
+								label="Category"
+								size="small"
+								value={categoryFilter}
+								onChange={(e) => changeCategory(e.target.value)}
+								sx={{ width: 200 }}
+							>
+								<MenuItem value="">All</MenuItem>
+								{categories.map((category) => (
+									<MenuItem key={category} value={category}>
+										{category}
+									</MenuItem>
+								))}
+							</TextField>
+						</CompactFilterBar>
+					)}
 					<Can anyOf={["LIBRARY_CATALOG_MANAGE"]}>
 						<Button size="small" startIcon={<AddIcon />} onClick={openAddDialog}>
 							Add book
@@ -128,7 +204,7 @@ export function BooksPanel() {
 
 				{error && <Alert severity="error">{error}</Alert>}
 
-				{books.length === 0 && (
+				{isLoaded && books.length === 0 && (
 					<Alert
 						severity="info"
 						action={
@@ -139,35 +215,8 @@ export function BooksPanel() {
 							</Can>
 						}
 					>
-						No books yet.
+						{selectedCampusId === null ? "No books yet." : "No books at this campus yet."}
 					</Alert>
-				)}
-
-				{books.length > 0 && (
-					<Stack direction={{ xs: "column", sm: "row" }} spacing={2}>
-						<TextField
-							label="Search title, author, or category"
-							size="small"
-							value={search}
-							onChange={(e) => setSearch(e.target.value)}
-							sx={{ maxWidth: 400, flexGrow: 1 }}
-						/>
-						<TextField
-							select
-							label="Category"
-							size="small"
-							value={categoryFilter}
-							onChange={(e) => setCategoryFilter(e.target.value)}
-							sx={{ minWidth: 160 }}
-						>
-							<MenuItem value="">All</MenuItem>
-							{categories.map((category) => (
-								<MenuItem key={category} value={category}>
-									{category}
-								</MenuItem>
-							))}
-						</TextField>
-					</Stack>
 				)}
 
 				{books.length > 0 && visibleBooks.length === 0 && <Alert severity="info">No books match your filters.</Alert>}
@@ -185,7 +234,7 @@ export function BooksPanel() {
 								</TableRow>
 							</TableHead>
 							<TableBody>
-								{visibleBooks.map((book) => (
+								{pageBooks.map((book) => (
 									<TableRow key={book.id} hover sx={{ cursor: "pointer" }} onClick={() => navigate(`/library/books/${book.id}`)}>
 										<TableCell>{book.title}</TableCell>
 										<TableCell>{book.author ?? "—"}</TableCell>
@@ -204,6 +253,14 @@ export function BooksPanel() {
 								))}
 							</TableBody>
 						</Table>
+						<TablePagination
+							component="div"
+							count={visibleBooks.length}
+							page={shownPage}
+							onPageChange={(_, next) => setPage(next)}
+							rowsPerPage={PAGE_SIZE}
+							rowsPerPageOptions={[PAGE_SIZE]}
+						/>
 					</TableContainer>
 				)}
 			</Stack>
