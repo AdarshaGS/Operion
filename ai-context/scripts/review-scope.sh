@@ -25,6 +25,10 @@
 # The default base is origin/main, where Operion's PRs go. Run 'git fetch' first if it may be old.
 set -uo pipefail
 
+# Work from the repo root, so untracked files outside the current directory are listed too.
+REPO_ROOT="$(git rev-parse --show-toplevel)" || exit 2
+cd "$REPO_ROOT" || exit 2
+
 DEFAULT_BASE="origin/main"
 
 MODE=summary
@@ -53,8 +57,9 @@ if [ "$MINE" = 1 ]; then
     echo "error: --mine needs git user.email to be set." >&2
     exit 2
   fi
-  # The angle brackets anchor the match to the whole address, so a@x.com does not match ba@x.com.
-  AUTHOR_ARGS=(--author="<$EMAIL>")
+  # --author takes a pattern: escape the address, and use the angle brackets to match all of it.
+  EMAIL_RE="$(printf '%s' "$EMAIL" | sed 's/[][\.*^$]/\\&/g')"
+  AUTHOR_ARGS=(--basic-regexp --author="<$EMAIL_RE>")
 fi
 
 OWN="$(git log --first-parent --no-merges --reverse ${AUTHOR_ARGS[@]+"${AUTHOR_ARGS[@]}"} --format=%H "$BASE"..HEAD)"
@@ -131,4 +136,4 @@ if [ -n "$DIRTY" ]; then
 else
   echo "Uncommitted changes: none"
 fi
-echo "Review exactly this: ai-context/scripts/review-scope.sh --patch$([ "$MINE" = 1 ] && echo ' --mine')${BASE_ARG:+ $BASE_ARG}"
+echo "Review exactly this: $REPO_ROOT/ai-context/scripts/review-scope.sh --patch$([ "$MINE" = 1 ] && echo ' --mine')${BASE_ARG:+ $BASE_ARG}"

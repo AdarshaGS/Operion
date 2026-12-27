@@ -23,7 +23,7 @@ context and leave the repo safe to close. This file is instructions only; sessio
    Before overwriting, carry forward TODOs that are still open. If another session wrote the note and
    is still active, merge with it instead of replacing its items. A repo-wide decision about how we
    work also goes into `CLAUDE.md`.
-3. **If the flusher flagged the graph as missing or stale because of migration changes**: tell me and
+3. **If the flusher flagged the graph as missing or stale**: tell me and
    offer to rebuild it with `/graphify`.
 4. **Update docs (docs = single source of truth)**: targeted edits only, no rewrite pass.
    - API changed or added → update every doc that describes that endpoint **now**.

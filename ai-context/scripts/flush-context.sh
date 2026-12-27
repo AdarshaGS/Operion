@@ -11,7 +11,7 @@
 #   reviewed work is committed.
 set -uo pipefail
 
-REPO_ROOT="$(git rev-parse --show-toplevel)"
+REPO_ROOT="$(git rev-parse --show-toplevel)" || exit 1
 AC="$REPO_ROOT/ai-context"
 CHECKPOINT="$AC/checkpoint.md"
 export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
@@ -19,17 +19,24 @@ export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
 case "${1:-}" in
   "") ;;
   --commit-checkpoint)
-    HEAD_SHA="$(git rev-parse HEAD)"
+    HEAD_SHA="$(git rev-parse --verify HEAD)" || exit 1
+    BRANCH="$(git branch --show-current)"
     TS="$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
-    cat > "$CHECKPOINT" <<CP
+    if ! cat > "$CHECKPOINT" <<CP
 # Review checkpoint
 
 Last-reviewed commit: $HEAD_SHA
-Branch: $(git branch --show-current)
+Branch: ${BRANCH:-(detached HEAD)}
 Updated (UTC): $TS
 
 Written by \`ai-context/scripts/flush-context.sh --commit-checkpoint\`, only after reviewed work is committed.
 CP
+    then
+      echo "error: could not write $CHECKPOINT; the checkpoint was not advanced." >&2
+      exit 1
+    fi
+    dirty="$(git status --porcelain | wc -l | tr -d ' ')"
+    [ "$dirty" = 0 ] || echo "⚠ $dirty uncommitted file(s) are not covered by this checkpoint. If any belong to the reviewed work, commit them and run this again."
     echo "✓ Checkpoint advanced to $HEAD_SHA ($TS)"
     exit 0
     ;;
