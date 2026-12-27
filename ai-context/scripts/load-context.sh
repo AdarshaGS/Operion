@@ -28,9 +28,9 @@ fi
 
 # --- session handoff --------------------------------------------------------
 echo
-echo "── Last session (ai-context/flush-context.md) ──"
-if [ -s "$AC/flush-context.md" ]; then
-  cat "$AC/flush-context.md"
+echo "── Last session (ai-context/session-state.md) ──"
+if [ -s "$AC/session-state.md" ]; then
+  cat "$AC/session-state.md"
 else
   echo "(no session handoff yet)"
 fi

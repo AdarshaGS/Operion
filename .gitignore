@@ -53,3 +53,7 @@ graphify-out/
 ### Local-only credentials / personal notes (never push) ###
 /local-dev/
 /deploy/.env
+### Local session notes (ai-context/flush-context.md) ###
+/ai-context/session-state.md
+/ai-context/checkpoint.md
+/requirement_docs/

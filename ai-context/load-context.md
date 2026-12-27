@@ -28,9 +28,9 @@ You are starting a session on the Operion codebase. Do this, in order:
 - **Multi-tenant:** every query is scoped by `organisationId`; never add an unscoped repository method.
 - **DB changes are new Flyway migrations only** (`src/main/resources/db/migration/`); never edit an
   existing migration.
-- **Review only this branch's commits:** `git diff main...HEAD`, never commits brought in by a pull
-  or merge.
+- **Review only this branch's changes:** the output of `ai-context/scripts/review-scope.sh --patch`,
+  never commits brought in by a pull or merge.
 
 `ai-context/project-state.md` is the long-form current-state doc (read in step 2).
-At the end of a session, fill in **`ai-context/flush-context.md`**; durable items get folded into
-`project-state.md`.
+At the end of a session, follow **`ai-context/flush-context.md`**: the handoff goes in
+`ai-context/session-state.md` and durable items get folded into `project-state.md`.

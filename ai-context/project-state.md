@@ -1,6 +1,6 @@
 # Load Context — School ERP Platform (Operion)
 
-> Current-state doc. The session-start playbook is `ai-context/load-context.md` (it has you read this file). Housekeeping: after filling in `flush-context.md` at the end of a session, fold anything durable back into this file (`project-state.md`), then clear `flush-context.md`, then re-run `/graphify`. **Keep this file a compact "current state" doc, not a session-by-session narrative** — git history and the test suite are the record of how we got here; only durable architecture decisions and gotchas that would bite again belong here.
+> Current-state doc. The session-start playbook is `ai-context/load-context.md` (it has you read this file). Housekeeping: at the end of a session follow `flush-context.md`: overwrite `session-state.md` with the handoff and fold anything durable back into this file (`project-state.md`). **Keep this file a compact "current state" doc, not a session-by-session narrative** — git history and the test suite are the record of how we got here; only durable architecture decisions and gotchas that would bite again belong here.
 
 ## What this is
 
