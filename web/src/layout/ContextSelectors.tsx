@@ -11,7 +11,14 @@ import CalendarMonthIcon from "@mui/icons-material/CalendarMonth";
 import { listAcademicYears, type AcademicYearResponse } from "../api/academicYears";
 import { listCampuses, type CampusResponse } from "../api/campuses";
 import { TopbarPill } from "./TopbarParts";
-import { readStoredAcademicYear, resolveAcademicYearSelection, setSelectedAcademicYearId, writeStoredAcademicYear } from "./selectedAcademicYear";
+import {
+	activeAcademicYears,
+	onAcademicYearsChanged,
+	readStoredAcademicYear,
+	resolveAcademicYearSelection,
+	setSelectedAcademicYearId,
+	writeStoredAcademicYear,
+} from "./selectedAcademicYear";
 import { formatSelectedDate, setSelectedDate, todayIso, useSelectedDate } from "./selectedDate";
 import { readStoredCampus, resolveCampusSelection, setSelectedCampusId, writeStoredCampus } from "./selectedCampus";
 
@@ -138,15 +145,27 @@ export function ContextSelectors({ search }: { search?: ReactNode }) {
 				writeStoredCampus(resolved);
 			})
 			.catch(() => {});
-		listAcademicYears()
-			.then((result) => {
-				setAcademicYears(result);
-				const resolved = resolveAcademicYearSelection(readStoredAcademicYear(), result);
-				setAcademicYearId(resolved);
-				setSelectedAcademicYearId(resolved);
-				if (resolved !== null) writeStoredAcademicYear(resolved);
-			})
-			.catch(() => {});
+	}, []);
+
+	useEffect(() => {
+		let latest = 0;
+		function loadYears() {
+			const mine = ++latest;
+			listAcademicYears()
+				.then((result) => {
+					// A reload may overtake the first load; only the newest list counts.
+					if (mine !== latest) return;
+					const active = activeAcademicYears(result);
+					setAcademicYears(active);
+					const resolved = resolveAcademicYearSelection(readStoredAcademicYear(), active);
+					setAcademicYearId(resolved);
+					setSelectedAcademicYearId(resolved);
+					if (resolved !== null) writeStoredAcademicYear(resolved);
+				})
+				.catch(() => {});
+		}
+		loadYears();
+		return onAcademicYearsChanged(loadYears);
 	}, []);
 
 	const campusOptions = useMemo(() => campuses.map((c) => ({ id: c.id, label: c.name })), [campuses]);

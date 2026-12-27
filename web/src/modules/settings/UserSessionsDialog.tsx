@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Alert from "@mui/material/Alert";
-import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
-import Paper from "@mui/material/Paper";
+import Dialog from "@mui/material/Dialog";
+import DialogActions from "@mui/material/DialogActions";
+import DialogContent from "@mui/material/DialogContent";
+import DialogTitle from "@mui/material/DialogTitle";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import { Can } from "../../auth/Can";
@@ -24,45 +26,68 @@ const HISTORY_PAGE_SIZE = 10;
 
 type Pending = { kind: "revoke"; session: SessionResponse } | { kind: "all" } | null;
 
-/** One user's active sessions and sign-in history. Visible with MEMBERSHIP_VIEW; Revoke and
- * "Sign out everywhere" need MEMBERSHIP_MANAGE. The backend refuses a non-Owner revoking an Owner (403) - its message is shown. */
-export function UserSessionsSection({ userId }: { userId: number }) {
+/** One user's active sessions and sign-in history in a dialog opened from the member page's actions menu. Offered with
+ * MEMBERSHIP_VIEW; Revoke and "Sign out everywhere" need MEMBERSHIP_MANAGE. The backend refuses a non-Owner revoking an Owner
+ * (403) - its message is shown. */
+export function UserSessionsDialog({ open, onClose, userId }: { open: boolean; onClose: () => void; userId: number }) {
+	// The dialog unmounts its content when closed, so nothing is fetched until it opens and no old list (or late answer) survives a close.
+	return (
+		<Dialog open={open} onClose={onClose} fullWidth maxWidth="md" aria-labelledby="user-sessions-title">
+			<UserSessions key={userId} userId={userId} onClose={onClose} />
+		</Dialog>
+	);
+}
+
+function UserSessions({ onClose, userId }: { onClose: () => void; userId: number }) {
 	const canManage = useCan("MEMBERSHIP_MANAGE");
 	const [sessions, setSessions] = useState<SessionResponse[]>([]);
+	const [sessionsError, setSessionsError] = useState<string | null>(null);
 	const [events, setEvents] = useState<LoginEventResponse[]>([]);
 	const [total, setTotal] = useState(0);
 	const [page, setPage] = useState(0);
-	const [error, setError] = useState<string | null>(null);
+	const [historyError, setHistoryError] = useState<string | null>(null);
 	const [pending, setPending] = useState<Pending>(null);
 	const [busy, setBusy] = useState(false);
+	const sessionsRequest = useRef(0);
 
 	const loadSessions = useCallback(() => {
+		const mine = ++sessionsRequest.current;
 		listUserSessions(userId)
-			.then(setSessions)
-			.catch((err) => setError(err instanceof ApiError ? err.message : "Failed to load sessions"));
+			.then((result) => mine === sessionsRequest.current && setSessions(result))
+			.catch((err) => mine === sessionsRequest.current && setSessionsError(err instanceof ApiError ? err.message : "Failed to load sessions"));
 	}, [userId]);
 
 	useEffect(loadSessions, [loadSessions]);
 
 	useEffect(() => {
+		let cancelled = false;
+		setHistoryError(null);
 		getUserLoginHistory(userId, page, HISTORY_PAGE_SIZE)
 			.then((result) => {
+				if (cancelled) return;
 				setEvents(result.content);
 				setTotal(result.totalElements);
 			})
-			.catch((err) => setError(err instanceof ApiError ? err.message : "Failed to load sign-in history"));
+			.catch((err) => {
+				if (cancelled) return;
+				setEvents([]);
+				setHistoryError(err instanceof ApiError ? err.message : "Failed to load sign-in history");
+			});
+		return () => {
+			cancelled = true;
+		};
 	}, [userId, page]);
 
 	async function confirm() {
 		if (!pending) return;
 		setBusy(true);
-		setError(null);
+		setSessionsError(null);
 		try {
 			if (pending.kind === "all") await revokeAllUserSessions(userId);
 			else await revokeUserSession(userId, pending.session.id);
 			loadSessions();
 		} catch (err) {
-			setError(err instanceof ApiError ? err.message : "Failed to sign the user out");
+			setSessionsError(err instanceof ApiError ? err.message : "Failed to sign the user out");
 		} finally {
 			setPending(null);
 			setBusy(false);
@@ -71,23 +96,25 @@ export function UserSessionsSection({ userId }: { userId: number }) {
 
 	return (
 		<>
-			<Paper sx={{ p: 3 }}>
+			<DialogTitle id="user-sessions-title">Sessions &amp; sign-ins</DialogTitle>
+			<DialogContent>
 				<Stack spacing={2}>
-					<Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-						<Typography variant="h6">Sessions &amp; sign-ins</Typography>
-						<Can anyOf={["MEMBERSHIP_MANAGE"]}>
-							<Button size="small" color="error" disabled={sessions.length === 0} onClick={() => setPending({ kind: "all" })}>
-								Sign out everywhere
-							</Button>
-						</Can>
-					</Box>
-					{error && <Alert severity="error">{error}</Alert>}
+					{sessionsError && <Alert severity="error">{sessionsError}</Alert>}
+					{historyError && <Alert severity="error">{historyError}</Alert>}
 					<Typography variant="subtitle2">Active sessions</Typography>
 					<SessionsTable sessions={sessions} onRevoke={canManage ? (session) => setPending({ kind: "revoke", session }) : undefined} />
 					<Typography variant="subtitle2">Sign-in history</Typography>
 					<LoginHistoryTable events={events} page={page} pageSize={HISTORY_PAGE_SIZE} totalElements={total} onPageChange={setPage} />
 				</Stack>
-			</Paper>
+			</DialogContent>
+			<DialogActions>
+				<Can anyOf={["MEMBERSHIP_MANAGE"]}>
+					<Button color="error" disabled={sessions.length === 0} onClick={() => setPending({ kind: "all" })}>
+						Sign out everywhere
+					</Button>
+				</Can>
+				<Button onClick={onClose}>Close</Button>
+			</DialogActions>
 
 			<ConfirmDialog
 				open={pending !== null}

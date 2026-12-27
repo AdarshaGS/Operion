@@ -39,6 +39,7 @@ import com.operion.organisation.DesignationRepository;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -142,6 +143,24 @@ public class StaffProfileController {
 		Department department = request.departmentId() == null ? null : departmentRepository.findById(request.departmentId())
 				.orElseThrow(() -> new IllegalArgumentException("No department with id " + request.departmentId()));
 		return respond(hrService.transfer(staffProfile, campus, department, designation, request.effectiveDate()));
+	}
+
+	/** Edits the job details (code, type, joining date, manager, and - with an effective date - campus/department/designation). */
+	@PutMapping("/{id}")
+	@RequirePermission("HR_STAFF_MANAGE")
+	public StaffProfileResponse updateJobDetails(@PathVariable Long id, @Valid @RequestBody UpdateStaffProfileRequest request) {
+		StaffProfile staffProfile = findStaffProfile(id);
+		EmploymentType employmentType = EnumParam.parse(EmploymentType.class, request.employmentType());
+		requireField(request.designationId(), "designationId");
+		requireField(request.dateOfJoining(), "dateOfJoining");
+		Campus campus = request.campusId() == null ? null : campusRepository.findById(request.campusId())
+				.orElseThrow(() -> new IllegalArgumentException("No campus with id " + request.campusId()));
+		Designation designation = designationRepository.findById(request.designationId())
+				.orElseThrow(() -> new IllegalArgumentException("No designation with id " + request.designationId()));
+		Department department = request.departmentId() == null ? null : departmentRepository.findById(request.departmentId())
+				.orElseThrow(() -> new IllegalArgumentException("No department with id " + request.departmentId()));
+		return respond(hrService.updateJobDetails(staffProfile, request.employeeCode(), employmentType, request.dateOfJoining(),
+				request.reportingManagerId(), campus, department, designation, request.effectiveDate()));
 	}
 
 	@GetMapping("/{id}/assignments")

@@ -81,7 +81,8 @@ describe("BulkSalaryStructurePage", () => {
 		renderPage();
 		fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
 		await screen.findByText(/2 staff will be included/);
-		fireEvent.click(screen.getByRole("button", { name: "Set up for multiple staff" }));
+		fireEvent.click(screen.getByRole("button", { name: "More payroll options" }));
+		fireEvent.click(screen.getByRole("menuitem", { name: "Set up for multiple staff" }));
 		expect(await screen.findByRole("button", { name: "Create for 1 staff" })).toBeTruthy();
 		expect(screen.queryByRole("dialog")).toBeNull();
 	});

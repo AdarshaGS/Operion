@@ -59,6 +59,19 @@ export interface StaffProfileResponse {
 	invite: StaffInviteResponse | null;
 }
 
+/** Full replacement of the job details (PUT); null clears an optional field. `effectiveDate` is sent only when campus,
+ * department or designation changes (recorded as a transfer) and is null otherwise. */
+export interface UpdateStaffProfileRequest {
+	employeeCode: string;
+	employmentType: string;
+	dateOfJoining: string;
+	reportingManagerId: number | null;
+	campusId: number | null;
+	departmentId: number | null;
+	designationId: number;
+	effectiveDate: string | null;
+}
+
 export interface ChangeStaffStatusRequest {
 	status: string;
 }
@@ -161,6 +174,10 @@ export function listStaffProfiles(campusId?: number): Promise<StaffProfileRespon
  * up a specific staff member once they're RESIGNED/TERMINATED. */
 export function getStaffProfile(staffProfileId: number): Promise<StaffProfileResponse> {
 	return api.get<StaffProfileResponse>(`/api/v1/hr/staff/${staffProfileId}`);
+}
+
+export function updateStaffProfile(staffProfileId: number, request: UpdateStaffProfileRequest): Promise<StaffProfileResponse> {
+	return api.put<StaffProfileResponse>(`/api/v1/hr/staff/${staffProfileId}`, request);
 }
 
 export function changeStaffStatus(staffProfileId: number, request: ChangeStaffStatusRequest): Promise<StaffProfileResponse> {

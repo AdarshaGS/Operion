@@ -42,6 +42,8 @@ export interface PtSlabs {
 export interface StaffStatutory {
 	staffProfileId: number;
 	employeeCode: string;
+	/** null for a staff member with no campus. */
+	campusId: number | null;
 	staffName: string;
 	/** Masked to the last four characters in the list; whole on the detail endpoint. */
 	pan: string | null;

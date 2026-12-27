@@ -36,7 +36,13 @@ import { RecordPaymentPage } from "./modules/fees/RecordPaymentPage";
 import { HrPage } from "./modules/hr/HrPage";
 import { BulkSalaryRaisePage } from "./modules/payroll/BulkSalaryRaisePage";
 import { BulkSalaryStructurePage } from "./modules/payroll/BulkSalaryStructurePage";
-import { PayrollPage } from "./modules/payroll/PayrollPage";
+import { CloseLoanPage, LoanDetailPage, NewLoanPage } from "./modules/payroll/LoanPages";
+import { PayrollReportsPanel } from "./modules/payroll/PayrollReportsPanel";
+import { PayrollRunsPanel } from "./modules/payroll/PayrollRunsPanel";
+import { SalaryComponentsPanel } from "./modules/payroll/SalaryComponentsPanel";
+import { StaffLoansPanel } from "./modules/payroll/StaffLoansPanel";
+import { StaffStatutoryPage } from "./modules/payroll/StaffStatutoryPage";
+import { StatutoryPanel } from "./modules/payroll/StatutoryPanel";
 import { PerformancePage } from "./modules/performance/PerformancePage";
 import { AddGroupPage } from "./modules/performance/AddGroupPage";
 import { StaffAppraisalPage } from "./modules/performance/StaffAppraisalPage";
@@ -203,7 +209,16 @@ function App() {
 							<Route path="/hr" element={<HrPage />} />
 							<Route path="/hr/staff/new" element={<StaffCreatePage />} />
 							<Route path="/hr/staff/:staffProfileId" element={<StaffDetailPage />} />
-							<Route path="/payroll" element={<PayrollPage />} />
+							<Route path="/payroll" element={<PayrollRunsPanel />} />
+							<Route path="/payroll/components" element={<SalaryComponentsPanel />} />
+							<Route path="/payroll/loans" element={<StaffLoansPanel />} />
+							<Route path="/payroll/loans/new" element={<NewLoanPage />} />
+							<Route path="/payroll/loans/:loanId" element={<LoanDetailPage />} />
+							<Route path="/payroll/loans/:loanId/close" element={<CloseLoanPage />} />
+							<Route path="/payroll/statutory" element={<StatutoryPanel />} />
+							<Route path="/payroll/statutory/staff/new" element={<StaffStatutoryPage />} />
+							<Route path="/payroll/statutory/staff/:staffProfileId" element={<StaffStatutoryPage />} />
+							<Route path="/payroll/reports" element={<PayrollReportsPanel />} />
 							<Route path="/payroll/salary-setup" element={<BulkSalaryStructurePage />} />
 							<Route path="/payroll/raise-salaries" element={<BulkSalaryRaisePage />} />
 							<Route path="/performance" element={<PerformancePage />} />

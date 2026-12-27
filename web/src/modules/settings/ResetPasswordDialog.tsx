@@ -1,49 +1,55 @@
 import { useState } from "react";
 import Alert from "@mui/material/Alert";
-import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Dialog from "@mui/material/Dialog";
 import DialogActions from "@mui/material/DialogActions";
 import DialogContent from "@mui/material/DialogContent";
 import DialogContentText from "@mui/material/DialogContentText";
 import DialogTitle from "@mui/material/DialogTitle";
-import Paper from "@mui/material/Paper";
-import Stack from "@mui/material/Stack";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import { ApiError } from "../../api/client";
 import { resetUserPassword } from "../../api/users";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 
-/** Admin-initiated password reset for one user. The organisation setting decides the method; the response says which
+/** Admin-initiated password reset for one user, opened from the member page's actions menu (controlled by `open`). The organisation setting decides the method; the response says which
  * was used, so the dialog text before confirming is deliberately neutral. A temporary password is shown once, only
  * in this component's state, and dropped when the dialog closes. Rendered only with MEMBERSHIP_MANAGE and never for
  * the signed-in user (they use Change password). */
-export function ResetPasswordButton({ userId, email }: { userId: number; email: string }) {
-	const [confirmOpen, setConfirmOpen] = useState(false);
+export function ResetPasswordDialog({
+	open,
+	onClose,
+	userId,
+	email,
+	onNotice,
+	onError,
+}: {
+	open: boolean;
+	onClose: () => void;
+	userId: number;
+	email: string;
+	onNotice: (message: string) => void;
+	onError: (message: string) => void;
+}) {
 	const [busy, setBusy] = useState(false);
-	const [error, setError] = useState<string | null>(null);
-	const [notice, setNotice] = useState<string | null>(null);
 	const [temporaryPassword, setTemporaryPassword] = useState<string | null>(null);
 	const [copied, setCopied] = useState(false);
 	const [copyFailed, setCopyFailed] = useState(false);
 
 	async function handleConfirm() {
 		setBusy(true);
-		setError(null);
-		setNotice(null);
 		try {
 			const result = await resetUserPassword(userId);
-			setConfirmOpen(false);
+			onClose();
 			if (result.method === "TEMPORARY_PASSWORD" && result.temporaryPassword) {
 				setCopied(false);
 				setTemporaryPassword(result.temporaryPassword);
 			} else {
-				setNotice(`Reset link sent to ${email}`);
+				onNotice(`Reset link sent to ${email}`);
 			}
 		} catch (err) {
-			setConfirmOpen(false);
-			setError(err instanceof ApiError ? err.message : "Failed to reset the password");
+			onClose();
+			onError(err instanceof ApiError ? err.message : "Failed to reset the password");
 		} finally {
 			setBusy(false);
 		}
@@ -63,27 +69,14 @@ export function ResetPasswordButton({ userId, email }: { userId: number; email: 
 
 	return (
 		<>
-			<Paper sx={{ p: 3 }}>
-				<Stack spacing={2}>
-					<Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-						<Typography variant="h6">Password</Typography>
-						<Button variant="outlined" onClick={() => setConfirmOpen(true)}>
-							Reset password
-						</Button>
-					</Box>
-					{error && <Alert severity="error">{error}</Alert>}
-					{notice && <Alert severity="success">{notice}</Alert>}
-				</Stack>
-			</Paper>
-
 			<ConfirmDialog
-				open={confirmOpen}
+				open={open}
 				title="Reset password?"
 				message={`This signs ${email} out on every device and resets their password. Depending on your organisation's settings they either receive an email link to choose a new one, or you get a one-time temporary password to give them.`}
 				confirmLabel="Reset password"
 				busy={busy}
 				onConfirm={handleConfirm}
-				onClose={() => setConfirmOpen(false)}
+				onClose={onClose}
 			/>
 
 			<Dialog open={temporaryPassword !== null} onClose={() => setTemporaryPassword(null)} fullWidth maxWidth="xs">

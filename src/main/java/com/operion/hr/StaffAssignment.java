@@ -75,4 +75,9 @@ public class StaffAssignment extends TenantScopedEntity {
 		this.endDate = endDate;
 		this.status = StaffAssignmentStatus.ENDED;
 	}
+
+	/** Only for correcting a wrong date of joining: moves the start of the first assignment so history matches the profile. */
+	public void moveStartDate(LocalDate startDate) {
+		this.startDate = startDate;
+	}
 }
