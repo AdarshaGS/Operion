@@ -5,7 +5,7 @@ window.OPERION_MAP = {
 	nav: [
 		{ group: null, items: ["dashboard"] },
 		{ group: "Academics", items: ["students", "admissions", "academics", "attendance", "examinations", "library", "learning"] },
-		{ group: "Operations", items: ["fees", "transport", "communication", "messaging", "inventory", "purchase", "sales", "reports"] },
+		{ group: "Operations", items: ["fees", "hostel", "transport", "communication", "messaging", "inventory", "purchase", "sales", "reports"] },
 		{ group: "Administration", items: ["hr", "payroll", "performance", "members", "settings"] },
 	],
 
@@ -110,12 +110,15 @@ window.OPERION_MAP = {
 			what: "Light LMS shared by admins and teachers. Teachers also reach it from the portal at /portal/teaching; guardians act for their child.",
 			needs: ["Teacher assignments", "Sections with students"],
 			subs: [
-				{ key: "homework", label: "Homework", path: "/learning", tab: "Homework", desc: "Assign homework to a section and subject; guardians submit for their child; teachers review with feedback." },
-				{ key: "quizzes", label: "Quizzes", path: "/learning", tab: "Quizzes", desc: "Multiple-choice quizzes, auto-scored. Answers are hidden until the quiz closes." },
-				{ key: "materials", label: "Materials", path: "/learning", tab: "Materials", desc: "Files, links and notes shared with a class." },
-				{ key: "lesson-plans", label: "Lesson plans", path: "/learning", tab: "Lesson plans", desc: "Draft, submit for review, approve or reject. Approved plans lock." },
-				{ key: "answer-sheets", label: "Answer sheets", path: "/learning", tab: "Answer sheets", desc: "Upload scanned answer sheets, mark them with ticks, crosses and comments, then release to the guardian." },
-				{ key: "leaderboards", label: "Leaderboards", path: "/learning", tab: "Leaderboards", desc: "Per-section boards for quiz scores, marks and reward points, plus a teacher activity board." },
+				{ key: "overview", label: "Overview", path: "/learning", tab: "Overview", desc: "For the principal: lesson plans awaiting review, sections behind on syllabus, teachers with no homework in 14 days." },
+				{ key: "homework", label: "Homework", path: "/learning", tab: "Homework", desc: "Assign homework to one or more sections; teachers record who has done it (done, late, not done) with a note." },
+				{ key: "diary", label: "Diary", path: "/learning", tab: "Diary", desc: "What was taught and the homework given, per section and day. Print it or copy it as a message for parents." },
+				{ key: "syllabus", label: "Syllabus", path: "/learning", tab: "Syllabus", desc: "Chapters and topics per class and subject, with the date each section finished them and what is behind plan." },
+				{ key: "quizzes", label: "Quizzes", path: "/learning", tab: "Quizzes", desc: "Multiple-choice quizzes, auto-scored. Off by default; switched on in settings." },
+				{ key: "materials", label: "Materials", path: "/learning", tab: "Materials", desc: "Files, links and notes shared with a class, optionally tied to a syllabus topic." },
+				{ key: "lesson-plans", label: "Lesson plans", path: "/learning", tab: "Lesson plans", desc: "Draft, submit for review, approve or reject; link to a syllabus topic or copy to another section. Approved plans lock." },
+				{ key: "answer-sheets", label: "Answer sheets", path: "/learning", tab: "Answer sheets", desc: "Upload scanned answer sheets, mark them on screen, copy totals to the marks register, then release." },
+				{ key: "leaderboards", label: "Leaderboards", path: "/learning", tab: "Leaderboards", desc: "Per-section boards for quiz scores, marks and reward points. Off by default; switched on in settings." },
 			],
 		},
 
@@ -131,6 +134,17 @@ window.OPERION_MAP = {
 			],
 		},
 
+		hostel: {
+			name: "Hostel", route: "/hostel", perm: ["HOSTEL_VIEW"],
+			what: "Hostel buildings, rooms, beds and wardens, and which student stays in which bed. Off until the platform admin switches it on for the school.",
+			needs: ["Hostel switched on in platform admin", "Students placed in a class", "A fee category of type Hostel with an amount per class, if the hostel is charged"],
+			subs: [
+				{ key: "list", label: "Hostel list", path: "/hostel", desc: "Each hostel with its campus, who it is for, and occupied and total beds. Add, edit or close one." },
+				{ key: "detail", label: "Rooms, residents and wardens", path: "/hostel", desc: "Open a hostel for its rooms by floor, its current residents and its wardens. Rooms can be added several at a time." },
+				{ key: "allot", label: "Allot students", path: "/hostel", desc: "Give beds to several students at once, with an optional hostel fee. The fee is invoiced straight away: what is already due plus the next instalment." },
+				{ key: "room", label: "Edit room", path: "/hostel", desc: "One room at a time: change a student's bed, vacate it, add a bed, or take a bed out of use." },
+			],
+		},
 		transport: {
 			name: "Transport", route: "/transport", perm: ["TRANSPORT_VIEW"],
 			what: "Vehicles with documents and licence expiry, routes with stops and timings, crew, and which students ride which route.",
@@ -233,14 +247,15 @@ window.OPERION_MAP = {
 
 		performance: {
 			name: "Performance", route: "/performance", perm: ["KPI_VIEW"],
-			what: "Teacher KPIs computed from existing data, appraisal cycles, and insights.",
+			what: "Staff scores computed from existing data, appraisal cycles with manager ratings, and salary raises once a cycle is closed.",
 			needs: ["Teacher assignments, attendance and exam data"],
 			subs: [
-				{ key: "overview", label: "Overview", path: "/performance", tab: "Overview", desc: "Where appraisals stand this cycle." },
-				{ key: "scorecard", label: "Scorecard", path: "/performance", tab: "Scorecard", desc: "Each teacher's KPI scores side by side." },
-				{ key: "cycles", label: "Appraisal cycles", path: "/performance", tab: "Appraisal cycles", desc: "Named review periods: who is pending review, ratings and goals." },
+				{ key: "staff", label: "Staff", path: "/performance", tab: "Staff", desc: "Everyone in the cycle, with their score, manager rating and review status." },
+				{ key: "scorecard", label: "Metric scores", path: "/performance", tab: "⋮ menu", desc: "Each person's metric scores side by side." },
+				{ key: "eligible", label: "Eligible", path: "/performance", tab: "Eligible", desc: "Who meets their group's rules, and bulk raises once the cycle is closed." },
+				{ key: "cycles", label: "Appraisal cycles", path: "/performance", tab: "⋮ menu", desc: "One open cycle at a time. It closes only when every manager rating is in." },
 				{ key: "insights", label: "Insights", path: "/performance", tab: "Insights", desc: "Trends across staff." },
-				{ key: "metrics", label: "Metrics", path: "/performance", tab: "Metrics", desc: "Which KPIs are measured and how they are weighted." },
+				{ key: "groups", label: "Groups and metrics", path: "/performance", tab: "⋮ menu", desc: "Groups of designations, the metrics each is scored on, and its rules for a raise." },
 			],
 		},
 

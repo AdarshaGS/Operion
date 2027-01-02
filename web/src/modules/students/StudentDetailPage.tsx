@@ -25,6 +25,7 @@ import HourglassEmptyIcon from "@mui/icons-material/HourglassEmpty";
 import { listAcademicYears, type AcademicYearResponse } from "../../api/academicYears";
 import { Can } from "../../auth/Can";
 import { ModuleEnabled } from "../../auth/ModuleEnabled";
+import { StudentHostelCard } from "../hostel/StudentHostelCard";
 import { ApiError } from "../../api/client";
 import {
 	createEnrollment,
@@ -673,6 +674,16 @@ export function StudentDetailPage() {
 
 			<ModuleEnabled module="LIBRARY">
 				<BorrowerLoanHistoryPanel personId={student.personId} />
+			</ModuleEnabled>
+
+			<ModuleEnabled module="HOSTEL">
+				<Can anyOf={["HOSTEL_VIEW"]}>
+					<StudentHostelCard
+						studentId={student.id}
+						enrollment={currentEnrollment}
+						studentName={person ? [person.firstName, person.lastName].filter(Boolean).join(" ") : undefined}
+					/>
+				</Can>
 			</ModuleEnabled>
 
 			<StudentRecordsDrawer

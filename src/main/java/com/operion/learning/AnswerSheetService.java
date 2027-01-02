@@ -15,6 +15,8 @@ import com.operion.authorization.AuthorizationDeniedException;
 import com.operion.examination.ExamSchedule;
 import com.operion.examination.ExamScheduleRepository;
 import com.operion.examination.ExamStatus;
+import com.operion.examination.MarksEntry;
+import com.operion.examination.MarksEntryRepository;
 import com.operion.identity.PersonRepository;
 import com.operion.student.AdmissionFeeGate;
 import com.operion.student.StudentEnrollment;
@@ -26,7 +28,7 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * On-screen marking of scanned answer sheets (#230). Scoped like the rest of the module: a teacher
  * works only on the (section, subject) pairs they teach; managers/viewers see everything. Total
- * marks are kept on the sheet and are deliberately NOT posted to the marks register.
+ * marks are kept on the sheet; copying them to the marks register is a separate, explicit step (AnswerSheetMarksService).
  */
 @Service
 @Transactional
@@ -37,7 +39,8 @@ public class AnswerSheetService {
 	public record AnnotationInput(int pageNumber, AnnotationKind kind, double x, double y, String label, Double marks) {
 	}
 
-	public record RosterRow(StudentEnrollment enrollment, AnswerSheet sheet, int pages) {
+	/** registerEntry is the student's mark in the exam's marks register, null when none; feeBlocked = the admission fee rule refuses marks. Both are blank for a caller who cannot mark the subject. */
+	public record RosterRow(StudentEnrollment enrollment, AnswerSheet sheet, int pages, MarksEntry registerEntry, boolean feeBlocked) {
 	}
 
 	public record SheetDetail(AnswerSheet sheet, List<AnswerSheetPage> pages, List<AnswerSheetAnnotation> annotations) {
@@ -51,11 +54,13 @@ public class AnswerSheetService {
 	private final StudentEnrollmentRepository enrollmentRepository;
 	private final PersonRepository personRepository;
 	private final AdmissionFeeGate admissionFeeGate;
+	private final MarksEntryRepository marksEntryRepository;
 
 	public AnswerSheetService(AnswerSheetRepository sheetRepository, AnswerSheetPageRepository pageRepository,
 			AnswerSheetAnnotationRepository annotationRepository, ExamScheduleRepository scheduleRepository,
 			SectionRepository sectionRepository, StudentEnrollmentRepository enrollmentRepository, PersonRepository personRepository,
-			AdmissionFeeGate admissionFeeGate) {
+			AdmissionFeeGate admissionFeeGate, MarksEntryRepository marksEntryRepository) {
+		this.marksEntryRepository = marksEntryRepository;
 		this.sheetRepository = sheetRepository;
 		this.pageRepository = pageRepository;
 		this.annotationRepository = annotationRepository;
@@ -91,10 +96,15 @@ public class AnswerSheetService {
 				.toList();
 		Map<Long, AnswerSheet> sheets = sheetRepository.findByExamScheduleId(scheduleId).stream()
 				.collect(Collectors.toMap(s -> s.getStudentEnrollment().getId(), s -> s));
+		Map<Long, MarksEntry> register = marksEntryRepository.findByExamScheduleId(scheduleId).stream()
+				.collect(Collectors.toMap(m -> m.getStudentEnrollment().getId(), m -> m));
+		List<Long> feeBlocked = admissionFeeGate.blockedEnrollmentIds(enrollments);
 		return enrollments.stream().map(e -> {
 			AnswerSheet sheet = sheets.get(e.getId());
 			int pages = sheet == null ? 0 : pageRepository.findBySheetIdOrderByPageNumber(sheet.getId()).size();
-			return new RosterRow(e, sheet, pages);
+			// Register marks and fee status are only for people who mark this subject, not for view-only callers.
+			boolean marks = actor.canWrite(e.getSection().getId(), schedule.getSubject().getId());
+			return new RosterRow(e, sheet, pages, marks ? register.get(e.getId()) : null, marks && feeBlocked.contains(e.getId()));
 		}).toList();
 	}
 
@@ -131,7 +141,9 @@ public class AnswerSheetService {
 	@Transactional(readOnly = true)
 	public SheetDetail detail(LearningActor actor, Long sheetId) {
 		AnswerSheet sheet = sheet(sheetId);
-		if (!actor.seesAllSections() && !actor.canWrite(sheet.getStudentEnrollment().getSection().getId(), sheet.getExamSchedule().getSubject().getId())) {
+		Long sheetSectionId = sheet.getStudentEnrollment().getSection().getId();
+		boolean seesByRole = actor.seesAllSections() && actor.allowsSection(sheetSectionId);
+		if (!seesByRole && !actor.canWrite(sheetSectionId, sheet.getExamSchedule().getSubject().getId())) {
 			throw new AuthorizationDeniedException("You have no access to this answer sheet");
 		}
 		return detailOf(sheet);
@@ -210,7 +222,7 @@ public class AnswerSheetService {
 		List<Section> scope = schedule.getSection() != null ? List.of(schedule.getSection())
 				: sectionRepository.findBySchoolClassId(schedule.getSchoolClass().getId());
 		if (actor.seesAllSections()) {
-			return scope;
+			return scope.stream().filter(s -> actor.allowsSection(s.getId())).toList();
 		}
 		return scope.stream().filter(s -> actor.canWrite(s.getId(), schedule.getSubject().getId())).toList();
 	}

@@ -1,14 +1,12 @@
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
-import LinearProgress from "@mui/material/LinearProgress";
 import Skeleton from "@mui/material/Skeleton";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import BarChartIcon from "@mui/icons-material/BarChart";
 import EventAvailableIcon from "@mui/icons-material/EventAvailable";
 import FlagOutlinedIcon from "@mui/icons-material/FlagOutlined";
-import FactCheckOutlinedIcon from "@mui/icons-material/FactCheckOutlined";
 import StarBorderIcon from "@mui/icons-material/StarBorder";
 import { Bar, BarChart, CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip as RechartsTooltip, XAxis, YAxis } from "recharts";
 import type { CycleOverview } from "../../api/performance";
@@ -18,6 +16,12 @@ import { formatPercent } from "./reviewFormat";
 
 const CHART_HEIGHT = 240;
 const AXIS_TICK = { fill: colors.inkSoft, fontSize: 12 };
+/** The chart library's own hover box is always white, which is unreadable in dark mode. */
+const TOOLTIP_STYLE = {
+	contentStyle: { backgroundColor: colors.paperRaised, border: `1px solid ${colors.rule}`, borderRadius: 8 },
+	labelStyle: { color: colors.ink, fontWeight: 600 },
+	itemStyle: { color: colors.ink },
+};
 
 export interface InsightsPanelProps {
 	overview: CycleOverview | null;
@@ -41,8 +45,7 @@ export function InsightsPanel({ overview, loading, error, onRetry, canManage, on
 		return <Skeleton variant="rounded" height={360} aria-label="Loading insights" />;
 	}
 
-	const { summary, insights } = overview;
-	const completion = summary.totalStaff === 0 ? null : (summary.completed / summary.totalStaff) * 100;
+	const { insights } = overview;
 	const departmentData = insights.departments
 		.filter((d) => d.averageScore !== null)
 		.map((d) => ({ name: d.department, score: Number(d.averageScore!.toFixed(1)), scored: d.scored, staff: d.staff }));
@@ -56,24 +59,10 @@ export function InsightsPanel({ overview, loading, error, onRetry, canManage, on
 		<Stack spacing={2.5}>
 			{!overview.metricsConfigured && (
 				<Alert severity="info" action={canManage ? <Button color="inherit" size="small" onClick={onOpenMetrics}>Choose metrics</Button> : undefined}>
-					No metrics are being tracked, so there are no scores to summarise. Completion, ratings, goals and attendance are shown below.
+					No metrics are being tracked, so there are no scores to summarise. Ratings, goals and attendance are shown below.
 				</Alert>
 			)}
 			<Box sx={{ display: "grid", gap: 2.5, gridTemplateColumns: { xs: "minmax(0, 1fr)", lg: "repeat(2, minmax(0, 1fr))" } }}>
-				<SectionCard title="Review completion" icon={<FactCheckOutlinedIcon fontSize="small" />} tint="green">
-					{completion === null ? (
-						<EmptyNote>No staff are in this cycle yet.</EmptyNote>
-					) : (
-						<Stack spacing={1.5}>
-							<Typography sx={{ fontSize: "2rem", fontWeight: 800, color: colors.ink }}>{Math.round(completion)}%</Typography>
-							<LinearProgress variant="determinate" value={completion} sx={{ height: 8, borderRadius: 4 }} aria-label="Review completion" />
-							<Typography variant="body2" color="text.secondary">
-								{summary.completed} of {summary.totalStaff} reviews have a manager rating; {summary.pending} {summary.pending === 1 ? "is" : "are"} pending.
-							</Typography>
-						</Stack>
-					)}
-				</SectionCard>
-
 				<SectionCard title="Manager rating distribution" icon={<StarBorderIcon fontSize="small" />} tint="violet">
 					{ratingsGiven === 0 ? (
 						<EmptyNote>No manager ratings have been recorded in this cycle yet.</EmptyNote>
@@ -84,7 +73,7 @@ export function InsightsPanel({ overview, loading, error, onRetry, canManage, on
 									<CartesianGrid vertical={false} stroke={colors.rule} />
 									<XAxis dataKey="rating" tick={AXIS_TICK} tickLine={false} axisLine={false} />
 									<YAxis allowDecimals={false} tick={AXIS_TICK} tickLine={false} axisLine={false} />
-									<RechartsTooltip cursor={{ fill: colors.accentSoft }} formatter={(value) => [`${value} staff`, "Rated"]} labelFormatter={(label) => `Rating ${label} of 5`} />
+									<RechartsTooltip {...TOOLTIP_STYLE} cursor={{ fill: colors.accentSoft }} formatter={(value) => [`${value} staff`, "Rated"]} labelFormatter={(label) => `Rating ${label} of 5`} />
 									<Bar dataKey="count" fill={colors.accent} radius={[4, 4, 0, 0]} maxBarSize={44} />
 								</BarChart>
 							</ResponsiveContainer>
@@ -103,7 +92,7 @@ export function InsightsPanel({ overview, loading, error, onRetry, canManage, on
 									<CartesianGrid horizontal={false} stroke={colors.rule} />
 									<XAxis type="number" domain={[0, 100]} unit="%" tick={AXIS_TICK} tickLine={false} axisLine={false} />
 									<YAxis type="category" dataKey="name" width={130} tick={AXIS_TICK} tickLine={false} axisLine={false} />
-									<RechartsTooltip cursor={{ fill: colors.accentSoft }}
+									<RechartsTooltip {...TOOLTIP_STYLE} cursor={{ fill: colors.accentSoft }}
 										formatter={(value, _n, item) => [`${value}% (${item.payload.scored} of ${item.payload.staff} staff scored)`, "Average"]} />
 									<Bar dataKey="score" fill={colors.accent} radius={[0, 4, 4, 0]} maxBarSize={26} />
 								</BarChart>
@@ -140,32 +129,32 @@ export function InsightsPanel({ overview, loading, error, onRetry, canManage, on
 						</Stack>
 					)}
 				</SectionCard>
-			</Box>
 
-			<SectionCard title="Attendance trend (separate from the score)" icon={<EventAvailableIcon fontSize="small" />} tint="pink">
-				{trend.length === 0 ? (
-					<EmptyNote>No staff attendance has been recorded within this cycle's dates.</EmptyNote>
-				) : (
-					<div role="img" aria-label={`Monthly staff presence: ${trend.map((d) => `${d.month} ${d.presence}%`).join(", ")}`}>
-						<ResponsiveContainer width="100%" height={CHART_HEIGHT}>
-							<LineChart data={trend} margin={{ top: 8, right: 16, bottom: 0, left: -8 }}>
-								<CartesianGrid vertical={false} stroke={colors.rule} />
-								<XAxis dataKey="month" tick={AXIS_TICK} tickLine={false} axisLine={false} />
-								<YAxis domain={[0, 100]} unit="%" tick={AXIS_TICK} tickLine={false} axisLine={false} />
-								<RechartsTooltip formatter={(value, _n, item) => [`${value}% (${item.payload.days} recorded days)`, "Presence"]} />
-								{overview.presenceTarget !== null && (
-									<ReferenceLine y={overview.presenceTarget} stroke={colors.inkSoft} strokeDasharray="4 4"
-										label={{ value: `Target ${formatPercent(overview.presenceTarget)}`, fill: colors.inkSoft, fontSize: 12, position: "insideBottomRight" }} />
-								)}
-								<Line type="monotone" dataKey="presence" stroke={colors.accent} strokeWidth={2} dot={{ r: 4, fill: colors.accent }} activeDot={{ r: 6 }} />
-							</LineChart>
-						</ResponsiveContainer>
-						<Typography variant="caption" color="text.secondary">
-							Share of recorded days attended by this cycle's staff, per month. Approved leave counts as neither present nor absent. Attendance affects the overall score only if the Presence metric is switched on.
-						</Typography>
-					</div>
-				)}
-			</SectionCard>
+				<SectionCard title="Attendance trend (separate from the score)" icon={<EventAvailableIcon fontSize="small" />} tint="pink">
+					{trend.length === 0 ? (
+						<EmptyNote>No staff attendance has been recorded within this cycle's dates.</EmptyNote>
+					) : (
+						<div role="img" aria-label={`Monthly staff presence: ${trend.map((d) => `${d.month} ${d.presence}%`).join(", ")}`}>
+							<ResponsiveContainer width="100%" height={CHART_HEIGHT}>
+								<LineChart data={trend} margin={{ top: 8, right: 16, bottom: 0, left: -8 }}>
+									<CartesianGrid vertical={false} stroke={colors.rule} />
+									<XAxis dataKey="month" tick={AXIS_TICK} tickLine={false} axisLine={false} />
+									<YAxis domain={[0, 100]} unit="%" tick={AXIS_TICK} tickLine={false} axisLine={false} />
+									<RechartsTooltip {...TOOLTIP_STYLE} cursor={{ stroke: colors.inkSoft }} formatter={(value, _n, item) => [`${value}% (${item.payload.days} recorded days)`, "Presence"]} />
+									{overview.presenceTarget !== null && (
+										<ReferenceLine y={overview.presenceTarget} stroke={colors.inkSoft} strokeDasharray="4 4"
+											label={{ value: `Target ${formatPercent(overview.presenceTarget)}`, fill: colors.inkSoft, fontSize: 12, position: "insideTopRight" }} />
+									)}
+									<Line type="monotone" dataKey="presence" stroke={colors.accent} strokeWidth={2} dot={{ r: 4, fill: colors.accent }} activeDot={{ r: 6 }} />
+								</LineChart>
+							</ResponsiveContainer>
+							<Typography variant="caption" color="text.secondary">
+								Share of recorded days attended by this cycle's staff, per month. Approved leave counts as neither present nor absent. Attendance affects the overall score only if the Presence metric is switched on.
+							</Typography>
+						</div>
+					)}
+				</SectionCard>
+			</Box>
 		</Stack>
 	);
 }

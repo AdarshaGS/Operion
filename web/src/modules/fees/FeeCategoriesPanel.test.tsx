@@ -6,6 +6,7 @@ vi.mock("../../api/feeCategories", () => ({
 	updateFeeCategory: vi.fn(),
 	deleteFeeCategory: vi.fn(),
 }));
+vi.mock("../../auth/AuthContext", () => ({ useAuth: () => ({ isModuleEnabled: () => true }) }));
 
 import { ApiError } from "../../api/client";
 import { deleteFeeCategory, listFeeCategories, updateFeeCategory, type FeeCategoryResponse } from "../../api/feeCategories";
@@ -13,7 +14,7 @@ import { FeeCategoriesPanel } from "./FeeCategoriesPanel";
 
 const TUITION: FeeCategoryResponse = {
 	id: 5, code: "TUITION", name: "Tuition Fee", description: null, status: "ACTIVE", categoryType: "GENERAL", requiredAtAdmission: false,
-};
+};const BED: FeeCategoryResponse = { ...TUITION, id: 6, code: "HOSTEL", name: "Hostel Fee", categoryType: "HOSTEL" };
 const onChanged = vi.fn();
 
 async function choose(action: "Edit" | "Delete") {
@@ -23,11 +24,15 @@ async function choose(action: "Edit" | "Delete") {
 
 beforeEach(() => {
 	vi.clearAllMocks();
-	vi.mocked(listFeeCategories).mockResolvedValue([TUITION]);
+	vi.mocked(listFeeCategories).mockResolvedValue([TUITION, BED]);
 	render(<FeeCategoriesPanel version={0} onChanged={onChanged} />);
 });
 
 describe("FeeCategoriesPanel", () => {
+	it("marks a hostel category with a Hostel chip", async () => {
+		expect(await screen.findByText("Hostel")).toBeInTheDocument();
+	});
+
 	it("edits name, description and the admission setting from the menu", async () => {
 		vi.mocked(updateFeeCategory).mockResolvedValue(TUITION);
 		await choose("Edit");

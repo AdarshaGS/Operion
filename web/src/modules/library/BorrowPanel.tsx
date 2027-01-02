@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import Alert from "@mui/material/Alert";
+import Autocomplete, { createFilterOptions } from "@mui/material/Autocomplete";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import { Can } from "../../auth/Can";
@@ -24,11 +25,13 @@ import TextField from "@mui/material/TextField";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import AddIcon from "@mui/icons-material/Add";
-import { type BookCopyResponse, type BookResponse, listBookCopies, listBooks } from "../../api/books";
+import { type BookCopyResponse, type BookResponse, listAvailableBooks, listBookCopies } from "../../api/books";
 import { useAuth } from "../../auth/AuthContext";
 import {
+	checkBorrower,
 	issueBook,
 	listActiveBorrows,
+	listUnavailableBorrowerIds,
 	markBookLost,
 	returnBook,
 	type BorrowRecordResponse,
@@ -36,8 +39,23 @@ import {
 import { ApiError } from "../../api/client";
 import { listFinesForRecord, payFine, raiseFine, waiveFine, type FineResponse } from "../../api/fines";
 import { type PersonResponse, listPersons } from "../../api/persons";
+import { CompactFilterBar } from "../../components/CompactFilterBar";
+import { DialogErrorAlert } from "../../components/DialogErrorAlert";
+import { useCampusFiltered, useSelectedCampusId } from "../../layout/selectedCampus";
 
 const FINE_REASONS = ["OVERDUE", "LOST", "DAMAGED"];
+
+function personName(person: PersonResponse): string {
+	return [person.firstName, person.lastName].filter(Boolean).join(" ");
+}
+
+/** Tells apart people with the same name; empty for viewers who may not see contact details. */
+function personContact(person: PersonResponse): string {
+	return [person.phone, person.email].filter(Boolean).join(" · ");
+}
+
+/** Typing finds a borrower by name, phone or email. */
+const filterBorrowers = createFilterOptions<PersonResponse>({ stringify: (person) => `${personName(person)} ${personContact(person)}` });
 
 function todayIso(): string {
 	return new Date().toISOString().slice(0, 10);
@@ -45,18 +63,32 @@ function todayIso(): string {
 
 export function BorrowPanel() {
 	const { session } = useAuth();
+	const selectedCampusId = useSelectedCampusId();
 	const [persons, setPersons] = useState<PersonResponse[]>([]);
-	const [activeBorrows, setActiveBorrows] = useState<BorrowRecordResponse[]>([]);
-	const [books, setBooks] = useState<BookResponse[]>([]);
+	const [allBorrows, setAllBorrows] = useState<BorrowRecordResponse[]>([]);
+	/** Books out from the selected campus. */
+	const activeBorrows = useCampusFiltered(allBorrows);
+	/** Books that can be issued at the selected campus; null until they have loaded. */
+	const [books, setBooks] = useState<BookResponse[] | null>(null);
 	const [search, setSearch] = useState("");
 	const [error, setError] = useState<string | null>(null);
 
 	const [issueDialogOpen, setIssueDialogOpen] = useState(false);
 	const [issueBorrowerId, setIssueBorrowerId] = useState("");
 	const [bookId, setBookId] = useState("");
-	const [availableCopies, setAvailableCopies] = useState<BookCopyResponse[]>([]);
+	/** Available copies of the chosen book at the selected campus; null until they have loaded. */
+	const [availableCopies, setAvailableCopies] = useState<BookCopyResponse[] | null>(null);
+	const [copiesError, setCopiesError] = useState<string | null>(null);
+	const latestBookId = useRef("");
 	const [bookCopyId, setBookCopyId] = useState("");
 	const [dueDate, setDueDate] = useState("");
+	/** Why the chosen borrower cannot take another book; null when they can. */
+	const [borrowerBlock, setBorrowerBlock] = useState<string | null>(null);
+	/** People to leave out of the borrower list; null until known. */
+	const [unavailableBorrowers, setUnavailableBorrowers] = useState<Set<number> | null>(null);
+	const latestBorrowerId = useRef("");
+	/** Failure of the Issue or Return submit, shown inside the dialog that is open. */
+	const [dialogError, setDialogError] = useState<string | null>(null);
 
 	const [returnRecord, setReturnRecord] = useState<BorrowRecordResponse | null>(null);
 	const [returnDamaged, setReturnDamaged] = useState(false);
@@ -71,13 +103,12 @@ export function BorrowPanel() {
 
 	useEffect(() => {
 		listPersons().then(setPersons).catch(() => {});
-		listBooks().then(setBooks).catch(() => {});
 		refreshBorrows();
 	}, []);
 
 	function refreshBorrows() {
 		listActiveBorrows()
-			.then(setActiveBorrows)
+			.then(setAllBorrows)
 			.catch((err) => setError(err instanceof ApiError ? err.message : "Failed to load borrows"));
 	}
 
@@ -89,29 +120,68 @@ export function BorrowPanel() {
 		);
 	}, [activeBorrows, search]);
 
+	const borrowers = useMemo(() => persons.filter((person) => !unavailableBorrowers?.has(person.id)), [persons, unavailableBorrowers]);
+
 	async function openIssueDialog() {
-		setIssueBorrowerId("");
-		setBookId("");
-		setBookCopyId("");
-		setAvailableCopies([]);
+		setError(null);
+		setDialogError(null);
+		void handleBorrowerChange("");
+		void handleBookChange("");
 		setDueDate("");
+		setBooks(null);
+		setUnavailableBorrowers(null);
 		setIssueDialogOpen(true);
+		// If this fails everyone is listed, and picking someone who cannot borrow still says why.
+		listUnavailableBorrowerIds(selectedCampusId)
+			.then((ids) => setUnavailableBorrowers(new Set(ids)))
+			.catch(() => setUnavailableBorrowers(new Set()));
+		// Loaded on every opening: issuing, returning or losing a copy changes which books are free.
+		try {
+			setBooks(await listAvailableBooks(selectedCampusId));
+		} catch (err) {
+			setCopiesError(err instanceof ApiError ? err.message : "Failed to load the available books");
+		}
+	}
+
+	async function handleBorrowerChange(newBorrowerId: string) {
+		latestBorrowerId.current = newBorrowerId;
+		setIssueBorrowerId(newBorrowerId);
+		setBorrowerBlock(null);
+		setDialogError(null);
+		if (!newBorrowerId) return;
+		try {
+			const blockedReason = await checkBorrower(Number(newBorrowerId));
+			if (latestBorrowerId.current === newBorrowerId) setBorrowerBlock(blockedReason);
+		} catch {
+			// Only an early warning: Issue applies the same rules and reports the reason.
+		}
 	}
 
 	async function handleBookChange(newBookId: string) {
+		latestBookId.current = newBookId;
 		setBookId(newBookId);
 		setBookCopyId("");
-		if (!newBookId) {
-			setAvailableCopies([]);
-			return;
+		setAvailableCopies(null);
+		setCopiesError(null);
+		setDialogError(null);
+		if (!newBookId) return;
+		try {
+			const copies = await listBookCopies(Number(newBookId));
+			// Another book was picked while this one loaded: its copies must not be assigned.
+			if (latestBookId.current !== newBookId) return;
+			const available = copies.filter((c) => c.status === "AVAILABLE" && (selectedCampusId === null || c.campusId === selectedCampusId));
+			setAvailableCopies(available);
+			setBookCopyId(available.length > 0 ? String(available[0].id) : "");
+		} catch (err) {
+			if (latestBookId.current !== newBookId) return;
+			setCopiesError(err instanceof ApiError ? err.message : "Failed to check for available copies");
 		}
-		const copies = await listBookCopies(Number(newBookId));
-		setAvailableCopies(copies.filter((c) => c.status === "AVAILABLE"));
 	}
 
 	async function handleIssue(event: FormEvent) {
 		event.preventDefault();
 		setSubmitting(true);
+		setDialogError(null);
 		try {
 			await issueBook({
 				bookCopyId: Number(bookCopyId),
@@ -122,13 +192,15 @@ export function BorrowPanel() {
 			setIssueDialogOpen(false);
 			refreshBorrows();
 		} catch (err) {
-			setError(err instanceof ApiError ? err.message : "Failed to issue book");
+			setDialogError(err instanceof ApiError ? err.message : "Failed to issue book");
 		} finally {
 			setSubmitting(false);
 		}
 	}
 
 	function openReturnDialog(record: BorrowRecordResponse) {
+		setError(null);
+		setDialogError(null);
 		setReturnRecord(record);
 		setReturnDamaged(false);
 		setReturnFineAmount("");
@@ -138,6 +210,7 @@ export function BorrowPanel() {
 		event.preventDefault();
 		if (!returnRecord) return;
 		setSubmitting(true);
+		setDialogError(null);
 		try {
 			const record = await returnBook(returnRecord.id, todayIso(), returnDamaged);
 			if (returnDamaged && returnFineAmount) {
@@ -148,7 +221,7 @@ export function BorrowPanel() {
 			setFines(await listFinesForRecord(record.id));
 			refreshBorrows();
 		} catch (err) {
-			setError(err instanceof ApiError ? err.message : "Failed to return book");
+			setDialogError(err instanceof ApiError ? err.message : "Failed to return book");
 		} finally {
 			setSubmitting(false);
 		}
@@ -199,17 +272,29 @@ export function BorrowPanel() {
 	const today = todayIso();
 	const issueDisabledReason = !issueBorrowerId
 		? "Select a borrower first"
-		: !bookId
-			? "Select a book first"
-			: !bookCopyId
-				? "No available copy selected"
-				: null;
+		: borrowerBlock
+			? borrowerBlock
+			: !bookId
+				? "Select a book first"
+				: !bookCopyId
+					? "No available copy selected"
+					: null;
 
 	return (
 		<Paper sx={{ p: 3 }}>
 			<Stack spacing={2}>
-				<Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-					<Typography variant="h6">Borrow / return</Typography>
+				<Box sx={{ display: "flex", flexWrap: "wrap", gap: 1, alignItems: "center", minHeight: 40 }}>
+					<Typography variant="h6" sx={{ mr: "auto" }}>
+						Borrow / return
+					</Typography>
+					<CompactFilterBar
+						iconOnly
+						searchValue={search}
+						onSearchChange={setSearch}
+						searchLabel="Search borrows"
+						searchPlaceholder="Borrower or book"
+						activeFilters={[]}
+					/>
 					<Can anyOf={["LIBRARY_BORROW_MANAGE"]}>
 						<Button size="small" startIcon={<AddIcon />} onClick={openIssueDialog}>
 							Issue book
@@ -217,17 +302,9 @@ export function BorrowPanel() {
 					</Can>
 				</Box>
 
-				<TextField
-					label="Search borrower or book"
-					size="small"
-					value={search}
-					onChange={(e) => setSearch(e.target.value)}
-					sx={{ maxWidth: 400 }}
-				/>
-
 				{error && <Alert severity="error">{error}</Alert>}
 
-				{activeBorrows.length === 0 && <Alert severity="info">No active borrows.</Alert>}
+				{activeBorrows.length === 0 && <Alert severity="info">No active borrows{selectedCampusId === null ? "" : " at this campus"}.</Alert>}
 
 				{activeBorrows.length > 0 && visibleBorrows.length === 0 && (
 					<Alert severity="info">No active borrows match "{search}".</Alert>
@@ -274,11 +351,11 @@ export function BorrowPanel() {
 					</TableContainer>
 				)}
 
-				{lastRecord && (
+				{lastRecord && (selectedCampusId === null || lastRecord.campusId === selectedCampusId) && (
 					<>
 						<Divider />
 						<Typography variant="subtitle1">
-							Borrow record #{lastRecord.id} — <Chip label={lastRecord.status} size="small" />
+							{lastRecord.bookTitle} ({lastRecord.accessionNumber}) — {lastRecord.borrowerName} <Chip label={lastRecord.status} size="small" />
 						</Typography>
 
 						{fines.length > 0 && (
@@ -342,37 +419,58 @@ export function BorrowPanel() {
 				<DialogTitle>Issue book</DialogTitle>
 				<DialogContent>
 					<Stack spacing={2} sx={{ mt: 1 }}>
-						<TextField select label="Borrower" value={issueBorrowerId} onChange={(e) => setIssueBorrowerId(e.target.value)} required fullWidth>
-							{persons.map((person) => (
-								<MenuItem key={person.id} value={person.id}>
-									{person.firstName} {person.lastName}
-								</MenuItem>
-							))}
-						</TextField>
-						<TextField select label="Book" value={bookId} onChange={(e) => handleBookChange(e.target.value)} required fullWidth>
-							{books.map((book) => (
+						{dialogError && <DialogErrorAlert>{dialogError}</DialogErrorAlert>}
+						<Autocomplete
+							options={borrowers}
+							value={borrowers.find((person) => String(person.id) === issueBorrowerId) ?? null}
+							onChange={(_event, person) => handleBorrowerChange(person ? String(person.id) : "")}
+							getOptionLabel={personName}
+							getOptionKey={(person) => person.id}
+							isOptionEqualToValue={(a, b) => a.id === b.id}
+							filterOptions={filterBorrowers}
+							autoHighlight
+							disabled={unavailableBorrowers === null}
+							noOptionsText="No one who can borrow matches"
+							renderOption={({ key, ...props }, person) => (
+								<li key={key} {...props}>
+									<Box>
+										{personName(person)}
+										{personContact(person) && (
+											<Typography variant="caption" color="text.secondary" component="div">
+												{personContact(person)}
+											</Typography>
+										)}
+									</Box>
+								</li>
+							)}
+							renderInput={(params) => <TextField {...params} label="Borrower" placeholder="Search by name" required />}
+							fullWidth
+						/>
+						{borrowerBlock && <Alert severity="error">{borrowerBlock}</Alert>}
+						<TextField select label="Book" value={bookId} onChange={(e) => handleBookChange(e.target.value)} required disabled={!books?.length} fullWidth>
+							{(books ?? []).map((book) => (
 								<MenuItem key={book.id} value={book.id}>
 									{book.title}
 								</MenuItem>
 							))}
 						</TextField>
-						<TextField
-							select
-							label="Available copy"
-							value={bookCopyId}
-							onChange={(e) => setBookCopyId(e.target.value)}
-							required
-							disabled={!bookId}
-							fullWidth
-						>
-							{availableCopies.map((copy) => (
-								<MenuItem key={copy.id} value={copy.id}>
-									{copy.accessionNumber}
-									{copy.shelfLocation ? ` — ${copy.shelfLocation}` : ""}
-								</MenuItem>
-							))}
-						</TextField>
-						{bookId && availableCopies.length === 0 && <Alert severity="warning">No available copies for this book.</Alert>}
+						{books?.length === 0 && <Alert severity="info">No books are available to issue{selectedCampusId === null ? "" : " at this campus"}.</Alert>}
+						{availableCopies !== null && availableCopies.length > 0 && (
+							<TextField select label="Copy" value={bookCopyId} onChange={(e) => setBookCopyId(e.target.value)} required fullWidth>
+								{availableCopies.map((copy) => (
+									<MenuItem key={copy.id} value={String(copy.id)}>
+										{copy.accessionNumber}
+										{copy.shelfLocation ? ` — ${copy.shelfLocation}` : ""}
+									</MenuItem>
+								))}
+							</TextField>
+						)}
+						{availableCopies?.length === 0 && (
+							<Alert severity="warning">
+								No copy of this book is available{selectedCampusId === null ? "" : " at this campus"}. Select a different book.
+							</Alert>
+						)}
+						{copiesError && <Alert severity="error">{copiesError}</Alert>}
 						<TextField
 							label="Due date (optional - defaults from borrowing policy)"
 							type="date"
@@ -399,6 +497,7 @@ export function BorrowPanel() {
 				<DialogTitle>Return book</DialogTitle>
 				<DialogContent>
 					<Stack spacing={2} sx={{ mt: 1 }}>
+						{dialogError && <DialogErrorAlert>{dialogError}</DialogErrorAlert>}
 						<Typography variant="body2" color="text.secondary">
 							{returnRecord?.bookTitle} ({returnRecord?.accessionNumber}) — {returnRecord?.borrowerName}
 						</Typography>

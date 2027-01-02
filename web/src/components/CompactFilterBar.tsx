@@ -33,10 +33,12 @@ export interface CompactFilterBarProps {
 	startSlot?: ReactNode;
 	/** Trailing content on the row, e.g. a result count. */
 	endSlot?: ReactNode;
-	/** The filter controls (selects, date fields). Rendered inside the Filters popover. */
+	/** The filter controls (selects, date fields). Rendered inside the Filters popover. Omit for search only: no Filters button. */
 	children?: ReactNode;
 	/** Search and Filters start as icons only: the search icon expands into the input, and folds back once empty. */
 	iconOnly?: boolean;
+	/** The Filters button expands the controls in the row, left of itself, instead of opening the popover. For one or two controls. */
+	inlineFilters?: boolean;
 }
 
 /**
@@ -55,8 +57,10 @@ export function CompactFilterBar({
 	endSlot,
 	children,
 	iconOnly = false,
+	inlineFilters = false,
 }: CompactFilterBarProps) {
 	const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+	const [inlineOpen, setInlineOpen] = useState(false);
 	const [searchOpen, setSearchOpen] = useState(false);
 	const popoverId = useId();
 	const open = anchor !== null;
@@ -66,11 +70,11 @@ export function CompactFilterBar({
 	// A search term keeps the input open, so an applied search is never hidden behind the icon.
 	const searchCollapsed = iconOnly && !searchOpen && !searchValue;
 	const filterButtonProps = {
-		"aria-haspopup": "dialog" as const,
-		"aria-expanded": open,
+		"aria-haspopup": inlineFilters ? undefined : ("dialog" as const),
+		"aria-expanded": inlineFilters ? inlineOpen : open,
 		"aria-controls": open ? popoverId : undefined,
 		"aria-label": count > 0 ? `Filters, ${count} active` : "Filters",
-		onClick: (e: MouseEvent<HTMLElement>) => setAnchor(e.currentTarget),
+		onClick: (e: MouseEvent<HTMLElement>) => (inlineFilters ? setInlineOpen((shown) => !shown) : setAnchor(e.currentTarget)),
 	};
 
 	return (
@@ -122,17 +126,20 @@ export function CompactFilterBar({
 						}}
 					/>
 				)}
-				<Badge color="primary" badgeContent={count} invisible={count === 0} overlap={iconOnly ? "circular" : "rectangular"}>
-					{iconOnly ? (
-						<IconButton {...filterButtonProps}>
-							<FilterListIcon />
-						</IconButton>
-					) : (
-						<Button variant="outlined" color="inherit" size="small" startIcon={<FilterListIcon />} {...filterButtonProps} sx={{ height: 40 }}>
-							Filters
-						</Button>
-					)}
-				</Badge>
+				{inlineFilters && inlineOpen && children}
+				{children && (
+					<Badge color="primary" badgeContent={count} invisible={count === 0} overlap={iconOnly ? "circular" : "rectangular"}>
+						{iconOnly ? (
+							<IconButton {...filterButtonProps}>
+								<FilterListIcon />
+							</IconButton>
+						) : (
+							<Button variant="outlined" color="inherit" size="small" startIcon={<FilterListIcon />} {...filterButtonProps} sx={{ height: 40 }}>
+								Filters
+							</Button>
+						)}
+					</Badge>
+				)}
 				{onClearAll && hasActive && (
 					<Button size="small" onClick={onClearAll}>
 						Clear all

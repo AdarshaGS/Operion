@@ -1,8 +1,9 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as AuthContext from "../../auth/AuthContext";
 import { UserDetailPage } from "./UserDetailPage";
+import * as sessionsApi from "../../api/sessions";
 
 vi.mock("../../api/memberships", () => ({
 	listMemberships: vi.fn(async () => []),
@@ -10,13 +11,15 @@ vi.mock("../../api/memberships", () => ({
 	revokeMembership: vi.fn(),
 }));
 vi.mock("../../api/users", () => ({
+	resetUserPassword: vi.fn(),
 	getUser: vi.fn(async (id: number) => ({ id, email: "x@x.test", phone: null, status: "ACTIVE" })),
 	changeUserStatus: vi.fn(),
 	updateUser: vi.fn(),
 }));
 vi.mock("../../api/campuses", () => ({ listCampuses: vi.fn(async () => []) }));
 vi.mock("../../api/departments", () => ({ listDepartments: vi.fn(async () => []) }));
-vi.mock("../../api/persons", () => ({ listPersons: vi.fn(async () => []) }));
+vi.mock("../../api/designations", () => ({ listDesignations: vi.fn(async () => []) }));
+vi.mock("../../api/persons", () => ({ GENDER_OPTIONS: ["Male", "Female", "Other"], listPersons: vi.fn(async () => []), updatePerson: vi.fn() }));
 vi.mock("../../api/roles", () => ({ listRoles: vi.fn(async () => []) }));
 vi.mock("../../api/auditLogs", () => ({ getAuditLogs: vi.fn(async () => ({ content: [] })) }));
 vi.mock("../../api/staffProfiles", () => ({ listStaffProfiles: vi.fn(async () => []) }));
@@ -48,12 +51,38 @@ function renderUser() {
 	);
 }
 
-describe("UserDetailPage - sessions section", () => {
+async function openMenu() {
+	fireEvent.click(await screen.findByRole("button", { name: "Member actions" }));
+}
+
+describe("UserDetailPage - sessions and password in the actions menu", () => {
 	afterEach(() => vi.restoreAllMocks());
 
-	it("shows sessions read-only without MEMBERSHIP_MANAGE", async () => {
+	it("has neither the Password card nor the Sessions card on the page body", async () => {
+		signedInWith(["MEMBERSHIP_VIEW", "MEMBERSHIP_MANAGE"]);
+		renderUser();
+		await screen.findByRole("button", { name: "Member actions" });
+		expect(screen.queryByRole("heading", { name: "Password" })).not.toBeInTheDocument();
+		expect(screen.queryByText("Sessions & sign-ins")).not.toBeInTheDocument();
+		expect(screen.queryByRole("button", { name: "Reset password" })).not.toBeInTheDocument();
+	});
+
+	it("does not fetch sessions until the dialog is opened", async () => {
+		signedInWith(["MEMBERSHIP_VIEW", "MEMBERSHIP_MANAGE"]);
+		renderUser();
+		await openMenu();
+		expect(sessionsApi.listUserSessions).not.toHaveBeenCalled();
+		fireEvent.click(await screen.findByRole("menuitem", { name: "Sessions & sign-ins" }));
+		await waitFor(() => expect(sessionsApi.listUserSessions).toHaveBeenCalledWith(6));
+	});
+
+	it("shows sessions read-only for a view-only user, whose menu offers only Sessions & sign-ins", async () => {
 		signedInWith(["MEMBERSHIP_VIEW"]);
 		renderUser();
+		await openMenu();
+		expect(screen.getAllByRole("menuitem")).toHaveLength(1);
+		expect(screen.queryByRole("menuitem", { name: "Reset password" })).not.toBeInTheDocument();
+		fireEvent.click(screen.getByRole("menuitem", { name: "Sessions & sign-ins" }));
 		expect(await screen.findByText("Chrome")).toBeInTheDocument();
 		expect(screen.queryByRole("button", { name: "Revoke" })).not.toBeInTheDocument();
 		expect(screen.queryByRole("button", { name: "Sign out everywhere" })).not.toBeInTheDocument();
@@ -62,7 +91,30 @@ describe("UserDetailPage - sessions section", () => {
 	it("offers Revoke and Sign out everywhere with MEMBERSHIP_MANAGE", async () => {
 		signedInWith(["MEMBERSHIP_VIEW", "MEMBERSHIP_MANAGE"]);
 		renderUser();
+		await openMenu();
+		fireEvent.click(await screen.findByRole("menuitem", { name: "Sessions & sign-ins" }));
 		expect(await screen.findByRole("button", { name: "Revoke" })).toBeInTheDocument();
 		expect(screen.getByRole("button", { name: "Sign out everywhere" })).toBeInTheDocument();
+	});
+
+	it("offers Reset password on someone else's login", async () => {
+		signedInWith(["MEMBERSHIP_MANAGE"]);
+		renderUser();
+		await openMenu();
+		expect(await screen.findByRole("menuitem", { name: "Reset password" })).toBeInTheDocument();
+	});
+
+	it("does not offer Reset password on your own login", async () => {
+		signedInWith(["MEMBERSHIP_MANAGE"]);
+		render(
+			<MemoryRouter initialEntries={["/settings/members/99"]}>
+				<Routes>
+					<Route path="/settings/members/:userId" element={<UserDetailPage />} />
+				</Routes>
+			</MemoryRouter>,
+		);
+		await openMenu();
+		expect(await screen.findByRole("menuitem", { name: "Edit login details" })).toBeInTheDocument();
+		expect(screen.queryByRole("menuitem", { name: "Reset password" })).not.toBeInTheDocument();
 	});
 });

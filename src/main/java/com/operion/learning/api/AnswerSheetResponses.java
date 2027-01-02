@@ -20,24 +20,27 @@ public final class AnswerSheetResponses {
 	}
 
 	public record ScheduleResponse(Long id, String examName, String className, String sectionName, Long subjectId,
-			String subjectName, LocalDate examDate, Double maxMarks) {
+			String subjectName, LocalDate examDate, Double maxMarks, Long campusId, Long academicYearId) {
 
 		public static ScheduleResponse from(ExamSchedule s) {
 			return new ScheduleResponse(s.getId(), s.getExam().getName(), Labels.className(s.getSchoolClass()),
 					s.getSection() == null ? null : s.getSection().getName(), s.getSubject().getId(), s.getSubject().getName(),
-					s.getExamDate(), s.getMaxMarks());
+					s.getExamDate(), s.getMaxMarks(), s.getSchoolClass().getCampus().getId(), s.getSchoolClass().getAcademicYear().getId());
 		}
 	}
 
 	public record RosterRowResponse(Long enrollmentId, Long studentId, String studentName, Integer rollNumber, String sectionName,
-			Long sheetId, String status, int pages, Double totalMarks) {
+			Long sheetId, String status, int pages, Double totalMarks, boolean registerEntered, Double registerMarks,
+			boolean feeBlocked) {
 
 		public static RosterRowResponse from(AnswerSheetService.RosterRow row) {
 			var e = row.enrollment();
 			AnswerSheet sheet = row.sheet();
+			var entry = row.registerEntry();
 			return new RosterRowResponse(e.getId(), e.getStudent().getId(), Labels.personName(e.getStudent().getPerson()),
 					e.getRollNumber(), e.getSection().getName(), sheet == null ? null : sheet.getId(),
-					sheet == null ? "NOT_UPLOADED" : sheet.getStatus().name(), row.pages(), sheet == null ? null : sheet.getTotalMarks());
+					sheet == null ? "NOT_UPLOADED" : sheet.getStatus().name(), row.pages(), sheet == null ? null : sheet.getTotalMarks(),
+					entry != null, entry == null || entry.isAbsent() ? null : entry.getMarksObtained(), row.feeBlocked());
 		}
 	}
 

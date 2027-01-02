@@ -23,7 +23,7 @@ final class PriceListFixtures {
 				new PackInput("ACADEMICS_PLUS", "Academics+", null, false, new BigDecimal("30.00"), 2,
 						List.of("EXAMINATIONS", "LEARNING", "LIBRARY")),
 				new PackInput("FEES_OPS", "Fees & operations", null, false, new BigDecimal("40.00"), 3,
-						List.of("FEES", "TRANSPORT", "COMMUNICATION", "MESSAGING", "REPORTS")),
+						List.of("FEES", "TRANSPORT", "HOSTEL", "COMMUNICATION", "MESSAGING", "REPORTS")),
 				new PackInput("STORES", "Stores", null, false, new BigDecimal("10.00"), 4, List.of("INVENTORY", "PURCHASE", "SALES")),
 				new PackInput("STAFF", "Staff", null, false, new BigDecimal("15.00"), 5, List.of("HR", "PAYROLL", "PERFORMANCE"))));
 	}

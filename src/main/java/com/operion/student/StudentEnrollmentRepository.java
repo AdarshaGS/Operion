@@ -99,4 +99,7 @@ public interface StudentEnrollmentRepository extends JpaRepository<StudentEnroll
 			+ "AND st.status = com.operion.student.StudentStatus.ACTIVE")
 	List<StudentEnrollment> findCurrentOfActiveStudentsByIds(@Param("academicYearId") Long academicYearId,
 			@Param("studentIds") Collection<Long> studentIds);
+
+	/** Batch form of findBySectionIdAndCurrentTrue - one query for the sections of a page of homework. */
+	List<StudentEnrollment> findBySectionIdInAndCurrentTrue(java.util.Collection<Long> sectionIds);
 }

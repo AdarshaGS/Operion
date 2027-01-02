@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import Alert from "@mui/material/Alert";
 import Button from "@mui/material/Button";
 import Chip from "@mui/material/Chip";
@@ -23,6 +23,7 @@ import AddIcon from "@mui/icons-material/Add";
 import { ApiError } from "../../api/client";
 import {
 	approveLessonPlan,
+	copyLessonPlan,
 	createLessonPlan,
 	editLessonPlan,
 	getLessonPlanCalendar,
@@ -34,6 +35,16 @@ import {
 	type LessonPlanStatus,
 } from "../../api/learning";
 import { LessonPlanCalendar, PlanBody } from "./LessonPlanCalendar";
+import { SyllabusTopicPicker } from "./SyllabusTopicPicker";
+import { TabActions } from "./TabActions";
+import { filterByTopBar } from "./topBarFilter";
+
+const STATUS_LABEL: Record<LessonPlanStatus, string> = {
+	DRAFT: "Draft",
+	SUBMITTED: "Waiting for review",
+	APPROVED: "Approved",
+	REJECTED: "Sent back",
+};
 
 const STATUS_COLOR: Record<LessonPlanStatus, "default" | "info" | "success" | "error"> = {
 	DRAFT: "default",
@@ -43,12 +54,15 @@ const STATUS_COLOR: Record<LessonPlanStatus, "default" | "info" | "success" | "e
 };
 
 /** Lesson planner (#229): teachers draft and submit, reviewers approve/reject, everyone sees the approved calendar. */
-export function LessonPlansPanel({ scope }: { scope: LearningScope }) {
+export function LessonPlansPanel({ scope, campusId = null, academicYearId = null, date }: { scope: LearningScope; /** Top-bar date: the calendar opens on its month. */ date?: string; campusId?: number | null; academicYearId?: number | null }) {
 	const [view, setView] = useState<"plans" | "calendar">("plans");
-	const [plans, setPlans] = useState<LessonPlanResponse[]>([]);
+	const [allPlans, setPlans] = useState<LessonPlanResponse[]>([]);
+	const plans = useMemo(() => filterByTopBar(allPlans, { campusId, academicYearId }), [allPlans, campusId, academicYearId]);
+	const fetchCalendar = useCallback((from: string, to: string) => getLessonPlanCalendar(from, to).then((list) => filterByTopBar(list, { campusId, academicYearId })), [campusId, academicYearId]);
 	const [error, setError] = useState<string | null>(null);
 	const [editing, setEditing] = useState<LessonPlanResponse | "new" | null>(null);
 	const [reviewing, setReviewing] = useState<LessonPlanResponse | null>(null);
+	const [copying, setCopying] = useState<LessonPlanResponse | null>(null);
 	const canAuthor = scope.sections.some((s) => s.writableSubjectIds.length > 0);
 
 	const refresh = useCallback(() => {
@@ -70,7 +84,7 @@ export function LessonPlansPanel({ scope }: { scope: LearningScope }) {
 
 	return (
 		<Stack spacing={2}>
-			<Stack direction="row" sx={{ justifyContent: "space-between", alignItems: "center" }}>
+			<TabActions>
 				<ToggleButtonGroup size="small" exclusive value={view} onChange={(_, next) => next && setView(next)}>
 					<ToggleButton value="plans">Plans</ToggleButton>
 					<ToggleButton value="calendar">Calendar</ToggleButton>
@@ -80,10 +94,10 @@ export function LessonPlansPanel({ scope }: { scope: LearningScope }) {
 						New plan
 					</Button>
 				)}
-			</Stack>
+			</TabActions>
 			{error && <Alert severity="error" onClose={() => setError(null)}>{error}</Alert>}
 
-			{view === "calendar" && <LessonPlanCalendar fetchPlans={getLessonPlanCalendar} />}
+			{view === "calendar" && <LessonPlanCalendar fetchPlans={fetchCalendar} date={date} />}
 
 			{view === "plans" && (
 				<Paper sx={{ p: 3 }}>
@@ -107,15 +121,19 @@ export function LessonPlansPanel({ scope }: { scope: LearningScope }) {
 											<TableCell>{plan.planDate}</TableCell>
 											<TableCell>
 												{plan.title} <Typography component="span" variant="caption" color="text.secondary">· {plan.subjectName}</Typography>
+												{plan.syllabusTopicTitle && <Typography variant="caption" color="text.secondary" sx={{ display: "block" }}>Topic: {plan.syllabusTopicTitle}</Typography>}
 												{plan.status === "REJECTED" && plan.reviewNote && (
 													<Typography variant="caption" color="error" sx={{ display: "block" }}>Rejected: {plan.reviewNote}</Typography>
 												)}
 											</TableCell>
 											<TableCell>{plan.className} – {plan.sectionName}</TableCell>
 											<TableCell>{plan.authorName}</TableCell>
-											<TableCell><Chip size="small" label={plan.status} color={STATUS_COLOR[plan.status]} /></TableCell>
+											<TableCell><Chip size="small" label={STATUS_LABEL[plan.status]} color={STATUS_COLOR[plan.status]} /></TableCell>
 											<TableCell align="right">
 												<Button size="small" onClick={() => setReviewing(plan)}>{scope.reviewer && plan.status === "SUBMITTED" ? "Review" : "View"}</Button>
+												{copyTargets(scope, plan).length > 0 && (
+													<Button size="small" onClick={() => setCopying(plan)}>Copy to another section</Button>
+												)}
 												{(plan.status === "DRAFT" || plan.status === "REJECTED") && (
 													<>
 														<Button size="small" onClick={() => setEditing(plan)}>Edit</Button>
@@ -143,6 +161,9 @@ export function LessonPlansPanel({ scope }: { scope: LearningScope }) {
 					}}
 				/>
 			)}
+			{copying && (
+				<CopyDialog scope={scope} plan={copying} onClose={() => setCopying(null)} onCopied={() => { setCopying(null); refresh(); }} />
+			)}
 			{reviewing && (
 				<ReviewDialog
 					plan={reviewing}
@@ -167,15 +188,18 @@ function PlanDialog({ scope, plan, onClose, onSaved }: { scope: LearningScope; p
 	const [objectives, setObjectives] = useState(plan?.objectives ?? "");
 	const [activities, setActivities] = useState(plan?.activities ?? "");
 	const [resources, setResources] = useState(plan?.resources ?? "");
+	const [topicId, setTopicId] = useState<number | "">(plan?.syllabusTopicId ?? "");
 	const [error, setError] = useState<string | null>(null);
 	const [saving, setSaving] = useState(false);
 	const subjects = scope.subjects.filter((s) => sections.find((sec) => sec.sectionId === sectionId)?.writableSubjectIds.includes(s.id));
+	const classId = scope.sections.find((sec) => sec.sectionId === sectionId)?.classId ?? "";
+	const topicSubjectId = plan ? plan.subjectId : subjectId;
 
 	async function handleSubmit(event: FormEvent) {
 		event.preventDefault();
 		setSaving(true);
 		try {
-			const body = { planDate, title, objectives: objectives || null, activities: activities || null, resources: resources || null };
+			const body = { planDate, title, objectives: objectives || null, activities: activities || null, resources: resources || null, syllabusTopicId: topicId === "" ? null : topicId };
 			if (plan) {
 				await editLessonPlan(plan.id, body);
 			} else {
@@ -201,18 +225,19 @@ function PlanDialog({ scope, plan, onClose, onSaved }: { scope: LearningScope; p
 					{error && <Alert severity="error">{error}</Alert>}
 					{!plan && (
 						<>
-							<TextField select required label="Section" value={sectionId} onChange={(e) => { setSectionId(Number(e.target.value)); setSubjectId(""); }}>
+							<TextField select required label="Section" value={sectionId} onChange={(e) => { setSectionId(Number(e.target.value)); setSubjectId(""); setTopicId(""); }}>
 								{sections.map((s) => (
 									<MenuItem key={s.sectionId} value={s.sectionId}>{s.className} – {s.sectionName}</MenuItem>
 								))}
 							</TextField>
-							<TextField select required label="Subject" value={subjectId} onChange={(e) => setSubjectId(Number(e.target.value))}>
+							<TextField select required label="Subject" value={subjectId} onChange={(e) => { setSubjectId(Number(e.target.value)); setTopicId(""); }}>
 								{subjects.map((s) => (
 									<MenuItem key={s.id} value={s.id}>{s.name}</MenuItem>
 								))}
 							</TextField>
 						</>
 					)}
+					<SyllabusTopicPicker classId={classId} subjectId={topicSubjectId} value={topicId} onChange={setTopicId} />
 					<TextField required type="date" label="Date" value={planDate} onChange={(e) => setPlanDate(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
 					<TextField required label="Title" value={title} onChange={(e) => setTitle(e.target.value)} />
 					<TextField label="Objectives" multiline minRows={2} value={objectives} onChange={(e) => setObjectives(e.target.value)} />
@@ -223,6 +248,55 @@ function PlanDialog({ scope, plan, onClose, onSaved }: { scope: LearningScope; p
 			<DialogActions>
 				<Button onClick={onClose}>Cancel</Button>
 				<Button type="submit" variant="contained" disabled={saving}>Save draft</Button>
+			</DialogActions>
+		</Dialog>
+	);
+}
+
+/** The sections a plan can be copied to: ones the caller may write for its subject, other than its own. */
+function copyTargets(scope: LearningScope, plan: LessonPlanResponse) {
+	return scope.sections.filter((s) => s.writableSubjectIds.includes(plan.subjectId) && s.sectionId !== plan.sectionId);
+}
+
+function CopyDialog({ scope, plan, onClose, onCopied }: { scope: LearningScope; plan: LessonPlanResponse; onClose: () => void; onCopied: () => void }) {
+	const sections = copyTargets(scope, plan);
+	const [sectionId, setSectionId] = useState<number | "">("");
+	const [planDate, setPlanDate] = useState(plan.planDate);
+	const [error, setError] = useState<string | null>(null);
+	const [saving, setSaving] = useState(false);
+
+	async function handleSubmit(event: FormEvent) {
+		event.preventDefault();
+		if (sectionId === "") return;
+		setSaving(true);
+		try {
+			await copyLessonPlan(plan.id, { sectionId, planDate });
+			onCopied();
+		} catch (err) {
+			setError(err instanceof ApiError ? err.message : "Failed to copy the lesson plan");
+			setSaving(false);
+		}
+	}
+
+	return (
+		<Dialog open onClose={onClose} fullWidth maxWidth="xs" component="form" onSubmit={handleSubmit}>
+			<DialogTitle>Copy to another section</DialogTitle>
+			<DialogContent>
+				<Stack spacing={2} sx={{ mt: 1 }}>
+					{error && <Alert severity="error">{error}</Alert>}
+					{sections.length === 0 && <Alert severity="info">There is no other section you teach {plan.subjectName} in.</Alert>}
+					<TextField select required label="Section" value={sectionId} onChange={(e) => setSectionId(Number(e.target.value))}>
+						{sections.map((s) => (
+							<MenuItem key={s.sectionId} value={s.sectionId}>{s.className} – {s.sectionName}</MenuItem>
+						))}
+					</TextField>
+					<TextField required type="date" label="Date" value={planDate} onChange={(e) => setPlanDate(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
+					<Typography variant="body2" color="text.secondary">The copy is a new draft. The syllabus topic is kept only for a section of the same class.</Typography>
+				</Stack>
+			</DialogContent>
+			<DialogActions>
+				<Button onClick={onClose}>Cancel</Button>
+				<Button type="submit" variant="contained" disabled={saving || sectionId === ""}>Copy</Button>
 			</DialogActions>
 		</Dialog>
 	);

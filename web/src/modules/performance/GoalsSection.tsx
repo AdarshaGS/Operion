@@ -7,15 +7,18 @@ import DialogActions from "@mui/material/DialogActions";
 import DialogContent from "@mui/material/DialogContent";
 import DialogTitle from "@mui/material/DialogTitle";
 import Divider from "@mui/material/Divider";
+import IconButton from "@mui/material/IconButton";
 import MenuItem from "@mui/material/MenuItem";
 import Stack from "@mui/material/Stack";
 import TextField from "@mui/material/TextField";
+import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import AddIcon from "@mui/icons-material/Add";
 import FlagOutlinedIcon from "@mui/icons-material/FlagOutlined";
 import { ApiError } from "../../api/client";
 import type { Goal, GoalStatus } from "../../api/performance";
-import { EmptyNote, SectionCard } from "../../components/DashboardKit";
+import { SectionCard } from "../../components/DashboardKit";
+import { InfoNote } from "./InfoNote";
 import { formatDate } from "./reviewFormat";
 
 const GOAL_STATUS_LABEL: Record<GoalStatus, string> = { OPEN: "In progress", ACHIEVED: "Achieved", PARTLY_ACHIEVED: "Partly achieved", MISSED: "Missed" };
@@ -46,24 +49,23 @@ export function GoalsSection({ goals, staffFirstName, cycleOpen, canManage, onAd
 	}
 
 	const addButton = canManage && cycleOpen && (
-		<Button size="small" variant="outlined" startIcon={<AddIcon />} onClick={() => setEditing("new")}>Add goal</Button>
+		<Tooltip title="Add goal">
+			<IconButton color="primary" aria-label="Add goal" onClick={() => setEditing("new")}>
+				<AddIcon />
+			</IconButton>
+		</Tooltip>
 	);
+	const emptyNote = canManage && cycleOpen
+		? `No goals have been set for ${staffFirstName} in this cycle. Goals describe what they are working towards — add the first one to start tracking it.`
+		: cycleOpen
+			? `No goals have been set for ${staffFirstName} in this cycle yet.`
+			: `No goals were set for ${staffFirstName} in this cycle, and a closed cycle takes no new goals.`;
 
 	return (
-		<SectionCard title="Goals and development" icon={<FlagOutlinedIcon fontSize="small" />} tint="orange" headerExtra={goals.length > 0 ? addButton : undefined}>
+		<SectionCard title="Goals and development" icon={<FlagOutlinedIcon fontSize="small" />} tint="orange"
+			titleExtra={goals.length === 0 ? <InfoNote note={emptyNote} /> : undefined} headerExtra={addButton}>
 			{error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
-			{goals.length === 0 ? (
-				<Stack sx={{ alignItems: "center" }}>
-					<EmptyNote>
-						{canManage && cycleOpen
-							? `No goals have been set for ${staffFirstName} in this cycle. Goals describe what they are working towards — add the first one to start tracking it.`
-							: cycleOpen
-								? `No goals have been set for ${staffFirstName} in this cycle yet.`
-								: `No goals were set for ${staffFirstName} in this cycle, and a closed cycle takes no new goals.`}
-					</EmptyNote>
-					{addButton}
-				</Stack>
-			) : (
+			{goals.length > 0 && (
 				<Stack spacing={1.5} divider={<Divider flexItem />}>
 					{goals.map((goal) => (
 						<Stack key={goal.id} role="group" aria-label={goal.title} direction={{ xs: "column", sm: "row" }} spacing={1.5} sx={{ alignItems: { sm: "flex-start" } }}>

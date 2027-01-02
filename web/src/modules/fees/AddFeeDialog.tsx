@@ -24,6 +24,7 @@ import { type FeeCategoryResponse, listFeeCategories } from "../../api/feeCatego
 import { applyFee, type ApplyFeeRequest, type ApplyFeeResponse, type FeeAppliesTo, type InstallmentEntry } from "../../api/feeStructures";
 import { listSchoolClasses, type SchoolClassResponse } from "../../api/schoolClasses";
 import type { StudentListRowResponse } from "../../api/students";
+import { useAuth } from "../../auth/AuthContext";
 import { useCampusFiltered, useSelectedCampusId } from "../../layout/selectedCampus";
 import { studentLabel, useStudentPickerSearch } from "../../utils/studentSearch";
 import { useSchoolClassLabel } from "../../utils/useSchoolClassLabel";
@@ -56,6 +57,11 @@ function StudentMultiPicker({ value, onChange }: { value: StudentListRowResponse
 	);
 }
 
+const HOSTEL_FEE_HELP: Partial<Record<FeeAppliesTo, string>> = {
+	EVERYONE: "Sets the amount for all classes this year. Only students given a bed are charged",
+	CLASS: "Sets the amount for the classes you pick. Only students given a bed are charged",
+};
+
 interface AddFeeDialogProps {
 	academicYearId: number;
 	onClose: () => void;
@@ -70,6 +76,7 @@ export function AddFeeDialog({ academicYearId, onClose, onApplied }: AddFeeDialo
 	const campusId = useSelectedCampusId();
 	const campusClasses = useCampusFiltered(classes);
 	const classLabel = useSchoolClassLabel();
+	const hostelOn = useAuth().isModuleEnabled("HOSTEL");
 
 	const [feeCategoryId, setFeeCategoryId] = useState("");
 	const [amount, setAmount] = useState("");
@@ -97,7 +104,9 @@ export function AddFeeDialog({ academicYearId, onClose, onApplied }: AddFeeDialo
 		listCampuses().then(setCampuses).catch(() => {});
 	}, [academicYearId]);
 
-	const feeOptions = useMemo(() => categories.filter((c) => c.status === "ACTIVE" && c.categoryType !== "TRANSPORT"), [categories]);
+	const feeOptions = useMemo(() => categories.filter((c) => c.status === "ACTIVE" && c.categoryType !== "TRANSPORT" && (c.categoryType !== "HOSTEL" || hostelOn)), [categories, hostelOn]);
+	// A hostel fee is only given its amount here: students are charged when they get a bed.
+	const isHostelFee = feeOptions.some((c) => String(c.id) === String(feeCategoryId) && c.categoryType === "HOSTEL");
 
 	const amountNumber = Number(amount);
 	const count = Number(installmentCount);
@@ -113,6 +122,11 @@ export function AddFeeDialog({ academicYearId, onClose, onApplied }: AddFeeDialo
 		installments.length > 0 &&
 		installments.every((entry) => entry.dueDate !== "") &&
 		audienceReady;
+
+	function changeFee(id: string) {
+		setFeeCategoryId(id);
+		if (appliesTo === "STUDENT" && categories.some((c) => String(c.id) === String(id) && c.categoryType === "HOSTEL")) setAppliesTo("EVERYONE");
+	}
 
 	function changeInstallmentCount(text: string) {
 		setInstallmentCount(text);
@@ -166,6 +180,7 @@ export function AddFeeDialog({ academicYearId, onClose, onApplied }: AddFeeDialo
 	const shown = result ?? preview;
 	const problems = shown?.classes.filter((c) => c.status === "CONFLICT" || c.status === "FAILED") ?? [];
 	const existingCount = shown?.classes.filter((c) => c.status === "EXISTING").length ?? 0;
+	const newCount = shown?.classes.filter((c) => c.status === "NEW").length ?? 0;
 	const canApply =
 		preview !== null &&
 		(preview.studentsToCharge > 0 ||
@@ -182,7 +197,7 @@ export function AddFeeDialog({ academicYearId, onClose, onApplied }: AddFeeDialo
 				)}
 				{step === "form" && (
 					<Stack spacing={2} sx={{ mt: 1 }}>
-						<TextField select label="Fee" value={feeCategoryId} onChange={(e) => setFeeCategoryId(e.target.value)} required fullWidth>
+						<TextField select label="Fee" value={feeCategoryId} onChange={(e) => changeFee(e.target.value)} required fullWidth>
 							{feeOptions.map((category) => (
 								<MenuItem key={category.id} value={category.id}>
 									{category.name}
@@ -249,10 +264,10 @@ export function AddFeeDialog({ academicYearId, onClose, onApplied }: AddFeeDialo
 							>
 								<FormControlLabel value="EVERYONE" control={<Radio />} label="Everyone" />
 								<FormControlLabel value="CLASS" control={<Radio />} label="Class" />
-								<FormControlLabel value="STUDENT" control={<Radio />} label="Student" />
+								{!isHostelFee && <FormControlLabel value="STUDENT" control={<Radio />} label="Student" />}
 							</RadioGroup>
 							<FormHelperText>
-								{APPLIES_TO_HELP[appliesTo]}
+								{isHostelFee ? HOSTEL_FEE_HELP[appliesTo] : APPLIES_TO_HELP[appliesTo]}
 								{appliesTo === "EVERYONE" && campuses.length > 1
 									? `. ${campusId === null ? "All campuses" : `${campuses.find((c) => c.id === campusId)?.name ?? "Selected campus"} only`}.`
 									: ""}
@@ -276,10 +291,17 @@ export function AddFeeDialog({ academicYearId, onClose, onApplied }: AddFeeDialo
 
 				{step === "review" && shown && (
 					<Stack spacing={1.5} sx={{ mt: 1 }}>
+						{isHostelFee ? (
+							<Typography>
+								The hostel fee {result ? "was" : "will be"} set at {currency(amountNumber)} for {newCount} {newCount === 1 ? "class" : "classes"}. No one is
+								charged now; you add it when giving a student a bed.
+							</Typography>
+						) : (
 						<Typography>
 							{shown.studentsToCharge} {shown.studentsToCharge === 1 ? "student" : "students"}{" "}
 							{result ? "were" : "will be"} charged {currency(amountNumber)} each, {currency(shown.totalAmount)} in total.
 						</Typography>
+						)}
 						{shown.alreadyCharged > 0 && (
 							<Typography color="text.secondary">
 								{shown.alreadyCharged} already {shown.alreadyCharged === 1 ? "has" : "have"} this fee and {result ? "were" : "will be"} skipped.

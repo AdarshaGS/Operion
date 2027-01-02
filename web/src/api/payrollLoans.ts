@@ -17,6 +17,8 @@ export interface StaffLoanResponse {
 	staffProfileId: number;
 	staffName: string;
 	employeeCode: string;
+	/** null for a staff member with no campus. */
+	campusId: number | null;
 	loanType: StaffLoanType;
 	principal: number;
 	monthlyInstallment: number;

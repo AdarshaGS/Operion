@@ -20,6 +20,8 @@ import com.operion.common.TenantContext;
 import com.operion.finance.FeeService.AllocationInput;
 import com.operion.finance.api.FeeOverviewController;
 import com.operion.finance.api.FeeOverviewResponse;
+import com.operion.finance.api.InvoiceController;
+import com.operion.finance.api.InvoiceResponse;
 import com.operion.finance.FeeService.InstallmentInput;
 import com.operion.identity.Person;
 import com.operion.identity.PersonRepository;
@@ -212,6 +214,15 @@ class InvoiceAndPaymentTest {
 
 		assertThatThrownBy(() -> feeService.generateInvoice(fixture.assignment(), firstInstallment))
 				.isInstanceOf(IllegalStateException.class);
+	}
+
+	@Test
+	void theInvoiceListNamesTheFeeCategory() {
+		Fixture fixture = setUpFixture("fee-category-school", "ADM-314");
+		feeService.generateInvoice(fixture.assignment(), fixture.installments().get(0));
+
+		assertThat(new InvoiceController(invoiceRepository, null, null).list(fixture.assignment().getStudentEnrollment().getId()))
+				.extracting(InvoiceResponse::feeCategoryName).containsExactly("Tuition Fee");
 	}
 
 	@Test

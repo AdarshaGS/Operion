@@ -1,3 +1,4 @@
+import type { StaffLoanType } from "../../api/payrollLoans";
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
 export function monthLabel(year: number, month: number): string {
@@ -22,3 +23,5 @@ export function todayIso(): string {
 	const now = new Date();
 	return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
 }
+
+export const LOAN_TYPE_LABELS: Record<StaffLoanType, string> = { LOAN: "Loan", ADVANCE: "Salary advance" };

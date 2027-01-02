@@ -91,6 +91,28 @@ class LearningAdmissionFeeGateTest extends LearningTestBase {
 	}
 
 	@Test
+	void aPendingStudentIsFlaggedInTheHomeworkListAndTheRestOfTheClassCanStillBeMarked() {
+		Homework hw = homeworkService.assign(ashaTeachesMathsInA, sectionA.getId(), maths.getId(), "Fractions", null,
+				LocalDate.now().plusDays(1), null);
+		setMode(AdmissionFeeClearanceMode.BLOCK);
+		setStatus(raviEnrollment, FeeClearanceStatus.PENDING);
+		var ravisCheck = new HomeworkService.CheckInput(ravi.getId(), HomeworkCheckResult.DONE, null);
+		var sitasCheck = new HomeworkService.CheckInput(sita.getId(), HomeworkCheckResult.DONE, null);
+
+		LearningActor viewer = new LearningActor(9L, asha.getId(), false, true, false, java.util.List.of());
+		assertThat(homeworkService.tracking(viewer, hw.getId())).isNotEmpty().noneMatch(HomeworkService.TrackingRow::feeBlocked);
+		assertThat(homeworkService.tracking(ashaTeachesMathsInA, hw.getId())).filteredOn(HomeworkService.TrackingRow::feeBlocked)
+				.extracting(r -> r.enrollment().getId()).containsExactly(raviEnrollment.getId());
+		assertThatThrownBy(() -> homeworkService.saveChecks(ashaTeachesMathsInA, hw.getId(), List.of(ravisCheck, sitasCheck)))
+				.isInstanceOf(AdmissionFeePendingException.class);
+		assertThat(homeworkService.saveChecks(ashaTeachesMathsInA, hw.getId(), List.of(sitasCheck)))
+				.filteredOn(r -> r.check() != null).hasSize(1);
+
+		setMode(AdmissionFeeClearanceMode.TRACK);
+		assertThat(homeworkService.tracking(ashaTeachesMathsInA, hw.getId())).noneMatch(HomeworkService.TrackingRow::feeBlocked);
+	}
+
+	@Test
 	void theChildsOwnHomeworkSubmissionIsStillAllowedWhilePending() {
 		Homework hw = homeworkService.assign(ashaTeachesMathsInA, sectionA.getId(), maths.getId(), "Fractions", null,
 				LocalDate.now().plusDays(1), null);

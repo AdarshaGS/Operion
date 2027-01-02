@@ -5,9 +5,11 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
+import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -27,6 +29,11 @@ public interface StudentRepository extends JpaRepository<Student, Long> {
 	String MATCHES_SEARCH = "LOWER(CONCAT(p.firstName, ' ', COALESCE(p.lastName, ''))) LIKE :search ESCAPE '!' "
 			+ "OR LOWER(CONCAT(COALESCE(p.lastName, ''), ' ', p.firstName)) LIKE :search ESCAPE '!' "
 			+ "OR LOWER(s.admissionNumber) LIKE :search ESCAPE '!'";
+
+	/** Row lock that serialises a student leaving against being given a service (a hostel bed) at the same moment. */
+	@Lock(LockModeType.PESSIMISTIC_WRITE)
+	@Query("SELECT s FROM Student s WHERE s.id = :id")
+	Optional<Student> findByIdForUpdate(@Param("id") Long id);
 
 	Optional<Student> findByPersonId(Long personId);
 

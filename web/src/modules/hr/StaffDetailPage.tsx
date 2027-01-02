@@ -38,6 +38,8 @@ import { ModuleEnabled } from "../../auth/ModuleEnabled";
 import { useAuth } from "../../auth/AuthContext";
 import { MemberStatusChip } from "../../components/MemberStatusChip";
 import { ViewField } from "../settings/ViewField";
+import { PersonalDetailsCard } from "./PersonalDetailsCard";
+import { JobDetailsCard } from "./JobDetailsCard";
 import { StaffInviteDialog } from "../../components/StaffInviteDialog";
 import { TeacherTimetablePanel } from "../academics/TeacherTimetablePanel";
 import { TeacherUnavailabilityPanel } from "../academics/TeacherUnavailabilityPanel";
@@ -64,7 +66,7 @@ import { LeaveDaysHint } from "../../components/LeaveDaysHint";
 import { LeaveCoverPanel } from "./LeaveCoverPanel";
 import { StaffLeaveBalanceCard } from "./StaffLeaveBalanceCard";
 import { listMemberships, type MembershipResponse } from "../../api/memberships";
-import { GENDER_OPTIONS, getPerson, updatePerson, type PersonResponse } from "../../api/persons";
+import { getPerson, listPersons, type PersonResponse } from "../../api/persons";
 import { listRoles, type RoleResponse } from "../../api/roles";
 import {
 	addStaffDocument,
@@ -168,6 +170,7 @@ export function StaffDetailPage() {
 	const [exits, setExits] = useState<StaffExitResponse[]>([]);
 	const [bankDetails, setBankDetails] = useState<StaffBankDetailResponse | null>(null);
 	const [allStaffProfiles, setAllStaffProfiles] = useState<StaffProfileResponse[]>([]);
+	const [persons, setPersons] = useState<PersonResponse[]>([]);
 	const [grantDialogOpen, setGrantDialogOpen] = useState(false);
 	const [grantRoleId, setGrantRoleId] = useState<number | "">("");
 	const [grantCampusId, setGrantCampusId] = useState<number | "">("");
@@ -207,11 +210,6 @@ export function StaffDetailPage() {
 	const [bankError, setBankError] = useState<string | null>(null);
 	const [bankNotice, setBankNotice] = useState<string | null>(null);
 
-	const [personEditing, setPersonEditing] = useState(false);
-	const [personSubmitting, setPersonSubmitting] = useState(false);
-	const [personError, setPersonError] = useState<string | null>(null);
-	const [personNotice, setPersonNotice] = useState<string | null>(null);
-	const [personForm, setPersonForm] = useState({ firstName: "", lastName: "", dateOfBirth: "", gender: "", email: "", phone: "", address: "" });
 
 
 	const [requestDialogOpen, setRequestDialogOpen] = useState(false);
@@ -239,6 +237,7 @@ export function StaffDetailPage() {
 		// For resolving the reporting-manager's display label only - reporting managers are
 		// expected to be active staff, so the roster list (not getStaffProfile) is fine here.
 		listStaffProfiles().then(setAllStaffProfiles).catch(() => {});
+		listPersons().then(setPersons).catch(() => {});
 		listLeaveTypes().then(setLeaveTypes).catch(() => {});
 		listAcademicYears().then(setAcademicYears).catch(() => {});
 		listRoles().then(setRoles).catch(() => {});
@@ -540,49 +539,12 @@ export function StaffDetailPage() {
 		setBankEditing(false);
 	}
 
-	function startPersonEdit() {
-		if (!person) return;
-		setPersonForm({
-			firstName: person.firstName,
-			lastName: person.lastName,
-			dateOfBirth: person.dateOfBirth ?? "",
-			gender: person.gender ?? "",
-			email: person.email ?? "",
-			phone: person.phone ?? "",
-			address: person.address ?? "",
-		});
-		setPersonError(null);
-		setPersonNotice(null);
-		setPersonEditing(true);
+	function handleJobSaved(saved: StaffProfileResponse) {
+		setProfile(saved);
+		setStatusValue(saved.status);
+		refreshAssignments();
+		listStaffProfiles().then(setAllStaffProfiles).catch(() => {});
 	}
-
-	async function handleSavePerson(event: FormEvent) {
-		event.preventDefault();
-		if (!person) return;
-		setPersonSubmitting(true);
-		setPersonError(null);
-		try {
-			const saved = await updatePerson(person.id, {
-				firstName: personForm.firstName.trim(),
-				lastName: personForm.lastName.trim(),
-				dateOfBirth: personForm.dateOfBirth || null,
-				gender: personForm.gender || null,
-				email: personForm.email.trim() || null,
-				phone: personForm.phone.trim() || null,
-				address: personForm.address.trim() || null,
-			});
-			setPerson(saved);
-			setPersonEditing(false);
-			setPersonNotice("Personal details saved.");
-		} catch (err) {
-			setPersonError(err instanceof ApiError ? err.message : "Failed to save personal details");
-		} finally {
-			setPersonSubmitting(false);
-		}
-	}
-
-	const reportingManager = allStaffProfiles.find((p) => p.id === profile?.reportingManagerId);
-	const reportingManagerLabel = reportingManager ? `${reportingManager.employeeCode} — ${reportingManager.designationName}` : "";
 
 	const campusName = campuses.find((c) => c.id === profile?.campusId)?.name ?? "";
 	const summary = [profile?.departmentName, campusName].filter(Boolean).join(" · ");
@@ -681,62 +643,18 @@ export function StaffDetailPage() {
 
 			{activeTab === "overview" && (
 				<Stack spacing={2}>
-					<Paper sx={{ p: 3 }}>
-						<Stack spacing={2}>
-							<SectionHeader title="Personal details" editLabel={canManage && !personEditing && person ? "Edit personal details" : null} onEdit={startPersonEdit} />
-							{personNotice && <Alert severity="success" onClose={() => setPersonNotice(null)}>{personNotice}</Alert>}
-							{personEditing ? (
-								<Stack spacing={2} component="form" onSubmit={handleSavePerson}>
-									{personError && <Alert severity="error">{personError}</Alert>}
-									<Box sx={{ display: "flex", gap: 2, flexWrap: "wrap" }}>
-										<TextField label="First name" required value={personForm.firstName} onChange={(e) => setPersonForm({ ...personForm, firstName: e.target.value })} sx={{ minWidth: 220 }} />
-										<TextField label="Last name" required value={personForm.lastName} onChange={(e) => setPersonForm({ ...personForm, lastName: e.target.value })} sx={{ minWidth: 220 }} />
-										<TextField label="Date of birth" type="date" value={personForm.dateOfBirth} onChange={(e) => setPersonForm({ ...personForm, dateOfBirth: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} sx={{ minWidth: 180 }} />
-										<TextField select label="Gender" value={personForm.gender} onChange={(e) => setPersonForm({ ...personForm, gender: e.target.value })} sx={{ minWidth: 180 }}>
-											<MenuItem value="">—</MenuItem>
-											{GENDER_OPTIONS.map((g) => (
-												<MenuItem key={g} value={g}>{g}</MenuItem>
-											))}
-										</TextField>
-										<TextField label="Email" value={personForm.email} onChange={(e) => setPersonForm({ ...personForm, email: e.target.value })} sx={{ minWidth: 220 }} />
-										<TextField label="Phone" value={personForm.phone} onChange={(e) => setPersonForm({ ...personForm, phone: e.target.value })} sx={{ minWidth: 180 }} />
-										<TextField label="Address" value={personForm.address} onChange={(e) => setPersonForm({ ...personForm, address: e.target.value })} sx={{ minWidth: 300 }} />
-									</Box>
-									<Box sx={{ display: "flex", gap: 1 }}>
-										<Button size="small" onClick={() => setPersonEditing(false)} disabled={personSubmitting}>Cancel</Button>
-										<Button type="submit" size="small" variant="contained" disabled={personSubmitting || personForm.firstName.trim() === "" || personForm.lastName.trim() === ""}>Save</Button>
-									</Box>
-								</Stack>
-							) : (
-								<Grid container spacing={2}>
-									<ViewField label="Name" value={person ? `${person.firstName} ${person.lastName}` : ""} />
-									<ViewField label="Date of birth" value={person?.dateOfBirth} />
-									<ViewField label="Gender" value={person?.gender} />
-									<ViewField label="Email" value={person?.email} />
-									<ViewField label="Phone" value={person?.phone} />
-									<ViewField label="Address" value={person?.address ?? profile?.address} />
-								</Grid>
-							)}
-						</Stack>
-					</Paper>
+					<PersonalDetailsCard person={person} canEdit={canManage} onSaved={setPerson} fallbackAddress={profile?.address} />
 
-					<Paper sx={{ p: 3 }}>
-						<Stack spacing={2}>
-							{/* Job changes go through Transfer / Change status / Record exit (⋮ menu) so assignment history is kept - no direct edit API. */}
-							<SectionHeader title="Job details" editLabel={null} onEdit={() => {}} />
-							<Grid container spacing={2}>
-								<ViewField label="Staff ID" value={profile?.employeeCode} />
-								<ViewField label="Designation" value={profile?.designationName} />
-								<ViewField label="Department" value={profile?.departmentName} />
-								<ViewField label="Campus" value={campusName} />
-								<ViewField label="Employment type" value={profile?.employmentType} />
-								<ViewField label="Date of joining" value={profile?.dateOfJoining} />
-								{profile?.dateOfLeaving && <ViewField label="Date of leaving" value={profile.dateOfLeaving} />}
-								<ViewField label="Reports to" value={profile?.reportingManagerId ? reportingManagerLabel : ""} />
-								<ViewField label="Status" value={profile?.status} />
-							</Grid>
-						</Stack>
-					</Paper>
+					<JobDetailsCard
+						profile={profile}
+						staff={allStaffProfiles}
+						persons={persons}
+						campuses={campuses}
+						departments={departments}
+						designations={designations}
+						canEdit={canManage}
+						onSaved={handleJobSaved}
+					/>
 
 					{/* access is null for callers without MEMBERSHIP_VIEW/MANAGE - showing "No login" to them would be a guess, so hide the section. */}
 					{profile?.access && (

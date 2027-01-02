@@ -53,6 +53,7 @@ export function SectionCard({
 	title,
 	icon,
 	tint = "violet",
+	titleExtra,
 	actionLabel,
 	actionPath,
 	headerExtra,
@@ -62,6 +63,8 @@ export function SectionCard({
 	title: string;
 	icon?: ReactNode;
 	tint?: Tint;
+	/** Shown right after the title. */
+	titleExtra?: ReactNode;
 	actionLabel?: string;
 	actionPath?: string;
 	headerExtra?: ReactNode;
@@ -77,6 +80,7 @@ export function SectionCard({
 					<Typography variant="h6" sx={{ fontSize: "1rem", color: colors.ink }}>
 						{title}
 					</Typography>
+					{titleExtra}
 				</Stack>
 				<Stack direction="row" sx={{ alignItems: "center", gap: 1 }}>
 					{headerExtra}
@@ -157,11 +161,14 @@ export function StatCard({
 	linkLabel,
 	linkPath,
 	onClick,
+	dense = false,
 }: {
 	icon: ReactNode;
 	tint?: Tint;
 	label: string;
 	value: string | number;
+	/** Smaller card for overview strips: less padding, smaller icon and value, icon always beside the text. */
+	dense?: boolean;
 	chip?: string;
 	chipTone?: "good" | "warn" | "bad" | "neutral";
 	linkLabel?: string;
@@ -179,7 +186,7 @@ export function StatCard({
 		<Paper
 			onClick={onClick ?? (linkPath ? () => navigate(linkPath) : undefined)}
 			sx={{
-				p: 2.5,
+				p: dense ? 1.5 : 2.5,
 				minWidth: 0,
 				position: "relative",
 				overflow: "hidden",
@@ -193,8 +200,8 @@ export function StatCard({
 					position: "absolute",
 					right: -30,
 					bottom: -40,
-					width: 170,
-					height: 110,
+					width: dense ? 110 : 170,
+					height: dense ? 70 : 110,
 					borderRadius: "50%",
 					backgroundColor: TINT_BG[tint],
 					opacity: 0.7,
@@ -207,17 +214,18 @@ export function StatCard({
 					position: "relative",
 					zIndex: 1,
 					display: "flex",
-					gap: 2,
+					gap: dense ? 1.25 : 2,
+						alignItems: dense ? "center" : undefined,
 					// A narrow card (4-up on a small laptop) stacks the icon above the text instead of clipping the value.
-					"@container (max-width: 270px)": { flexDirection: "column", gap: 1 },
+					...(dense ? {} : { "@container (max-width: 270px)": { flexDirection: "column", gap: 1 } }),
 				}}
 			>
-				<IconTile icon={icon} tint={tint} size={56} />
+				<IconTile icon={icon} tint={tint} size={dense ? 40 : 56} />
 				<Box sx={{ minWidth: 0 }}>
 					<Typography variant="body2" sx={{ color: colors.inkSoft, fontWeight: 500 }}>
 						{label}
 					</Typography>
-					<Typography sx={{ fontSize: "1.9rem", fontWeight: 800, lineHeight: 1.2, color: colors.ink, letterSpacing: "-0.02em" }}>{value}</Typography>
+					<Typography sx={{ fontSize: dense ? "1.4rem" : "1.9rem", fontWeight: 800, lineHeight: 1.2, color: colors.ink, letterSpacing: "-0.02em" }}>{value}</Typography>
 					{chip && (
 						<Box component="span" sx={{ display: "inline-block", mt: 0.5, px: 1, py: 0.15, borderRadius: "8px", fontSize: "0.75rem", fontWeight: 700, color: chipColors.fg, backgroundColor: chipColors.bg }}>
 							{chip}

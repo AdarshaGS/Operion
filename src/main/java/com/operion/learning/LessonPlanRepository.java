@@ -18,4 +18,6 @@ public interface LessonPlanRepository extends JpaRepository<LessonPlan, Long> {
 	List<LessonPlan> findByStatusAndPlanDateBetweenOrderByPlanDateAsc(LessonPlanStatus status, LocalDate from, LocalDate to);
 
 	List<LessonPlan> findByPlanDateBetween(LocalDate from, LocalDate to);
+
+	long countBySectionIdInAndStatus(Collection<Long> sectionIds, LessonPlanStatus status);
 }

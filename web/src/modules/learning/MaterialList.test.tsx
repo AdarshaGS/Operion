@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import type { MaterialResponse } from "../../api/learning";
-import { MaterialAction } from "./MaterialList";
+import { MaterialAction, MaterialSummary } from "./MaterialList";
 
 function linkMaterial(url: string): MaterialResponse {
 	return { id: 1, title: "t", kind: "LINK", url, fileUrl: null } as unknown as MaterialResponse;
@@ -24,4 +24,12 @@ describe("MaterialAction", () => {
 			expect(screen.getByText(url)).toBeInTheDocument();
 		},
 	);
+});
+
+describe("MaterialSummary", () => {
+	it("names the kind in plain words", () => {
+		render(<MaterialSummary material={linkMaterial("https://example.com/notes")} />);
+		expect(screen.getByText("Link")).toBeInTheDocument();
+		expect(screen.queryByText("LINK")).not.toBeInTheDocument();
+	});
 });

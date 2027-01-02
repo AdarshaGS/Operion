@@ -17,6 +17,7 @@ const LIST: PriceListResponse = {
 		{ code: "STAFF", name: "Staff", description: null, core: false, pricePerStudentPerYear: 15, sortOrder: 2, modules: [] },
 	],
 	discountSlabs: [{ minStudents: 2000, discountPercent: 10 }],
+	availableModules: [],
 };
 
 const setStudents = (v: string) => fireEvent.change(screen.getByLabelText("Number of students"), { target: { value: v } });

@@ -9,8 +9,10 @@ import DialogContent from "@mui/material/DialogContent";
 import DialogTitle from "@mui/material/DialogTitle";
 import FormControlLabel from "@mui/material/FormControlLabel";
 import FormHelperText from "@mui/material/FormHelperText";
+import MenuItem from "@mui/material/MenuItem";
 import Stack from "@mui/material/Stack";
 import TextField from "@mui/material/TextField";
+import { useAuth } from "../../auth/AuthContext";
 import { ApiError } from "../../api/client";
 import { createFeeCategory, updateFeeCategory, type FeeCategoryResponse } from "../../api/feeCategories";
 
@@ -31,9 +33,12 @@ export function FeeCategoryDialog({ category, onClose, onSaved }: FeeCategoryDia
 	const [form, setForm] = useState({
 		name: category?.name ?? "",
 		description: category?.description ?? "",
-		transport: category?.categoryType === "TRANSPORT",
+		feeType: category?.categoryType === "TRANSPORT" || category?.categoryType === "HOSTEL" ? category.categoryType : "GENERAL",
 		requiredAtAdmission: category?.requiredAtAdmission ?? false,
 	});
+	const { isModuleEnabled } = useAuth();
+	// Hostel is offered only while the module is on (or when this category already is one, so it still reads correctly).
+	const offerHostel = isModuleEnabled("HOSTEL") || category?.categoryType === "HOSTEL";
 	const [error, setError] = useState<string | null>(null);
 	const [submitting, setSubmitting] = useState(false);
 
@@ -42,7 +47,8 @@ export function FeeCategoryDialog({ category, onClose, onSaved }: FeeCategoryDia
 		const name = form.name.trim();
 		if (!name) return;
 		const description = form.description.trim() || null;
-		const { transport, requiredAtAdmission } = form;
+		const { feeType, requiredAtAdmission } = form;
+		const serviceFee = feeType !== "GENERAL";
 		setSubmitting(true);
 		setError(null);
 		try {
@@ -53,8 +59,8 @@ export function FeeCategoryDialog({ category, onClose, onSaved }: FeeCategoryDia
 					code: codeFor(name),
 					name,
 					description,
-					categoryType: transport ? "TRANSPORT" : "GENERAL",
-					requiredAtAdmission: !transport && requiredAtAdmission,
+					categoryType: feeType,
+					requiredAtAdmission: !serviceFee && requiredAtAdmission,
 				});
 			}
 			onSaved();
@@ -89,12 +95,13 @@ export function FeeCategoryDialog({ category, onClose, onSaved }: FeeCategoryDia
 						fullWidth
 					/>
 					{!category && (
-						<FormControlLabel
-							control={<Checkbox checked={form.transport} onChange={(e) => setForm({ ...form, transport: e.target.checked })} />}
-							label="This is a transport fee"
-						/>
+						<TextField select label="Fee type" value={form.feeType} onChange={(e) => setForm({ ...form, feeType: e.target.value })} fullWidth>
+							<MenuItem value="GENERAL">General</MenuItem>
+							<MenuItem value="TRANSPORT">Transport</MenuItem>
+							{offerHostel && <MenuItem value="HOSTEL">Hostel</MenuItem>}
+						</TextField>
 					)}
-					{!form.transport && (
+					{form.feeType === "GENERAL" && (
 						<Box>
 							<FormControlLabel
 								control={

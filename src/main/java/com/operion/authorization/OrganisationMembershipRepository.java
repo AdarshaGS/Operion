@@ -39,6 +39,13 @@ public interface OrganisationMembershipRepository extends JpaRepository<Organisa
 
 	boolean existsByUserIdAndStatusAndOwner(Long userId, MembershipStatus status, boolean owner);
 
+	/** The people behind the organisation's active Owner memberships. */
+	@Query("""
+			SELECT DISTINCT m.person.id FROM OrganisationMembership m
+			WHERE m.owner = true AND m.status = com.operion.authorization.MembershipStatus.ACTIVE
+			""")
+	Set<Long> findActiveOwnerPersonIds();
+
 	/**
 	 * Union of permission codes across every ACTIVE membership (a user can hold more than
 	 * one role at once, e.g. parent + teacher) with an ACTIVE role, scoped to the current

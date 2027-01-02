@@ -48,13 +48,20 @@ public class LessonPlanController {
 	public LessonPlanResponse create(@RequestBody LessonPlanRequest r) {
 		var actor = accessService.resolve(TenantContext.getActorId());
 		return LessonPlanResponse.from(planService.create(actor, r.sectionId(), r.subjectId(), r.planDate(), r.title(),
-				r.objectives(), r.activities(), r.resources()));
+				r.objectives(), r.activities(), r.resources(), r.syllabusTopicId()));
 	}
 
 	@PutMapping("/{id}")
 	public LessonPlanResponse edit(@PathVariable Long id, @RequestBody LessonPlanRequest r) {
 		var actor = accessService.resolve(TenantContext.getActorId());
-		return LessonPlanResponse.from(planService.edit(actor, id, r.planDate(), r.title(), r.objectives(), r.activities(), r.resources()));
+		return LessonPlanResponse.from(planService.edit(actor, id, r.planDate(), r.title(), r.objectives(), r.activities(), r.resources(),
+				r.syllabusTopicId()));
+	}
+
+	@PostMapping("/{id}/copy")
+	public LessonPlanResponse copy(@PathVariable Long id, @RequestBody CopyLessonPlanRequest request) {
+		var actor = accessService.resolve(TenantContext.getActorId());
+		return LessonPlanResponse.from(planService.copy(actor, id, request.sectionId(), request.planDate()));
 	}
 
 	@PostMapping("/{id}/submit")

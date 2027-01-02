@@ -1,6 +1,6 @@
 # Load Context — School ERP Platform (Operion)
 
-> Current-state doc. The session-start playbook is `ai-context/load-context.md` (it has you read this file). Housekeeping: after filling in `flush-context.md` at the end of a session, fold anything durable back into this file (`project-state.md`), then clear `flush-context.md`, then re-run `/graphify`. **Keep this file a compact "current state" doc, not a session-by-session narrative** — git history and the test suite are the record of how we got here; only durable architecture decisions and gotchas that would bite again belong here.
+> Current-state doc. The session-start playbook is `ai-context/load-context.md` (it has you read this file). Housekeeping: at the end of a session follow `flush-context.md`: overwrite `session-state.md` with the handoff and fold anything durable back into this file (`project-state.md`). **Keep this file a compact "current state" doc, not a session-by-session narrative** — git history and the test suite are the record of how we got here; only durable architecture decisions and gotchas that would bite again belong here.
 
 ## What this is
 
@@ -256,6 +256,30 @@ The epic itself advised "don't start without a concrete customer commitment" (th
 - **`com.operion.privacy` - consent & DSR (#234)**: `ConsentPurpose` (org-defined, ships empty), insert-only `ConsentRecord` (latest row per person+purpose = current state; withdrawal is a new row), `DataSubjectRequest` (ACCESS/EXPORT/CORRECTION/DELETION; RECEIVED -> IDENTITY_VERIFIED -> COMPLETED, REJECTED from either open state; default due date +30 days). **Completing a DELETION request records that it was handled - it does not erase data** (fee/audit retention makes erasure an operator decision). Data export is refused until identity is verified and only for ACCESS/EXPORT. Every decision and transition writes `AuditLogService`; the console's Audit tab reuses `AuditLogsPanel` (new `defaultEntityType` prop) rather than a second audit surface. Depends only on identity+audit, not on the student vertical.
 
 **Gotchas hit**: a `@Transactional(readOnly = true)` method that writes an audit row passes every `@DataJpaTest` (they run `NOT_SUPPORTED`, no transaction) but fails on real MySQL with "Connection is read-only" - found only by running the jar against MySQL; anything that audits must not be read-only. `audit_logs` is not `@TenantId`-filtered, so non-transactional tests must scope assertions by `organisationId`. Role-create API field is `portal` (not `isPortal`), and it must be sent. **Not built**: guardian self-service consent capture through the portal, automated erasure, bulk consent import, per-region export templates, live government connectors.
+
+### Performance appraisal rework (2026-12, V102-V106)
+
+- **One open cycle at a time**; it covers all active and on-leave staff. The MANAGER rating may come only from the reporting manager or an Owner (`ManagerRatingPolicy`). A cycle cannot close while anyone in any campus still needs one; the only exception is a sole Owner nobody can rate.
+- **Groups** (`AppraisalGroup`, linked to designations, "All staff" by default) hold the metrics, weights, targets and raise rules. They replace `/performance/metrics` and `/performance/settings`; the `kpi_settings` table is unused.
+- **Closing freezes** scores, ratings and eligibility into `appraisal_results`; closed cycles are read from there, except the Insights attendance trend, which is live.
+- **Raises** (`SalaryRaiseService`, shared by appraisal raises and the general bulk raise) create a new salary structure version, all or nothing, with staff rows locked. One raise per person per cycle; only an Owner may raise someone not eligible, with a reason. Needs `PAYROLL_MANAGE`.
+- **`STAFF_PERFORMANCE_SELF_VIEW`** (off by default) decides whether staff see their own result; it is checked on the server for every `/performance/me` endpoint.
+
+### Hostel, phase 1 (2027-01-02, V113)
+
+`com.operion.hostel`; design and differences as built in `docs/architecture/hostel-module-design.md`. Off for every school until the
+platform admin switches it on. Switching any module on now also switches on what it needs; switching off is refused while another
+enabled module depends on it. Gotchas: a `HOSTEL` fee category is priced per class but charged only when a bed is allotted, so class-wide
+fee code must skip `FeeCategoryType.isServiceCharge()`. Locks go bed, student, stay. Student exit frees the bed through `StudentExitListener`.
+
+### Learning rework (2026-12 to 2027-01, V112, V114, V115)
+
+- **Teachers record everything**; there are no parent or student logins for now. Quizzes and leaderboards are off by default (`LEARNING_QUIZZES`, `LEARNING_LEADERBOARDS`, enforced on the server). The teacher leaderboard is removed.
+- **Homework**: one call assigns to several sections (`POST /learning/homework/sections` replaces `POST /learning/homework`). Teachers mark each student done, late or not done (`PUT /{id}/checks`) on the homework's own page, `/learning/homework/:id` or `/portal/teaching/homework/:id`.
+- **Syllabus tracker** (topics per class and subject, progress per section), **class diary** (one entry per section, subject and day; print or copy) and a **principal's overview**. Lesson plans, materials and diary entries can link to a topic.
+- **Answer sheet totals** are copied to the marks register only on request (`POST /learning/answer-sheets/schedules/{id}/post-marks`, needs `MARKS_ENTER`) and never overwrite a mark.
+- **Access**: managers, viewers and reviewers are limited to their allowed campuses; a teacher keeps their own sections. Register marks and fee status are blank for callers who cannot mark the subject.
+- **Top bar**: lists follow the selected campus and academic year; the diary and lesson plan calendar follow the date. The teacher portal has no top bar, so nothing is filtered there.
 
 ---
 

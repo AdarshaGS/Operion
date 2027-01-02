@@ -269,7 +269,7 @@ export function AppShell({ subtitle, groups, topbar, override, collapsedKey, gro
 				>
 					{topbar}
 				</Stack>
-				<Box component="main" sx={{ flexGrow: 1, minWidth: 0, p: { xs: 2, md: 3 } }}>
+				<Box component="main" sx={{ "--app-bar-height": `${TOPBAR_HEIGHT}px`, flexGrow: 1, minWidth: 0, p: { xs: 2, md: 3 } }}>
 					<Box sx={{ maxWidth: 1440, mx: "auto" }}>{override ?? <Outlet />}</Box>
 				</Box>
 			</Box>

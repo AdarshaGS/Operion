@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import Alert from "@mui/material/Alert";
 import Button from "@mui/material/Button";
 import Dialog from "@mui/material/Dialog";
@@ -15,7 +15,6 @@ import TableContainer from "@mui/material/TableContainer";
 import TableHead from "@mui/material/TableHead";
 import TableRow from "@mui/material/TableRow";
 import TextField from "@mui/material/TextField";
-import Typography from "@mui/material/Typography";
 import AddIcon from "@mui/icons-material/Add";
 import { ApiError } from "../../api/client";
 import {
@@ -28,10 +27,14 @@ import {
 } from "../../api/learning";
 import { AttachmentField } from "./AttachmentField";
 import { MaterialAction, MaterialSummary } from "./MaterialList";
+import { SyllabusTopicPicker } from "./SyllabusTopicPicker";
+import { TabActions } from "./TabActions";
+import { filterByTopBar } from "./topBarFilter";
 
 /** Class/subject-scoped learning materials (#228) - notes, links and files. */
-export function MaterialsPanel({ scope }: { scope: LearningScope }) {
-	const [items, setItems] = useState<MaterialResponse[]>([]);
+export function MaterialsPanel({ scope, campusId = null, academicYearId = null }: { scope: LearningScope; campusId?: number | null; academicYearId?: number | null }) {
+	const [allItems, setItems] = useState<MaterialResponse[]>([]);
+	const items = useMemo(() => filterByTopBar(allItems, { campusId, academicYearId }), [allItems, campusId, academicYearId]);
 	const [error, setError] = useState<string | null>(null);
 	const [adding, setAdding] = useState(false);
 
@@ -60,14 +63,13 @@ export function MaterialsPanel({ scope }: { scope: LearningScope }) {
 	return (
 		<Paper sx={{ p: 3 }}>
 			<Stack spacing={2}>
-				<Stack direction="row" sx={{ justifyContent: "space-between", alignItems: "center" }}>
-					<Typography variant="h6">Learning materials</Typography>
-					{writableClasses.length > 0 && (
+				{writableClasses.length > 0 && (
+					<TabActions>
 						<Button variant="contained" startIcon={<AddIcon />} onClick={() => setAdding(true)}>
 							Add material
 						</Button>
-					)}
-				</Stack>
+					</TabActions>
+				)}
 				{error && <Alert severity="error" onClose={() => setError(null)}>{error}</Alert>}
 				{items.length === 0 && <Alert severity="info">No materials yet.</Alert>}
 				{items.length > 0 && (
@@ -122,6 +124,7 @@ export function MaterialsPanel({ scope }: { scope: LearningScope }) {
 function AddMaterialDialog({ scope, classes, onClose, onAdded }: { scope: LearningScope; classes: [number, string][]; onClose: () => void; onAdded: () => void }) {
 	const [classId, setClassId] = useState<number | "">(classes[0]?.[0] ?? "");
 	const [subjectId, setSubjectId] = useState<number | "">("");
+	const [topicId, setTopicId] = useState<number | "">("");
 	const [kind, setKind] = useState<MaterialKind>("FILE");
 	const [title, setTitle] = useState("");
 	const [description, setDescription] = useState("");
@@ -142,7 +145,7 @@ function AddMaterialDialog({ scope, classes, onClose, onAdded }: { scope: Learni
 		}
 		setSaving(true);
 		try {
-			await createMaterial({ classId, subjectId: subjectId === "" ? null : subjectId, title, description: description || null, kind, attachmentRef, url: url || null });
+			await createMaterial({ classId, subjectId: subjectId === "" ? null : subjectId, title, description: description || null, kind, attachmentRef, url: url || null, syllabusTopicId: topicId === "" ? null : topicId });
 			onAdded();
 		} catch (err) {
 			setError(err instanceof ApiError ? err.message : "Failed to add material");
@@ -156,17 +159,18 @@ function AddMaterialDialog({ scope, classes, onClose, onAdded }: { scope: Learni
 			<DialogContent>
 				<Stack spacing={2} sx={{ mt: 1 }}>
 					{error && <Alert severity="error">{error}</Alert>}
-					<TextField select required label="Class" value={classId} onChange={(e) => { setClassId(Number(e.target.value)); setSubjectId(""); }}>
+					<TextField select required label="Class" value={classId} onChange={(e) => { setClassId(Number(e.target.value)); setSubjectId(""); setTopicId(""); }}>
 						{classes.map(([id, name]) => (
 							<MenuItem key={id} value={id}>{name}</MenuItem>
 						))}
 					</TextField>
-					<TextField select label="Subject (optional)" value={subjectId} onChange={(e) => setSubjectId(e.target.value === "" ? "" : Number(e.target.value))}>
+					<TextField select label="Subject (optional)" value={subjectId} onChange={(e) => { setSubjectId(e.target.value === "" ? "" : Number(e.target.value)); setTopicId(""); }}>
 						<MenuItem value="">Whole class</MenuItem>
 						{subjects.map((s) => (
 							<MenuItem key={s.id} value={s.id}>{s.name}</MenuItem>
 						))}
 					</TextField>
+					<SyllabusTopicPicker classId={classId} subjectId={subjectId} value={topicId} onChange={setTopicId} />
 					<TextField select label="Type" value={kind} onChange={(e) => setKind(e.target.value as MaterialKind)}>
 						<MenuItem value="FILE">File</MenuItem>
 						<MenuItem value="LINK">Link</MenuItem>

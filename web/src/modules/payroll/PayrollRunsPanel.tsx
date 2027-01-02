@@ -17,6 +17,7 @@ import { Can } from "../../auth/Can";
 import { ApiError } from "../../api/client";
 import { generatePayrollRun, listPayrollRuns, previewPayrollRun, type PayrollRunResponse, type RunPreviewResponse } from "../../api/payroll";
 import type { BulkSalaryStructureState } from "./BulkSalaryStructurePage";
+import { PayrollMenu } from "./PayrollMenu";
 import { SkippedStaffList } from "./SkippedStaffList";
 import { money, monthLabel, runStatusColor } from "./format";
 
@@ -88,26 +89,28 @@ export function PayrollRunsPanel() {
 	return (
 		<Paper sx={{ p: 3 }}>
 			<Stack spacing={2}>
-				<Typography variant="h6">Payroll runs</Typography>
+				<Stack direction="row" sx={{ alignItems: "center", flexWrap: "wrap", gap: 1.5 }}>
+					<Typography variant="h6" sx={{ flexGrow: 1 }}>
+						Payroll runs
+					</Typography>
+					<Can anyOf={["PAYROLL_MANAGE"]}>
+						<Stack component="form" direction="row" onSubmit={handleGenerate} sx={{ alignItems: "center", flexWrap: "wrap", gap: 1.5 }}>
+							<TextField select size="small" label="Month" value={month} onChange={(e) => setMonth(e.target.value)} sx={{ minWidth: 140 }}>
+								{Array.from({ length: 12 }, (_, i) => (
+									<MenuItem key={i + 1} value={String(i + 1)}>
+										{monthLabel(2000, i + 1).replace(" 2000", "")}
+									</MenuItem>
+								))}
+							</TextField>
+							<TextField size="small" label="Year" type="number" value={year} onChange={(e) => setYear(e.target.value)} sx={{ width: 100 }} />
+							<Button type="submit" variant="contained" disabled={submitting}>
+								Generate run
+							</Button>
+						</Stack>
+					</Can>
+					<PayrollMenu onBulkSetup={openBulkSetup} />
+				</Stack>
 				{error && <Alert severity="error">{error}</Alert>}
-				<Can anyOf={["PAYROLL_MANAGE"]}>
-					<Stack component="form" direction="row" spacing={2} onSubmit={handleGenerate} sx={{ flexWrap: "wrap", gap: 2 }}>
-						<TextField select label="Month" value={month} onChange={(e) => setMonth(e.target.value)} sx={{ minWidth: 160 }}>
-							{Array.from({ length: 12 }, (_, i) => (
-								<MenuItem key={i + 1} value={String(i + 1)}>
-									{monthLabel(2000, i + 1).replace(" 2000", "")}
-								</MenuItem>
-							))}
-						</TextField>
-						<TextField label="Year" type="number" value={year} onChange={(e) => setYear(e.target.value)} sx={{ width: 120 }} />
-						<Button type="submit" variant="contained" disabled={submitting}>
-							Generate run
-						</Button>
-						<Button variant="outlined" onClick={openBulkSetup}>
-							Set up for multiple staff
-						</Button>
-					</Stack>
-				</Can>
 				{preview && (
 					<Can anyOf={["PAYROLL_MANAGE"]}>
 						{preview.skippedStaff.length === 0 ? (

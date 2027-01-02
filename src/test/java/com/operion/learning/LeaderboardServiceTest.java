@@ -30,7 +30,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Separate student tracks, reward granting rules and the activity-based teacher board (#231). */
+/** Separate student tracks, reward granting rules (#231). */
 @DataJpaTest
 @Import({ MultiTenancyConfig.class, JpaConfig.class, LeaderboardService.class, QuizService.class, HomeworkService.class, AdmissionFeeGate.class, ModuleAccessService.class })
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
@@ -124,14 +124,11 @@ class LeaderboardServiceTest extends LearningTestBase {
 	}
 
 	@Test
-	void teacherBoardCountsActivityAndIsAdminOnly() {
-		sittingQuiz(1, 1);
-		leaderboardService.grant(ashaTeachesMathsInA, raviEnrollment.getId(), "x", 1, null, Instant.now());
-		var board = leaderboardService.teacherBoard(admin);
-		assertThat(board).hasSize(1);
-		assertThat(board.get(0).quizzesPublished()).isEqualTo(1);
-		assertThat(board.get(0).points()).isEqualTo(LeaderboardService.POINTS_QUIZ);
-		assertThat(board.get(0).rank()).isEqualTo(1);
-		assertThatThrownBy(() -> leaderboardService.teacherBoard(ashaTeachesMathsInA)).isInstanceOf(AuthorizationDeniedException.class);
+	void managerLimitedToAnotherCampusCannotGrantToASectionOutsideTheLimit() {
+		var elsewhere = new LearningActor(20L, admin.personId(), true, true, true, List.of(), java.util.Set.of(sectionB.getId()));
+		assertThatThrownBy(() -> leaderboardService.grant(elsewhere, sitaEnrollment.getId(), "Helpful", 5, null, Instant.now()))
+				.isInstanceOf(AuthorizationDeniedException.class);
+		var allowed = new LearningActor(21L, admin.personId(), true, true, true, List.of(), java.util.Set.of(sectionA.getId()));
+		assertThat(leaderboardService.grant(allowed, sitaEnrollment.getId(), "Helpful", 5, null, Instant.now())).isNotNull();
 	}
 }

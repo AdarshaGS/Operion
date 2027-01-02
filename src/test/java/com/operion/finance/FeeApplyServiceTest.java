@@ -100,6 +100,7 @@ class FeeApplyServiceTest {
 	@Autowired private InvoiceRepository invoiceRepository;
 	@Autowired private FeeStructureRepository structureRepository;
 	@Autowired private FeeStructureGroupRepository groupRepository;
+	@Autowired private FeeChargeService chargeService;
 
 	private Organisation organisation;
 	private AcademicYear year;
@@ -345,6 +346,27 @@ class FeeApplyServiceTest {
 		assertThatThrownBy(() -> apply(bus, "EVERYONE", null, null, false)).isInstanceOf(InvalidRequestException.class);
 		assertThatThrownBy(() -> apply(bus, "CLASS", List.of(classA.getId()), null, false)).isInstanceOf(InvalidRequestException.class);
 		assertThatThrownBy(() -> apply(bus, "STUDENT", null, List.of(a1.getStudent().getId()), false)).isInstanceOf(InvalidRequestException.class);
+	}
+
+	@Test
+	void aHostelFeeIsPricedForTheClassButChargesNobody() {
+		FeeCategory bed = feeService.createCategory("HOSTELFEE", "Hostel Fee", null, FeeCategoryType.HOSTEL);
+		assertThatThrownBy(() -> apply(bed, "STUDENT", null, List.of(a1.getStudent().getId()), false)).isInstanceOf(InvalidRequestException.class)
+				.hasMessageContaining("hostel bed allotment");
+		long assignmentsBefore = assignmentRepository.count();
+		long invoicesBefore = invoiceRepository.count();
+
+		assertThat(apply(bed, "CLASS", List.of(classA.getId()), null, true).studentsToCharge()).isZero();
+		var applied = apply(bed, "CLASS", List.of(classA.getId()), null, false);
+		assertThat(applied.classes()).extracting(FeeApplyService.ClassResult::status).containsExactly("NEW");
+		assertThat(apply(bed, "EVERYONE", null, null, false).studentsToCharge()).isZero();
+
+		assertThat(assignmentRepository.count()).isEqualTo(assignmentsBefore);
+		assertThat(invoiceRepository.count()).isEqualTo(invoicesBefore);
+		assertThat(structureRepository.findAll()).filteredOn(l -> l.getFeeCategory().getId().equals(bed.getId()))
+				.isNotEmpty().allMatch(l -> l.getAppliesTo() == null);
+		// Nor is a student who joins later.
+		assertThat(chargeService.classWideLines(year, classA)).noneMatch(l -> l.getFeeCategory().getId().equals(bed.getId()));
 	}
 
 	@Test

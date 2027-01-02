@@ -1,7 +1,10 @@
 import type { KpiMetricConfig, KpiUnit } from "../../api/performance";
 
 export function isoDate(date: Date): string {
-	return date.toISOString().slice(0, 10);
+	// Local calendar day: toISOString is UTC and gives yesterday early in the morning in India.
+	const month = String(date.getMonth() + 1).padStart(2, "0");
+	const day = String(date.getDate()).padStart(2, "0");
+	return `${date.getFullYear()}-${month}-${day}`;
 }
 
 export function defaultFrom(): string {
@@ -26,5 +29,13 @@ export function targetLabel(metric: KpiMetricConfig): string {
 	if (metric.kind === "OUTCOME") {
 		return "vs previous period";
 	}
-	return metric.unit === "PERCENT" ? `target ${metric.target}%` : `target ${metric.target} / 30 days`;
+	return `target ${targetValue(metric)}`;
+}
+
+/** The target alone, for a column headed Target. */
+export function targetValue(metric: KpiMetricConfig): string {
+	if (metric.kind === "OUTCOME") {
+		return "Previous period";
+	}
+	return metric.unit === "PERCENT" ? `${metric.target}%` : `${metric.target} / 30 days`;
 }

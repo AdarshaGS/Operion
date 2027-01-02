@@ -118,4 +118,22 @@ describe("CompactFilterBar", () => {
 		fireEvent.click(button);
 		expect(screen.getByLabelText("Status")).toBeInTheDocument();
 	});
+
+	it("has no Filters button when there are no filter controls", () => {
+		render(<CompactFilterBar iconOnly searchValue="" onSearchChange={() => {}} searchLabel="Search students" activeFilters={[]} />);
+		expect(screen.getByRole("button", { name: "Search students" })).toBeInTheDocument();
+		expect(screen.queryByRole("button", { name: "Filters" })).not.toBeInTheDocument();
+	});
+
+	it("inlineFilters: the filter icon expands the controls in the row, without a popover, and folds them back", () => {
+		renderBar({ iconOnly: true, inlineFilters: true });
+		const button = screen.getByRole("button", { name: "Filters" });
+		expect(screen.queryByLabelText("Status")).not.toBeInTheDocument();
+		fireEvent.click(button);
+		expect(screen.getByLabelText("Status")).toBeInTheDocument();
+		expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+		expect(button).toHaveAttribute("aria-expanded", "true");
+		fireEvent.click(button);
+		expect(screen.queryByLabelText("Status")).not.toBeInTheDocument();
+	});
 });

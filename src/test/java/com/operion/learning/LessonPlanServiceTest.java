@@ -26,6 +26,7 @@ class LessonPlanServiceTest extends LearningTestBase {
 
 	@Autowired private LessonPlanService planService;
 	@Autowired private LessonPlanRepository planRepository;
+	@Autowired private SyllabusTopicRepository topicRepository;
 
 	private LessonPlan draft() {
 		return planService.create(ashaTeachesMathsInA, sectionA.getId(), maths.getId(), DAY, "Fractions", "obj", "act", null);
@@ -82,5 +83,80 @@ class LessonPlanServiceTest extends LearningTestBase {
 	void teacherCannotPlanForASectionTheyDoNotTeach() {
 		assertThatThrownBy(() -> planService.create(ashaTeachesMathsInA, sectionB.getId(), maths.getId(), DAY, "X", null, null, null))
 				.isInstanceOf(AuthorizationDeniedException.class);
+	}
+
+	private SyllabusTopic topic(com.operion.academic.SchoolClass forClass, com.operion.academic.Subject subject, String title) {
+		return topicRepository.save(new SyllabusTopic(forClass, subject, "Ch", title, 1, null));
+	}
+
+	@Test
+	void planLinksOnlyToAnActiveTopicOfItsClassAndSubject() {
+		SyllabusTopic mathsTopic = topic(schoolClass, maths, "Adding");
+		SyllabusTopic scienceTopic = topic(schoolClass, science, "Plants");
+		SyllabusTopic archived = topic(schoolClass, maths, "Old");
+		archived.archive();
+		topicRepository.save(archived);
+
+		LessonPlan plan = planService.create(ashaTeachesMathsInA, sectionA.getId(), maths.getId(), DAY, "Fractions", null, null, null,
+				mathsTopic.getId());
+		assertThat(plan.getSyllabusTopic().getId()).isEqualTo(mathsTopic.getId());
+		assertThatThrownBy(() -> planService.create(ashaTeachesMathsInA, sectionA.getId(), maths.getId(), DAY, "X", null, null, null,
+				scienceTopic.getId())).isInstanceOf(InvalidRequestException.class);
+		assertThatThrownBy(() -> planService.create(ashaTeachesMathsInA, sectionA.getId(), maths.getId(), DAY, "X", null, null, null,
+				archived.getId())).isInstanceOf(InvalidRequestException.class);
+		assertThatThrownBy(() -> planService.create(ashaTeachesMathsInA, sectionA.getId(), maths.getId(), DAY, "X", null, null, null, 99999L))
+				.isInstanceOf(InvalidRequestException.class);
+
+		// The topic is archived later: the unchanged link stays savable, a switch to it does not, and clearing works.
+		mathsTopic.archive();
+		topicRepository.save(mathsTopic);
+		planService.edit(ashaTeachesMathsInA, plan.getId(), DAY, "Fractions v2", null, null, null, mathsTopic.getId());
+		assertThat(planRepository.findById(plan.getId()).orElseThrow().getSyllabusTopic().getId()).isEqualTo(mathsTopic.getId());
+		planService.edit(ashaTeachesMathsInA, plan.getId(), DAY, "Fractions v3", null, null, null);
+		assertThat(planRepository.findById(plan.getId()).orElseThrow().getSyllabusTopic().getId()).isEqualTo(mathsTopic.getId());
+		planService.edit(ashaTeachesMathsInA, plan.getId(), DAY, "Fractions v4", null, null, null, null);
+		assertThat(planRepository.findById(plan.getId()).orElseThrow().getSyllabusTopic()).isNull();
+	}
+
+	@Test
+	void copyMakesADraftForTheCallerAndKeepsTheTopicOnlyWithinTheClass() {
+		SyllabusTopic mathsTopic = topic(schoolClass, maths, "Adding");
+		LessonPlan source = planService.create(admin, sectionA.getId(), maths.getId(), DAY, "Fractions", "obj", "act", "res", mathsTopic.getId());
+		planService.submit(admin, source.getId());
+		planService.approve(reviewer, source.getId(), "ok");
+		LearningActor mathsInBoth = new LearningActor(7L, asha.getId(), false, false, false, java.util.List.of(
+				new LearningActor.Teaching(sectionA.getId(), maths.getId()), new LearningActor.Teaching(sectionB.getId(), maths.getId())));
+
+		LessonPlan sameClass = planService.copy(mathsInBoth, source.getId(), sectionB.getId(), DAY.plusDays(7));
+		assertThat(sameClass.getId()).isNotEqualTo(source.getId());
+		assertThat(sameClass.getStatus()).isEqualTo(LessonPlanStatus.DRAFT);
+		assertThat(sameClass.getAuthor().getId()).isEqualTo(asha.getId());
+		assertThat(sameClass.getSection().getId()).isEqualTo(sectionB.getId());
+		assertThat(sameClass.getPlanDate()).isEqualTo(DAY.plusDays(7));
+		assertThat(sameClass.getTitle()).isEqualTo("Fractions");
+		assertThat(sameClass.getResources()).isEqualTo("res");
+		assertThat(sameClass.getSyllabusTopic().getId()).isEqualTo(mathsTopic.getId());
+
+		com.operion.academic.SchoolClass other = schoolClassRepository.save(new com.operion.academic.SchoolClass(year,
+				schoolClass.getCampus(), gradeLevelRepository.save(new com.operion.academic.GradeLevel("Grade 6", 6, null)), null));
+		com.operion.academic.Section otherSection = sectionRepository.save(new com.operion.academic.Section(other, "A", 40, null));
+		LessonPlan otherClass = planService.copy(admin, source.getId(), otherSection.getId(), DAY);
+		assertThat(otherClass.getSyllabusTopic()).isNull();
+		assertThat(otherClass.getSubject().getId()).isEqualTo(maths.getId());
+		assertThat(otherClass.getStatus()).isEqualTo(LessonPlanStatus.DRAFT);
+	}
+
+	@Test
+	void copyNeedsAVisibleSourceAndAWritableTarget() {
+		LessonPlan draftOfAsha = draft();
+		// Another teacher cannot see Asha's draft, and Asha cannot write section B.
+		assertThatThrownBy(() -> planService.copy(balaTeachesScienceInB, draftOfAsha.getId(), sectionB.getId(), DAY))
+				.isInstanceOf(IllegalArgumentException.class);
+		assertThatThrownBy(() -> planService.copy(ashaTeachesMathsInA, draftOfAsha.getId(), sectionB.getId(), DAY))
+				.isInstanceOf(AuthorizationDeniedException.class);
+		assertThat(planService.copy(ashaTeachesMathsInA, draftOfAsha.getId(), sectionA.getId(), DAY.plusDays(1)).getStatus())
+				.isEqualTo(LessonPlanStatus.DRAFT);
+		assertThatThrownBy(() -> planService.copy(ashaTeachesMathsInA, draftOfAsha.getId(), sectionA.getId(), null))
+				.isInstanceOf(InvalidRequestException.class);
 	}
 }

@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as AuthContext from "../../auth/AuthContext";
@@ -23,6 +23,7 @@ vi.mock("../../api/librarySettings", () => ({
 	updateLibrarySettings: vi.fn(),
 }));
 
+import { updateLibrarySettings } from "../../api/librarySettings";
 import { BooksPanel } from "./BooksPanel";
 import { LibrarySettingsPanel } from "./LibrarySettingsPanel";
 
@@ -63,16 +64,40 @@ describe("BooksPanel permissions", () => {
 });
 
 describe("LibrarySettingsPanel permissions", () => {
-	it("shows Save with LIBRARY_BORROW_MANAGE", async () => {
+	it("shows readable rules, and Edit saves in the same card, with LIBRARY_BORROW_MANAGE", async () => {
 		grant("LIBRARY_BORROW_MANAGE");
+		vi.mocked(updateLibrarySettings).mockImplementation(async (request) => request);
 		render(<LibrarySettingsPanel />);
-		expect(await screen.findByRole("button", { name: "Save" })).toBeInTheDocument();
+		expect(await screen.findByText("2 books at a time, for 14 days")).toBeInTheDocument();
+		expect(screen.getByText("₹1 per day")).toBeInTheDocument();
+		expect(screen.queryByRole("spinbutton")).not.toBeInTheDocument();
+
+		fireEvent.click(screen.getByRole("button", { name: "Edit borrowing rules" }));
+		fireEvent.change(screen.getByLabelText("Max books - student"), { target: { value: "4" } });
+		fireEvent.click(screen.getByRole("button", { name: "Save" }));
+		expect(await screen.findByText("4 books at a time, for 14 days")).toBeInTheDocument();
+		expect(updateLibrarySettings).toHaveBeenCalledWith({ ...SETTINGS, maxLoansStudent: 4 });
+		expect(screen.queryByRole("spinbutton")).not.toBeInTheDocument();
 	});
 
-	it("hides Save without it", async () => {
+	it("keeps the form open with the error when saving fails, and Cancel brings back the old rules", async () => {
+		grant("LIBRARY_BORROW_MANAGE");
+		vi.mocked(updateLibrarySettings).mockRejectedValue(new Error("offline"));
+		render(<LibrarySettingsPanel />);
+		fireEvent.click(await screen.findByRole("button", { name: "Edit borrowing rules" }));
+		fireEvent.change(screen.getByLabelText("Max books - student"), { target: { value: "4" } });
+		fireEvent.click(screen.getByRole("button", { name: "Save" }));
+		expect(await screen.findByText("Failed to save library settings")).toBeInTheDocument();
+		expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+		expect(screen.getByLabelText("Max books - student")).toHaveValue(4);
+		fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+		expect(screen.getByText("2 books at a time, for 14 days")).toBeInTheDocument();
+	});
+
+	it("hides Edit without it", async () => {
 		grant("LIBRARY_VIEW");
 		render(<LibrarySettingsPanel />);
-		await screen.findByLabelText(/Overdue fine per day/);
-		expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
+		await screen.findByText("Overdue fine");
+		expect(screen.queryByRole("button", { name: "Edit borrowing rules" })).not.toBeInTheDocument();
 	});
 });

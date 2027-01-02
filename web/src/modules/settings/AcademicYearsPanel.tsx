@@ -29,6 +29,7 @@ import {
 	type AcademicYearResponse,
 	type RolloverReport,
 } from "../../api/academicYears";
+import { notifyAcademicYearsChanged } from "../../layout/selectedAcademicYear";
 import { useSuccessStamp } from "../../components/SuccessStampProvider";
 import { NewYearSetupDialog } from "./NewYearSetupDialog";
 import { AcademicTermsDialog } from "./AcademicTermsDialog";
@@ -63,6 +64,7 @@ export function AcademicYearsPanel() {
 			await markAcademicYearCurrent(id);
 			successStamp.show("Academic year set as current");
 			refresh();
+			notifyAcademicYearsChanged();
 		} catch (err) {
 			setError(err instanceof ApiError ? err.message : "Failed to mark academic year current");
 		}
@@ -72,6 +74,7 @@ export function AcademicYearsPanel() {
 		try {
 			await closeAcademicYear(id);
 			refresh();
+			notifyAcademicYearsChanged();
 		} catch (err) {
 			setError(err instanceof ApiError ? err.message : "Failed to close academic year");
 		}
@@ -87,6 +90,7 @@ export function AcademicYearsPanel() {
 			setEndDate("");
 			setDialogOpen(false);
 			refresh();
+			notifyAcademicYearsChanged();
 			setSetupYear(created);
 		} catch (err) {
 			setError(err instanceof ApiError ? err.message : "Failed to create academic year");

@@ -3,7 +3,10 @@ package com.operion.hr;
 import com.operion.common.InvalidRequestException;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import com.operion.attendance.AttendanceStatus;
 import com.operion.attendance.StaffAttendance;
@@ -180,6 +183,111 @@ public class HrService {
 				"designationId", designation.getId());
 		auditLogService.record("StaffProfile", staffProfile.getId(), "TRANSFER", before, after);
 		return saved;
+	}
+
+	/** Full replacement of a staff member's job details. Code, type, joining date and manager are corrected in place; a change of
+	 * campus, department or designation needs an effective date and goes through {@link #transfer} so the history is kept.
+	 * One transaction: if the transfer part is refused, nothing else is saved. */
+	@Transactional
+	public StaffProfile updateJobDetails(StaffProfile requested, String employeeCode, EmploymentType employmentType,
+			LocalDate dateOfJoining, Long reportingManagerId, Campus campus, Department department, Designation designation,
+			LocalDate effectiveDate) {
+		String code = employeeCode == null ? "" : employeeCode.trim();
+		if (code.isEmpty()) {
+			throw new InvalidRequestException("employeeCode is required");
+		}
+		if (code.length() > 30) {
+			throw new InvalidRequestException("employeeCode can be at most 30 characters");
+		}
+		if (employmentType == null) {
+			throw new InvalidRequestException("employmentType is required");
+		}
+		if (designation == null) {
+			throw new InvalidRequestException("designationId is required");
+		}
+		if (dateOfJoining == null) {
+			throw new InvalidRequestException("A date of joining is required");
+		}
+		StaffProfile locked = lockStaffProfile(requested);
+		Long id = locked.getId();
+		staffProfileRepository.findByEmployeeCode(code).filter(other -> !other.getId().equals(id)).ifPresent(other -> {
+			throw new IllegalStateException("A staff member with the employee code " + code + " already exists");
+		});
+
+		StaffProfile manager = null;
+		if (reportingManagerId != null) {
+			if (reportingManagerId.equals(id)) {
+				throw new InvalidRequestException("A staff member cannot report to themselves");
+			}
+			manager = staffProfileRepository.findById(reportingManagerId)
+					.orElseThrow(() -> new IllegalArgumentException("No staff profile with id " + reportingManagerId));
+			Set<Long> visited = new HashSet<>();
+			for (StaffProfile up = manager; up != null && visited.add(up.getId()); up = up.getReportingManager()) {
+				if (up.getId().equals(id)) {
+					throw new InvalidRequestException("That reporting manager already reports (directly or indirectly) to this staff member");
+				}
+			}
+		}
+
+		LocalDate oldJoining = locked.getDateOfJoining();
+		boolean joiningChanged = !dateOfJoining.equals(oldJoining);
+		if (joiningChanged) {
+			requireValidDateOfJoining(dateOfJoining, LocalDate.now());
+			if (locked.getDateOfLeaving() != null && dateOfJoining.isAfter(locked.getDateOfLeaving())) {
+				throw new InvalidRequestException("The date of joining cannot be after the date of leaving (" + locked.getDateOfLeaving() + ")");
+			}
+		}
+
+		boolean placementChanged = !sameId(locked.getCampus() == null ? null : locked.getCampus().getId(), campus == null ? null : campus.getId())
+				|| !sameId(locked.getDepartment() == null ? null : locked.getDepartment().getId(), department == null ? null : department.getId())
+				|| !sameId(locked.getDesignation().getId(), designation.getId());
+		if (placementChanged && effectiveDate == null) {
+			throw new InvalidRequestException("An effective date is required to change the campus, department or designation");
+		}
+
+		StaffAssignment toMove = null;
+		if (joiningChanged) {
+			List<StaffAssignment> history = staffAssignmentRepository.findByStaffProfileIdOrderByStartDateDesc(id);
+			if (!history.isEmpty()) {
+				StaffAssignment earliest = history.get(history.size() - 1);
+				if (earliest.getStartDate().equals(oldJoining)) {
+					if (earliest.getEndDate() != null && dateOfJoining.isAfter(earliest.getEndDate())) {
+						throw new InvalidRequestException("The date of joining cannot be after the end of the first assignment (" + earliest.getEndDate() + ")");
+					}
+					toMove = earliest;
+				}
+				else if (dateOfJoining.isAfter(earliest.getStartDate())) {
+					throw new InvalidRequestException("The date of joining cannot be after the first assignment started (" + earliest.getStartDate() + ")");
+				}
+			}
+		}
+
+		Map<String, Object> before = jobDetailsSnapshot(locked.getEmployeeCode(), locked.getEmploymentType(), locked.getDateOfJoining(),
+				locked.getReportingManager() == null ? null : locked.getReportingManager().getId());
+		Map<String, Object> after = jobDetailsSnapshot(code, employmentType, dateOfJoining, reportingManagerId);
+
+		locked.updateJobDetails(code, employmentType, dateOfJoining, manager);
+		StaffProfile saved = staffProfileRepository.save(locked);
+		if (toMove != null) {
+			toMove.moveStartDate(dateOfJoining);
+			staffAssignmentRepository.save(toMove);
+		}
+		if (!before.equals(after)) {
+			auditLogService.record("StaffProfile", id, "JOB_DETAILS_UPDATE", before, after);
+		}
+		if (placementChanged) {
+			saved = transfer(saved, campus, department, designation, effectiveDate);
+		}
+		return saved;
+	}
+
+	private static boolean sameId(Long a, Long b) {
+		return a == null ? b == null : a.equals(b);
+	}
+
+	private static Map<String, Object> jobDetailsSnapshot(String code, EmploymentType type, LocalDate joining, Long managerId) {
+		return Map.of("employeeCode", code, "employmentType", type.name(), "dateOfJoining", joining.toString(),
+				"reportingManagerId", managerId == null ? "" : managerId);
 	}
 
 	/** Also flips the master status - RESIGNATION/RETIREMENT/CONTRACT_END map to RESIGNED,

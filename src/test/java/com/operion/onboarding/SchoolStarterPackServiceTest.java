@@ -160,7 +160,7 @@ class SchoolStarterPackServiceTest {
 
 		verify(templateService).apply(EnumSet.of(AppModule.HR, AppModule.LIBRARY, AppModule.LEARNING, AppModule.TRANSPORT, AppModule.MESSAGING,
 				AppModule.INVENTORY, AppModule.PURCHASE, AppModule.SALES, AppModule.REPORTS, AppModule.PAYROLL, AppModule.COMPLIANCE,
-				AppModule.PERFORMANCE), null);
+				AppModule.PERFORMANCE, AppModule.HOSTEL), null);
 		assertThat(moduleAccessService.history(organisation.getId())).hasSize(1);
 	}
 

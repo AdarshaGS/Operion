@@ -21,6 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
 class LearningMaterialServiceTest extends LearningTestBase {
 
 	@Autowired private LearningMaterialService materialService;
+	@Autowired private SyllabusTopicRepository topicRepository;
 
 	@Test
 	void kindsAreValidatedAndIrrelevantFieldsDropped() {
@@ -57,5 +58,27 @@ class LearningMaterialServiceTest extends LearningTestBase {
 		assertThat(materialService.forChild(raviEnrollment)).extracting(LearningMaterial::getId).containsExactly(keep.getId());
 		assertThat(materialService.list(admin, null)).hasSize(2);
 		assertThat(materialService.list(ashaTeachesMathsInA, null)).hasSize(2);
+	}
+
+	@Test
+	void materialLinksOnlyToAnActiveTopicOfItsClassAndSubject() {
+		SyllabusTopic mathsTopic = topicRepository.save(new SyllabusTopic(schoolClass, maths, "Ch", "Adding", 1, null));
+		SyllabusTopic scienceTopic = topicRepository.save(new SyllabusTopic(schoolClass, science, "Ch", "Plants", 1, null));
+		SyllabusTopic archived = new SyllabusTopic(schoolClass, maths, "Ch", "Old", 2, null);
+		archived.archive();
+		topicRepository.save(archived);
+
+		LearningMaterial linked = materialService.add(admin, schoolClass.getId(), maths.getId(), "Notes", "body", MaterialKind.NOTE,
+				null, null, mathsTopic.getId());
+		assertThat(linked.getSyllabusTopic().getId()).isEqualTo(mathsTopic.getId());
+		assertThat(materialService.add(admin, schoolClass.getId(), maths.getId(), "Plain", "body", MaterialKind.NOTE, null, null)
+				.getSyllabusTopic()).isNull();
+		assertThatThrownBy(() -> materialService.add(admin, schoolClass.getId(), maths.getId(), "X", "body", MaterialKind.NOTE, null,
+				null, scienceTopic.getId())).isInstanceOf(InvalidRequestException.class);
+		assertThatThrownBy(() -> materialService.add(admin, schoolClass.getId(), maths.getId(), "X", "body", MaterialKind.NOTE, null,
+				null, archived.getId())).isInstanceOf(InvalidRequestException.class);
+		// A class-wide material has no subject, so it cannot carry a subject's topic.
+		assertThatThrownBy(() -> materialService.add(admin, schoolClass.getId(), null, "X", "body", MaterialKind.NOTE, null, null,
+				mathsTopic.getId())).isInstanceOf(InvalidRequestException.class);
 	}
 }

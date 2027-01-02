@@ -38,6 +38,7 @@ vi.mock("../../api/staffProfiles", () => ({
 vi.mock("../../api/persons", () => ({
 	GENDER_OPTIONS: ["Male", "Female", "Other"],
 	updatePerson: vi.fn(),
+	listPersons: vi.fn().mockResolvedValue([]),
 	getPerson: vi.fn().mockResolvedValue({ id: 7, firstName: "Ravi", lastName: "Menon", email: null, phone: null, status: "ACTIVE" }),
 }));
 vi.mock("../../api/academicYears", () => ({ listAcademicYears: vi.fn().mockResolvedValue([]) }));

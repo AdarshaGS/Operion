@@ -1,4 +1,5 @@
 import { render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as AuthContext from "../../auth/AuthContext";
 import * as payrollApi from "../../api/payroll";
@@ -31,7 +32,7 @@ describe("PayrollReportsPanel bank file gating", () => {
 	it("shows the bank file button and missing names with both permissions on a finalized run", async () => {
 		grant("PAYROLL_VIEW", "PAYROLL_MANAGE", "HR_PAYROLL_VIEW");
 		withRun("FINALIZED");
-		render(<PayrollReportsPanel />);
+		render(<PayrollReportsPanel />, { wrapper: MemoryRouter });
 		expect(await screen.findByRole("button", { name: "Download bank transfer file" })).toBeInTheDocument();
 		expect(await screen.findByText(/Ravi \(E2\)/)).toBeInTheDocument();
 	});
@@ -39,7 +40,7 @@ describe("PayrollReportsPanel bank file gating", () => {
 	it("hides it without HR_PAYROLL_VIEW and never requests the preview", async () => {
 		grant("PAYROLL_VIEW", "PAYROLL_MANAGE");
 		withRun("FINALIZED");
-		render(<PayrollReportsPanel />);
+		render(<PayrollReportsPanel />, { wrapper: MemoryRouter });
 		expect(await screen.findByRole("button", { name: "Download salary register" })).toBeInTheDocument();
 		await waitFor(() => expect(reportsApi.getComponentSummary).toHaveBeenCalled());
 		expect(screen.queryByRole("button", { name: "Download bank transfer file" })).not.toBeInTheDocument();
@@ -49,7 +50,7 @@ describe("PayrollReportsPanel bank file gating", () => {
 	it("hides it for a non-finalized run", async () => {
 		grant("PAYROLL_VIEW", "PAYROLL_MANAGE", "HR_PAYROLL_VIEW");
 		withRun("DRAFT");
-		render(<PayrollReportsPanel />);
+		render(<PayrollReportsPanel />, { wrapper: MemoryRouter });
 		expect(await screen.findByRole("button", { name: "Download salary register" })).toBeInTheDocument();
 		expect(screen.queryByRole("button", { name: "Download bank transfer file" })).not.toBeInTheDocument();
 	});

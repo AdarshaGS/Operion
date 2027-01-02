@@ -18,6 +18,7 @@ const list: PriceListResponse = {
 		{ code: "STAFF", name: "Staff", description: null, core: false, pricePerStudentPerYear: 15, sortOrder: 2, modules: [mod("HR", "HR")] },
 	],
 	discountSlabs: [{ minStudents: 2000, discountPercent: 10 }],
+	availableModules: [mod("DASHBOARD", "Dashboard"), mod("HR", "HR")],
 };
 
 function renderEditor(current: PriceListResponse, onPublished = vi.fn()) {
@@ -56,6 +57,15 @@ describe("PriceListEditor", () => {
 		fireEvent.click(screen.getByRole("option", { name: /HR/ }));
 		expect(screen.getByRole("button", { name: "Publish", hidden: true })).toBeDisabled();
 		expect(screen.getByText(/Not assigned: HR/)).toBeInTheDocument();
+	});
+
+	it("offers a module added since the list was published", () => {
+		renderEditor({ ...list, availableModules: [...list.availableModules, mod("HOSTEL", "Hostel")] });
+		expect(screen.getByText(/Not assigned: Hostel/)).toBeInTheDocument();
+		fireEvent.mouseDown(screen.getAllByLabelText("Modules in this pack")[1]);
+		fireEvent.click(screen.getByRole("option", { name: /Hostel/ }));
+		expect(screen.queryByText(/Not assigned/)).not.toBeInTheDocument();
+		expect(screen.getByRole("button", { name: "Publish", hidden: true })).toBeEnabled();
 	});
 
 	it("sends the new version request after confirming", async () => {

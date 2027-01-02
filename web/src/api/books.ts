@@ -37,8 +37,14 @@ export function updateBook(id: number, request: UpdateBookRequest): Promise<Book
 	return api.put<BookResponse>(`/api/v1/library/books/${id}`, request);
 }
 
-export function listBooks(): Promise<BookResponse[]> {
-	return api.get<BookResponse[]>("/api/v1/library/books");
+/** Active titles: those with a copy at one campus, or (null) all of them. */
+export function listBooks(campusId: number | null = null): Promise<BookResponse[]> {
+	return api.get<BookResponse[]>(`/api/v1/library/books${campusId === null ? "" : `?campusId=${campusId}`}`);
+}
+
+/** Books with a copy that can be issued now, at one campus or (null) at any. */
+export function listAvailableBooks(campusId: number | null): Promise<BookResponse[]> {
+	return api.get<BookResponse[]>(`/api/v1/library/books?availableOnly=true${campusId === null ? "" : `&campusId=${campusId}`}`);
 }
 
 export interface AddBookCopyRequest {
@@ -68,16 +74,4 @@ export function listBookCopies(bookId: number): Promise<BookCopyResponse[]> {
 
 export function updateCopyShelfLocation(bookId: number, copyId: number, shelfLocation: string | null): Promise<BookCopyResponse> {
 	return api.put<BookCopyResponse>(`/api/v1/library/books/${bookId}/copies/${copyId}/shelf-location`, { shelfLocation });
-}
-
-export interface LibraryStatusSummaryResponse {
-	available: number;
-	issued: number;
-	overdue: number;
-	lost: number;
-	damaged: number;
-}
-
-export function getLibrarySummary(): Promise<LibraryStatusSummaryResponse> {
-	return api.get<LibraryStatusSummaryResponse>("/api/v1/library/summary");
 }

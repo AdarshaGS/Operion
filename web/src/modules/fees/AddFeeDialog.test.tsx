@@ -22,9 +22,13 @@ vi.mock("../../api/feeCategories", () => ({
 		Promise.resolve([
 			{ id: 1, code: "TUI", name: "Tuition", status: "ACTIVE", categoryType: "TUITION", requiredAtAdmission: false },
 			{ id: 2, code: "BUS", name: "Bus", status: "ACTIVE", categoryType: "TRANSPORT", requiredAtAdmission: false },
+			{ id: 9, code: "HOSTEL", name: "Hostel", status: "ACTIVE", categoryType: "HOSTEL", requiredAtAdmission: false },
 			{ id: 3, code: "OLD", name: "Retired", status: "INACTIVE", categoryType: "OTHER", requiredAtAdmission: false },
 		]),
 }));
+
+const auth = vi.hoisted(() => ({ hostel: true }));
+vi.mock("../../auth/AuthContext", () => ({ useAuth: () => ({ isModuleEnabled: (m: string) => m === "HOSTEL" && auth.hostel }) }));
 
 import { setSelectedCampusId } from "../../layout/selectedCampus";
 import { AddFeeDialog } from "./AddFeeDialog";
@@ -59,6 +63,7 @@ const next = () => fireEvent.click(screen.getByRole("button", { name: "Next" }))
 describe("AddFeeDialog", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+		auth.hostel = true;
 		setSelectedCampusId(null);
 		mocks.applyFee.mockImplementation((req: { dryRun: boolean }) => Promise.resolve(summary({ dryRun: req.dryRun })));
 		mocks.searchStudents.mockResolvedValue({ content: [{ id: 901, firstName: "Asha", lastName: "Rao", studentId: "S-901" }] });
@@ -68,12 +73,30 @@ describe("AddFeeDialog", () => {
 		expect(splitInstallments(100, ["a", "b", "c"]).map((i) => i.amount)).toEqual([33.33, 33.33, 33.34]);
 	});
 
-	it("lists active non-transport fees only", async () => {
+	it("lists active fees, without transport, and without hostel when that module is off", async () => {
+		auth.hostel = false;
 		render(<AddFeeDialog academicYearId={5} onClose={onClose} onApplied={onApplied} />);
 		fireEvent.mouseDown(screen.getByRole("combobox", { name: "Fee" }));
 		expect(await screen.findByRole("option", { name: "Tuition" })).toBeInTheDocument();
 		expect(screen.queryByRole("option", { name: "Bus" })).toBeNull();
+		expect(screen.queryByRole("option", { name: "Hostel" })).toBeNull();
 		expect(screen.queryByRole("option", { name: "Retired" })).toBeNull();
+	});
+
+	it("prices a hostel fee for classes, saying that no one is charged", async () => {
+		mocks.applyFee.mockResolvedValue(summary({ studentsToCharge: 0, alreadyCharged: 0, totalAmount: 0 }));
+		render(<AddFeeDialog academicYearId={5} onClose={onClose} onApplied={onApplied} />);
+		fireEvent.click(screen.getByRole("radio", { name: "Student" }));
+		await pickOption("Fee", "Hostel");
+		expect(screen.queryByRole("radio", { name: "Student" })).toBeNull();
+		expect(screen.getByText(/Only students given a bed are charged/)).toBeInTheDocument();
+		fireEvent.change(screen.getByLabelText(/^Total amount/), { target: { value: "5000" } });
+		fireEvent.change(screen.getByLabelText(/^Due date/), { target: { value: "2026-07-01" } });
+		next();
+		expect(await screen.findByText(/set at ₹5,000 for 1 class\. No one is charged now/)).toBeInTheDocument();
+		fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+		await waitFor(() => expect(onClose).toHaveBeenCalled());
+		expect(mocks.applyFee).toHaveBeenLastCalledWith(expect.objectContaining({ feeCategoryId: 9, appliesTo: "EVERYONE", dryRun: false }));
 	});
 
 	it("shows the helper text per audience, naming all campuses for Everyone", async () => {

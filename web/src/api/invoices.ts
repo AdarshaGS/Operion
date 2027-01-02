@@ -11,6 +11,9 @@ export interface InvoiceResponse {
 	outstanding: number;
 	dueDate: string;
 	status: string;
+	/** What the invoice is for, e.g. "Tuition Fee". */
+	feeCategoryName: string;
+	feeCategoryType: string;
 }
 
 export function generateInvoice(assignmentId: number, feeStructureInstallmentId: number): Promise<InvoiceResponse> {

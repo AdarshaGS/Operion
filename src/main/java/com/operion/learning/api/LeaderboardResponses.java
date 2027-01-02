@@ -22,15 +22,6 @@ public final class LeaderboardResponses {
 		}
 	}
 
-	public record TeacherEntryResponse(int rank, String teacherName, int points, int homeworkAssigned, int quizzesPublished,
-			int materialsShared, int lessonPlansApproved, int sheetsReleased) {
-
-		public static TeacherEntryResponse from(LeaderboardService.TeacherEntry e) {
-			return new TeacherEntryResponse(e.rank(), Labels.personName(e.person()), e.points(), e.homeworkAssigned(), e.quizzesPublished(),
-					e.materialsShared(), e.lessonPlansApproved(), e.sheetsReleased());
-		}
-	}
-
 	public record RewardResponse(Long id, Long studentId, String studentName, String title, int points, String reason,
 			String grantedByName, Instant grantedAt) {
 

@@ -16,7 +16,8 @@ vi.mock("../../api/users", () => ({
 }));
 vi.mock("../../api/campuses", () => ({ listCampuses: vi.fn(async () => []) }));
 vi.mock("../../api/departments", () => ({ listDepartments: vi.fn(async () => []) }));
-vi.mock("../../api/persons", () => ({ listPersons: vi.fn(async () => []) }));
+vi.mock("../../api/designations", () => ({ listDesignations: vi.fn(async () => []) }));
+vi.mock("../../api/persons", () => ({ GENDER_OPTIONS: ["Male", "Female", "Other"], listPersons: vi.fn(async () => []), updatePerson: vi.fn() }));
 vi.mock("../../api/roles", () => ({ listRoles: vi.fn(async () => []) }));
 vi.mock("../../api/auditLogs", () => ({ getAuditLogs: vi.fn(async () => ({ content: [] })) }));
 vi.mock("../../api/staffProfiles", () => ({ listStaffProfiles: vi.fn(async () => []) }));

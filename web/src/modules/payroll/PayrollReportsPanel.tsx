@@ -24,6 +24,7 @@ import {
 	type DepartmentTotal,
 } from "../../api/payrollReports";
 import { money, monthLabel } from "./format";
+import { PayrollPageHeader } from "./PayrollPageHeader";
 
 export function PayrollReportsPanel() {
 	const { hasAnyPermission } = useAuth();
@@ -72,6 +73,7 @@ export function PayrollReportsPanel() {
 
 	return (
 		<Stack spacing={2}>
+			<PayrollPageHeader title="Payroll reports" />
 			{error && <Alert severity="error">{error}</Alert>}
 			<Stack direction="row" spacing={2} sx={{ alignItems: "center" }}>
 				<TextField select size="small" label="Payroll run" sx={{ minWidth: 260 }} value={runId ?? ""}

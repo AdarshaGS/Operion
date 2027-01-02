@@ -13,7 +13,7 @@ import { recordPayment } from "../../api/payments";
 import { SuccessStampProvider } from "../../components/SuccessStampProvider";
 import { RecordPaymentPage } from "./RecordPaymentPage";
 
-const invoice = (id: number, outstanding: number, dueDate: string) => ({ id, invoiceNumber: `INV-${id}`, outstanding, dueDate });
+const invoice = (id: number, outstanding: number, dueDate: string) => ({ id, invoiceNumber: `INV-${id}`, outstanding, dueDate, feeCategoryName: id === 2 ? "Hostel Fee" : "Tuition Fee" });
 
 function Collect() {
 	const { search, state } = useLocation();
@@ -45,8 +45,9 @@ describe("RecordPaymentPage", () => {
 
 	it("starts with every unpaid invoice ticked and the full amount, and records it", async () => {
 		renderPage();
-		expect(await screen.findByRole("checkbox", { name: "Pay INV-1" })).toBeChecked();
-		expect(screen.getByRole("checkbox", { name: "Pay INV-2" })).toBeChecked();
+		expect(await screen.findByRole("checkbox", { name: "Pay Tuition Fee, INV-1" })).toBeChecked();
+		expect(screen.getByRole("checkbox", { name: "Pay Hostel Fee, INV-2" })).toBeChecked();
+		expect(screen.getByRole("row", { name: /Hostel Fee INV-2/ })).toBeInTheDocument();
 		expect(screen.queryByText("INV-9")).not.toBeInTheDocument();
 		expect(amount().value).toBe("300.5");
 		fireEvent.click(save());
@@ -61,9 +62,9 @@ describe("RecordPaymentPage", () => {
 
 	it("follows the ticked invoices, and pays the earliest due first when the amount is smaller", async () => {
 		renderPage();
-		fireEvent.click(await screen.findByRole("checkbox", { name: "Pay INV-1" }));
+		fireEvent.click(await screen.findByRole("checkbox", { name: "Pay Tuition Fee, INV-1" }));
 		expect(amount().value).toBe("100.5");
-		fireEvent.click(screen.getByRole("checkbox", { name: "Pay INV-1" }));
+		fireEvent.click(screen.getByRole("checkbox", { name: "Pay Tuition Fee, INV-1" }));
 		fireEvent.change(amount(), { target: { value: "250" } });
 		fireEvent.click(save());
 		await screen.findByText(/^collect/);
@@ -78,8 +79,8 @@ describe("RecordPaymentPage", () => {
 		fireEvent.change(amount(), { target: { value: "301" } });
 		expect(screen.getByText("The selected invoices only need ₹300.5")).toBeInTheDocument();
 		expect(save()).toBeDisabled();
-		fireEvent.click(screen.getByRole("checkbox", { name: "Pay INV-1" }));
-		fireEvent.click(screen.getByRole("checkbox", { name: "Pay INV-2" }));
+		fireEvent.click(screen.getByRole("checkbox", { name: "Pay Tuition Fee, INV-1" }));
+		fireEvent.click(screen.getByRole("checkbox", { name: "Pay Hostel Fee, INV-2" }));
 		expect(amount().value).toBe("");
 		expect(save()).toBeDisabled();
 	});

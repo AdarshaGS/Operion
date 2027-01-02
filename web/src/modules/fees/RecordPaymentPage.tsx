@@ -153,6 +153,7 @@ export function RecordPaymentPage() {
 								<TableHead>
 									<TableRow>
 										<TableCell padding="checkbox" />
+										<TableCell>Fee</TableCell>
 										<TableCell>Invoice #</TableCell>
 										<TableCell>Due date</TableCell>
 										<TableCell align="right">Outstanding</TableCell>
@@ -166,9 +167,10 @@ export function RecordPaymentPage() {
 												<Checkbox
 													checked={selected.has(invoice.id)}
 													onChange={() => toggle(invoice)}
-													slotProps={{ input: { "aria-label": `Pay ${invoice.invoiceNumber}` } }}
+													slotProps={{ input: { "aria-label": `Pay ${invoice.feeCategoryName}, ${invoice.invoiceNumber}` } }}
 												/>
 											</TableCell>
+											<TableCell>{invoice.feeCategoryName}</TableCell>
 											<TableCell>{invoice.invoiceNumber}</TableCell>
 											<TableCell>{invoice.dueDate}</TableCell>
 											<TableCell align="right">{currency(invoice.outstanding)}</TableCell>

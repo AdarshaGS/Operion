@@ -3,6 +3,7 @@ package com.operion.library.api;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Set;
 
 import com.operion.authorization.RequirePermission;
 import com.operion.identity.Person;
@@ -67,6 +68,23 @@ public class BorrowRecordController {
 		return records.stream().map(BorrowRecordResponse::from).toList();
 	}
 
+	/** Lets the issue form say a borrower is over the limit or has an overdue book as soon as they are picked;
+	 * {@link #issue} applies the same rules again. */
+	@GetMapping("/borrower-check/{personId}")
+	@RequirePermission("LIBRARY_BORROW_MANAGE")
+	public BorrowerCheckResponse borrowerCheck(@PathVariable Long personId) {
+		Person borrower = personRepository.findById(personId)
+				.orElseThrow(() -> new IllegalArgumentException("No person with id " + personId));
+		return new BorrowerCheckResponse(libraryService.borrowingBlock(borrower).orElse(null));
+	}
+
+	/** Person ids the issue form leaves out of its borrower list. */
+	@GetMapping("/unavailable-borrowers")
+	@RequirePermission("LIBRARY_BORROW_MANAGE")
+	public Set<Long> unavailableBorrowers(@RequestParam(required = false) Long campusId) {
+		return libraryService.unavailableBorrowerIds(campusId);
+	}
+
 	/** Active + past loans for one borrower (#248), unlike the org-wide/borrower-filtered
 	 * {@code GET} above which only ever returns BORROWED records. */
 	@GetMapping("/by-borrower/{personId}")
@@ -75,10 +93,10 @@ public class BorrowRecordController {
 	}
 
 	/** All BORROWED records past their due date, with borrower contact and outstanding
-	 * fine total, for the dedicated Overdue view (#171). */
+	 * fine total, for the dedicated Overdue view (#171). A campus limits it to copies held there. */
 	@GetMapping("/overdue")
-	public List<OverdueBorrowResponse> overdue() {
-		return borrowRecordRepository.findByStatusAndDueDateBeforeOrderByDueDateAsc(BorrowStatus.BORROWED, LocalDate.now()).stream()
+	public List<OverdueBorrowResponse> overdue(@RequestParam(required = false) Long campusId) {
+		return borrowRecordRepository.findOverdue(LocalDate.now(), campusId).stream()
 				.map(record -> OverdueBorrowResponse.from(record, pendingFineTotal(record.getId()).add(libraryService.overdueFine(record, LocalDate.now()))))
 				.toList();
 	}

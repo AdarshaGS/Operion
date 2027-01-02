@@ -5,9 +5,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 const SCHEDULE = { id: 7, examName: "Term 1", className: "Grade 5", sectionName: "A", subjectId: 1, subjectName: "Maths", examDate: "2026-11-10", maxMarks: 50 };
 
 function row(enrollmentId: number, status: string) {
-	return { enrollmentId, studentId: enrollmentId, studentName: `Student ${enrollmentId}`, rollNumber: enrollmentId, sectionName: "A", sheetId: status === "NOT_UPLOADED" ? null : enrollmentId, status, pages: 1, totalMarks: null };
+	return { enrollmentId, studentId: enrollmentId, studentName: `Student ${enrollmentId}`, rollNumber: enrollmentId, sectionName: "A", sheetId: status === "NOT_UPLOADED" ? null : enrollmentId, status, pages: 1, totalMarks: null, registerEntered: false, registerMarks: null, feeBlocked: false };
 }
 
+vi.mock("../../auth/AuthContext", () => ({ useAuth: () => ({ hasPermission: () => true }) }));
 vi.mock("../../api/assets", () => ({ uploadAsset: vi.fn() }));
 vi.mock("../../api/learning", () => ({
 	listAnswerSheetSchedules: vi.fn(async () => [SCHEDULE]),
@@ -15,6 +16,7 @@ vi.mock("../../api/learning", () => ({
 	getAnswerSheet: vi.fn(async (id: number) => ({
 		id, studentName: "Student", subjectName: "Maths", examName: "Term 1", status: "MARKED", totalMarks: null, maxMarks: 50, overallRemarks: null, pages: [], annotations: [],
 	})),
+	postAnswerSheetMarks: vi.fn(),
 	releaseAnswerSheet: vi.fn(),
 	saveAnswerSheetMarking: vi.fn(),
 	uploadAnswerSheet: vi.fn(),
@@ -22,8 +24,8 @@ vi.mock("../../api/learning", () => ({
 
 import { AnswerSheetsPanel } from "./AnswerSheetsPanel";
 
-const base: LearningScope = { manager: false, reviewer: false, sections: [], subjects: [] };
-const teacherOfMaths = { ...base, sections: [{ sectionId: 1, classId: 1, className: "Grade 5", sectionName: "A", writableSubjectIds: [1] }] };
+const base: LearningScope = { manager: false, reviewer: false, sections: [], subjects: [], quizzesEnabled: true, leaderboardsEnabled: true, overviewVisible: false };
+const teacherOfMaths = { ...base, sections: [{ sectionId: 1, campusId: 1, classId: 1, className: "Grade 5", sectionName: "A", writableSubjectIds: [1] }] };
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -69,7 +71,7 @@ describe("AnswerSheetsPanel write controls (scope = requireWrite)", () => {
 	});
 
 	it("hides write controls from a teacher of a different subject", async () => {
-		scope = { ...base, sections: [{ sectionId: 1, classId: 1, className: "Grade 5", sectionName: "A", writableSubjectIds: [2] }] };
+		scope = { ...base, sections: [{ sectionId: 1, campusId: 1, classId: 1, className: "Grade 5", sectionName: "A", writableSubjectIds: [2] }] };
 		await openRoster();
 		expect(screen.queryByText("Upload scans")).not.toBeInTheDocument();
 		expect(screen.queryByRole("button", { name: "Release" })).not.toBeInTheDocument();

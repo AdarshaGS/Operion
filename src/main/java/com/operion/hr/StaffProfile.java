@@ -113,4 +113,12 @@ public class StaffProfile extends TenantScopedEntity {
 		this.department = department;
 		this.designation = designation;
 	}
+
+	/** Corrects the job details that are not part of a transfer; the caller (HrService.updateJobDetails) owns the rules. */
+	public void updateJobDetails(String employeeCode, EmploymentType employmentType, LocalDate dateOfJoining, StaffProfile reportingManager) {
+		this.employeeCode = employeeCode;
+		this.employmentType = employmentType;
+		this.dateOfJoining = dateOfJoining;
+		this.reportingManager = reportingManager;
+	}
 }

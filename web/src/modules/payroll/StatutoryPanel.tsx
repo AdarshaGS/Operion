@@ -1,10 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
+import { useNavigate } from "react-router-dom";
 import Alert from "@mui/material/Alert";
 import Button from "@mui/material/Button";
-import Dialog from "@mui/material/Dialog";
-import DialogActions from "@mui/material/DialogActions";
-import DialogContent from "@mui/material/DialogContent";
-import DialogTitle from "@mui/material/DialogTitle";
 import FormControlLabel from "@mui/material/FormControlLabel";
 import MenuItem from "@mui/material/MenuItem";
 import Paper from "@mui/material/Paper";
@@ -20,15 +17,11 @@ import Typography from "@mui/material/Typography";
 import { Can } from "../../auth/Can";
 import { useAuth } from "../../auth/AuthContext";
 import { ApiError } from "../../api/client";
-import { listPersons, type PersonResponse } from "../../api/persons";
-import { listStaffProfiles, type StaffProfileResponse } from "../../api/staffProfiles";
 import {
 	getPtSlabs,
-	getStaffStatutory,
 	getStatutorySettings,
 	listStaffStatutory,
 	savePtSlabs,
-	saveStaffStatutory,
 	saveStatutorySettings,
 	type PtSlab,
 	type PtSlabs,
@@ -36,7 +29,10 @@ import {
 	type StatutorySettings,
 } from "../../api/payrollStatutory";
 import { money } from "./format";
+import { PayrollPageHeader } from "./PayrollPageHeader";
 import { TdsSection } from "./TdsSection";
+import { useSelectedCampusId } from "../../layout/selectedCampus";
+import { inCampusOrNone } from "./useStaffOptions";
 
 export const UNVERIFIED_BANNER = "Rates are defaults for convenience and have not been verified. Confirm with your CA before enabling.";
 
@@ -57,6 +53,7 @@ const fromMonthInput = (month: string) => `${month}-01`;
 export function StatutoryPanel() {
 	return (
 		<Stack spacing={2}>
+			<PayrollPageHeader title="Statutory" />
 			<Alert severity="warning">{UNVERIFIED_BANNER}</Alert>
 			<SettingsSection />
 			<PtSlabSection />
@@ -348,10 +345,9 @@ function PtSlabSection() {
 }
 
 function StaffSection() {
-	const [rows, setRows] = useState<StaffStatutory[]>([]);
-	const [staff, setStaff] = useState<StaffProfileResponse[]>([]);
-	const [persons, setPersons] = useState<PersonResponse[]>([]);
-	const [editing, setEditing] = useState<{ staffProfileId: number; label: string } | null>(null);
+	const navigate = useNavigate();
+	const [allRows, setRows] = useState<StaffStatutory[]>([]);
+	const rows = inCampusOrNone(allRows, useSelectedCampusId());
 	const [error, setError] = useState<string | null>(null);
 	const { hasAnyPermission } = useAuth();
 	const canEdit = hasAnyPermission(["HR_PAYROLL_VIEW"]) && hasAnyPermission(["PAYROLL_MANAGE", "HR_STAFF_MANAGE"]);
@@ -364,24 +360,13 @@ function StaffSection() {
 
 	useEffect(refresh, []);
 
-	function openAdd() {
-		listStaffProfiles().then(setStaff).catch(() => {});
-		listPersons().then(setPersons).catch(() => {});
-		setEditing({ staffProfileId: 0, label: "" });
-	}
-
-	function nameOf(profile: StaffProfileResponse): string {
-		const person = persons.find((p) => p.id === profile.personId);
-		return `${person ? `${person.firstName} ${person.lastName}` : `Person #${profile.personId}`} (${profile.employeeCode})`;
-	}
-
 	return (
 		<Paper sx={{ p: 3 }}>
 			<Stack spacing={2}>
 				<Stack direction="row" sx={{ alignItems: "center", justifyContent: "space-between" }}>
 					<Typography variant="h6">Staff statutory details</Typography>
 					{canEdit && (
-						<Button variant="contained" onClick={openAdd}>
+						<Button variant="contained" onClick={() => navigate("/payroll/statutory/staff/new")}>
 							Add details
 						</Button>
 					)}
@@ -418,7 +403,7 @@ function StaffSection() {
 									<TableCell>{row.taxRegime === "OLD" ? "Old" : "New"}</TableCell>
 									{canEdit && (
 										<TableCell>
-											<Button size="small" onClick={() => setEditing({ staffProfileId: row.staffProfileId, label: row.staffName })}>
+											<Button size="small" onClick={() => navigate(`/payroll/statutory/staff/${row.staffProfileId}`)}>
 												Edit
 											</Button>
 										</TableCell>
@@ -429,129 +414,6 @@ function StaffSection() {
 					</Table>
 				)}
 			</Stack>
-			{editing && (
-				<StaffDetailDialog
-					target={editing}
-					staff={staff.filter((s) => s.status === "ACTIVE" || s.status === "ON_LEAVE")}
-					nameOf={nameOf}
-					onCancel={() => setEditing(null)}
-					onSaved={() => {
-						setEditing(null);
-						refresh();
-					}}
-				/>
-			)}
 		</Paper>
-	);
-}
-
-function StaffDetailDialog({
-	target,
-	staff,
-	nameOf,
-	onCancel,
-	onSaved,
-}: {
-	target: { staffProfileId: number; label: string };
-	staff: StaffProfileResponse[];
-	nameOf: (profile: StaffProfileResponse) => string;
-	onCancel: () => void;
-	onSaved: () => void;
-}) {
-	const [staffId, setStaffId] = useState(target.staffProfileId ? String(target.staffProfileId) : "");
-	const [pan, setPan] = useState("");
-	const [uan, setUan] = useState("");
-	const [esiNumber, setEsiNumber] = useState("");
-	const [pfOptOut, setPfOptOut] = useState(false);
-	const [regime, setRegime] = useState<"NEW" | "OLD">("NEW");
-	const [declared, setDeclared] = useState("");
-	const [loaded, setLoaded] = useState(false);
-	// What the server returned, to tell an untouched (or masked) identifier from an edited or cleared one.
-	const [original, setOriginal] = useState({ pan: "", uan: "", esiNumber: "" });
-	const [error, setError] = useState<string | null>(null);
-	const [busy, setBusy] = useState(false);
-
-	// Load the full record (whole PAN) for the chosen staff member; blank when they have none yet.
-	useEffect(() => {
-		setLoaded(false);
-		if (!staffId) return;
-		getStaffStatutory(Number(staffId))
-			.then((detail) => {
-				setOriginal({ pan: detail?.pan ?? "", uan: detail?.uan ?? "", esiNumber: detail?.esiNumber ?? "" });
-				setPan(detail?.pan ?? "");
-				setUan(detail?.uan ?? "");
-				setEsiNumber(detail?.esiNumber ?? "");
-				setPfOptOut(detail?.pfOptOut ?? false);
-				setRegime(detail?.taxRegime ?? "NEW");
-				setDeclared(detail?.oldRegimeAnnualDeclared == null ? "" : String(detail.oldRegimeAnnualDeclared));
-				setLoaded(true);
-			})
-			.catch((err) => setError(err instanceof ApiError ? err.message : "Failed to load the details"));
-	}, [staffId]);
-
-	async function handleSubmit(event: FormEvent) {
-		event.preventDefault();
-		setError(null);
-		setBusy(true);
-		try {
-			// null = unchanged (untouched field, or a masked PAN); a field the user emptied is cleared explicitly.
-			const pending = (value: string, before: string) => (value.trim() === before.trim() ? null : value.trim() || null);
-			const cleared = (value: string, before: string) => before.trim() !== "" && value.trim() === "";
-			await saveStaffStatutory(Number(staffId), {
-				pan: pending(pan, original.pan),
-				clearPan: cleared(pan, original.pan),
-				uan: pending(uan, original.uan),
-				clearUan: cleared(uan, original.uan),
-				esiNumber: pending(esiNumber, original.esiNumber),
-				clearEsiNumber: cleared(esiNumber, original.esiNumber),
-				pfOptOut,
-				taxRegime: regime,
-				oldRegimeAnnualDeclared: declared === "" ? null : Number(declared),
-			});
-			onSaved();
-		} catch (err) {
-			setError(err instanceof ApiError ? err.message : "Failed to save the details");
-		} finally {
-			setBusy(false);
-		}
-	}
-
-	return (
-		<Dialog open onClose={onCancel} fullWidth maxWidth="sm">
-			<form onSubmit={handleSubmit}>
-				<DialogTitle>Statutory details{target.label ? ` - ${target.label}` : ""}</DialogTitle>
-				<DialogContent>
-					<Stack spacing={2} sx={{ mt: 1 }}>
-						{error && <Alert severity="error">{error}</Alert>}
-						{!target.staffProfileId && (
-							<TextField select label="Staff member" value={staffId} onChange={(e) => setStaffId(e.target.value)} required fullWidth>
-								{staff.map((s) => (
-									<MenuItem key={s.id} value={String(s.id)}>
-										{nameOf(s)}
-									</MenuItem>
-								))}
-							</TextField>
-						)}
-						<TextField label="PAN" value={pan} onChange={(e) => setPan(e.target.value.toUpperCase())} slotProps={{ htmlInput: { maxLength: 10 } }} helperText="For example ABCDE1234F" disabled={!loaded} />
-						<TextField label="UAN" value={uan} onChange={(e) => setUan(e.target.value)} slotProps={{ htmlInput: { maxLength: 12 } }} helperText="12 digits" disabled={!loaded} />
-						<TextField label="ESI number" value={esiNumber} onChange={(e) => setEsiNumber(e.target.value)} slotProps={{ htmlInput: { maxLength: 17 } }} helperText="17 digits" disabled={!loaded} />
-						<FormControlLabel control={<Switch checked={pfOptOut} onChange={(e) => setPfOptOut(e.target.checked)} disabled={!loaded} />} label="Opted out of PF" />
-						<TextField select label="Tax regime" value={regime} onChange={(e) => setRegime(e.target.value as "NEW" | "OLD")} disabled={!loaded}>
-							<MenuItem value="NEW">New regime</MenuItem>
-							<MenuItem value="OLD">Old regime</MenuItem>
-						</TextField>
-						{regime === "OLD" && (
-							<TextField label="Declared annual deductions (old regime)" type="number" value={declared} onChange={(e) => setDeclared(e.target.value)} disabled={!loaded} />
-						)}
-					</Stack>
-				</DialogContent>
-				<DialogActions>
-					<Button onClick={onCancel}>Cancel</Button>
-					<Button type="submit" variant="contained" disabled={busy || !loaded || !staffId}>
-						Save
-					</Button>
-				</DialogActions>
-			</form>
-		</Dialog>
 	);
 }

@@ -79,6 +79,7 @@ public class SchoolTemplateService {
 
 	private static final String OWNER_ROLE_NAME = "Owner";
 	private static final String TRANSPORT_FEE_CATEGORY_TYPE = "TRANSPORT";
+	private static final String HOSTEL_FEE_CATEGORY_TYPE = "HOSTEL";
 	/** Fee categories every class fee is built from; flagged so they are assigned automatically on enrolment. */
 	private static final Set<String> AUTO_APPLIED_FEE_CATEGORY_CODES = Set.of("TUITION", "ADMISSION");
 	private static final String DEFAULT_ITEM_UNIT = "PCS";
@@ -484,9 +485,9 @@ public class SchoolTemplateService {
 				result.getFeeCategoriesSkipped().add(item.getName());
 				continue;
 			}
-			FeeCategoryType categoryType =
-					TRANSPORT_FEE_CATEGORY_TYPE.equals(item.getCategoryType()) ? FeeCategoryType.TRANSPORT : FeeCategoryType.GENERAL;
-			boolean autoApplied = categoryType != FeeCategoryType.TRANSPORT
+			FeeCategoryType categoryType = TRANSPORT_FEE_CATEGORY_TYPE.equals(item.getCategoryType()) ? FeeCategoryType.TRANSPORT
+					: HOSTEL_FEE_CATEGORY_TYPE.equals(item.getCategoryType()) ? FeeCategoryType.HOSTEL : FeeCategoryType.GENERAL;
+			boolean autoApplied = !categoryType.isServiceCharge()
 					&& item.getCode() != null && AUTO_APPLIED_FEE_CATEGORY_CODES.contains(item.getCode().trim().toUpperCase(Locale.ROOT));
 			feeService.createCategory(item.getCode(), item.getName(), item.getDescription(), categoryType, autoApplied);
 			result.getFeeCategoriesCreated().add(item.getName());

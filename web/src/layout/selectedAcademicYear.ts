@@ -24,6 +24,11 @@ export function writeStoredAcademicYear(id: number) {
 	}
 }
 
+/** The years offered in the top bar: only ACTIVE ones. Draft and closed years stay on the Academic years settings page. */
+export function activeAcademicYears<T extends { status: string }>(years: T[]): T[] {
+	return years.filter((y) => y.status === "ACTIVE");
+}
+
 /** Picks the year to start on: a stored year that still exists, else the current year, else the first. */
 export function resolveAcademicYearSelection(stored: number | null, years: { id: number; current: boolean }[]): number | null {
 	if (stored !== null && years.some((y) => y.id === stored)) return stored;
@@ -50,6 +55,20 @@ function subscribe(listener: () => void) {
 
 export function useSelectedAcademicYearId(): number | null {
 	return useSyncExternalStore(subscribe, () => selectedAcademicYearId);
+}
+
+const changeListeners = new Set<() => void>();
+
+/** Tells the top-bar picker that a year was added, closed or made current, so it reloads its list. */
+export function notifyAcademicYearsChanged() {
+	changeListeners.forEach((listener) => listener());
+}
+
+export function onAcademicYearsChanged(listener: () => void) {
+	changeListeners.add(listener);
+	return () => {
+		changeListeners.delete(listener);
+	};
 }
 
 /** Keeps only items of the picked year; null (not known yet) keeps everything. */

@@ -1,4 +1,4 @@
-import { useEffect, useState, type ChangeEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import Alert from "@mui/material/Alert";
 import Button from "@mui/material/Button";
 import Chip from "@mui/material/Chip";
@@ -21,10 +21,13 @@ import ToggleButtonGroup from "@mui/material/ToggleButtonGroup";
 import Typography from "@mui/material/Typography";
 import { uploadAsset } from "../../api/assets";
 import { ApiError } from "../../api/client";
+import { useAuth } from "../../auth/AuthContext";
+import { ConfirmDialog } from "../../components/ConfirmDialog";
 import {
 	getAnswerSheet,
 	getAnswerSheetRoster,
 	listAnswerSheetSchedules,
+	postAnswerSheetMarks,
 	releaseAnswerSheet,
 	saveAnswerSheetMarking,
 	uploadAnswerSheet,
@@ -36,21 +39,45 @@ import {
 	type SheetAnnotation,
 } from "../../api/learning";
 import { AnnotatedPage } from "./AnnotatedPage";
+import { TabActions } from "./TabActions";
+import { filterByTopBar } from "./topBarFilter";
 
 const STATUS_COLOR = { NOT_UPLOADED: "default", UPLOADED: "warning", MARKED: "info", RELEASED: "success" } as const;
 
+function scheduleName(s: AnswerSheetSchedule): string {
+	return `${s.examName} · ${s.className}${s.sectionName ? ` – ${s.sectionName}` : ""} · ${s.subjectName} · ${s.examDate}`;
+}
+
+/** What the marks register holds for a student, pointing out a total that changed after it was copied. */
+function registerText(row: AnswerSheetRosterRow): string {
+	if (!row.registerEntered) return row.feeBlocked ? "Admission fee not paid" : "—";
+	if (row.registerMarks === null) return "Absent";
+	return row.totalMarks !== null && row.totalMarks !== row.registerMarks ? `${row.registerMarks} (sheet says ${row.totalMarks})` : String(row.registerMarks);
+}
+
 /** Scanned answer sheets: upload per student, mark on-screen, release to the guardian portal (#230). */
-export function AnswerSheetsPanel({ scope }: { scope: LearningScope }) {
-	const [schedules, setSchedules] = useState<AnswerSheetSchedule[] | null>(null);
+export function AnswerSheetsPanel({ scope, campusId = null, academicYearId = null }: { scope: LearningScope; campusId?: number | null; academicYearId?: number | null }) {
+	const [allSchedules, setSchedules] = useState<AnswerSheetSchedule[] | null>(null);
+	const schedules = useMemo(() => (allSchedules ? filterByTopBar(allSchedules, { campusId, academicYearId }) : null), [allSchedules, campusId, academicYearId]);
 	const [scheduleId, setScheduleId] = useState<number | "">("");
 	const [roster, setRoster] = useState<AnswerSheetRosterRow[]>([]);
 	const [error, setError] = useState<string | null>(null);
 	const [busy, setBusy] = useState(false);
 	const [marking, setMarking] = useState<number | null>(null);
+	const [confirmPost, setConfirmPost] = useState(false);
+	const [notice, setNotice] = useState<string | null>(null);
+	const { hasPermission } = useAuth();
 	const schedule = schedules?.find((s) => s.id === scheduleId);
 	// Mirrors the server's requireWrite (manager, or assigned to teach this subject in a section). The roster rows carry no
 	// section id, so this is subject-level: view-only callers (e.g. LEARNING_VIEW) see no upload / mark / release controls.
 	const canWrite = !!schedule && (scope.manager || scope.sections.some((s) => s.writableSubjectIds.includes(schedule.subjectId)));
+	const canPost = canWrite && hasPermission("MARKS_ENTER");
+	// Only rows in sections the caller may write are copied; the roster rows carry a section name, not an id.
+	const writableRow = (row: AnswerSheetRosterRow) =>
+		scope.manager || (!!schedule && scope.sections.some((s) => s.className === schedule.className && s.sectionName === row.sectionName && s.writableSubjectIds.includes(schedule.subjectId)));
+	const readyToPost = roster.filter((row) => row.totalMarks !== null && !row.registerEntered && !row.feeBlocked && writableRow(row)).length;
+	// Bumped on every roster load and schedule change, so a response that arrives late is ignored.
+	const rosterVersion = useRef(0);
 
 	useEffect(() => {
 		listAnswerSheetSchedules()
@@ -58,16 +85,27 @@ export function AnswerSheetsPanel({ scope }: { scope: LearningScope }) {
 			.catch((err) => setError(err instanceof ApiError ? err.message : "Failed to load exam schedules"));
 	}, []);
 
+	const shownSchedule = useRef<number | "">("");
+
 	function refreshRoster(id: number) {
+		// Another exam may have been picked while an upload, release or copy was running.
+		if (id !== shownSchedule.current) return;
+		const started = ++rosterVersion.current;
 		getAnswerSheetRoster(id)
-			.then(setRoster)
-			.catch((err) => setError(err instanceof ApiError ? err.message : "Failed to load the roster"));
+			.then((rows) => {
+				if (started === rosterVersion.current) setRoster(rows);
+			})
+			.catch((err) => {
+				if (started === rosterVersion.current) setError(err instanceof ApiError ? err.message : "Failed to load the roster");
+			});
 	}
 
 	useEffect(() => {
-		if (scheduleId === "") {
-			setRoster([]);
-		} else {
+		setNotice(null);
+		setRoster([]);
+		shownSchedule.current = scheduleId;
+		rosterVersion.current++;
+		if (scheduleId !== "") {
 			refreshRoster(scheduleId);
 		}
 	}, [scheduleId]);
@@ -106,20 +144,53 @@ export function AnswerSheetsPanel({ scope }: { scope: LearningScope }) {
 		}
 	}
 
+	async function handlePost() {
+		if (scheduleId === "") {
+			return;
+		}
+		setConfirmPost(false);
+		setBusy(true);
+		setError(null);
+		setNotice(null);
+		try {
+			const result = await postAnswerSheetMarks(scheduleId);
+			const left = [
+				result.alreadyEntered > 0 && `${result.alreadyEntered} already in the register`,
+				result.notMarked > 0 && `${result.notMarked} without a marked sheet`,
+				result.feeBlocked > 0 && `${result.feeBlocked} with an unpaid admission fee`,
+			].filter(Boolean);
+			setNotice(`Copied marks for ${result.posted} ${result.posted === 1 ? "student" : "students"}.${left.length > 0 ? ` Left out: ${left.join(", ")}.` : ""}`);
+			refreshRoster(scheduleId);
+		} catch (err) {
+			setError(err instanceof ApiError ? err.message : "Failed to copy the marks");
+		} finally {
+			setBusy(false);
+		}
+	}
+
 	return (
 		<Stack spacing={2}>
 			{error && <Alert severity="error" onClose={() => setError(null)}>{error}</Alert>}
-			<Paper sx={{ p: 3 }}>
-				<Stack spacing={2}>
-					{schedules?.length === 0 && <Alert severity="info">No exam schedules are available for you to mark.</Alert>}
-					<TextField select size="small" label="Exam schedule" value={scheduleId} onChange={(e) => setScheduleId(Number(e.target.value))} sx={{ maxWidth: 420 }}>
-						{schedules?.map((s) => (
+			{notice && <Alert severity="success" onClose={() => setNotice(null)}>{notice}</Alert>}
+			{schedules && schedules.length > 0 && (
+				<TabActions>
+					<TextField select size="small" label="Exam schedule" value={scheduleId} disabled={busy} onChange={(e) => setScheduleId(Number(e.target.value))} sx={{ width: 240 }}>
+						{schedules.map((s) => (
 							<MenuItem key={s.id} value={s.id}>
-								{s.examName} · {s.className}{s.sectionName ? ` – ${s.sectionName}` : ""} · {s.subjectName} · {s.examDate}
+								{scheduleName(s)}
 							</MenuItem>
 						))}
 					</TextField>
-					{schedule && <Typography variant="body2" color="text.secondary">Maximum marks: {schedule.maxMarks}. Totals stay on the answer sheet; enter them in the marks register separately.</Typography>}
+					{canPost && readyToPost > 0 && (
+						<Button variant="outlined" disabled={busy} onClick={() => setConfirmPost(true)}>Copy totals to marks register</Button>
+					)}
+				</TabActions>
+			)}
+			<Paper sx={{ p: 3 }}>
+				<Stack spacing={2}>
+					{schedules?.length === 0 && <Alert severity="info">No exam schedules are available for you to mark.</Alert>}
+					{schedules && schedules.length > 0 && !schedule && <Typography color="text.secondary">Choose an exam to see its answer sheets.</Typography>}
+					{schedule && <Typography variant="body2" color="text.secondary">{scheduleName(schedule)} · Maximum marks: {schedule.maxMarks}</Typography>}
 					{roster.length > 0 && (
 						<TableContainer>
 							<Table size="small">
@@ -128,7 +199,8 @@ export function AnswerSheetsPanel({ scope }: { scope: LearningScope }) {
 										<TableCell>Roll</TableCell>
 										<TableCell>Student</TableCell>
 										<TableCell>Sheet</TableCell>
-										<TableCell>Marks</TableCell>
+										<TableCell>Sheet total</TableCell>
+										<TableCell>Marks register</TableCell>
 										<TableCell />
 									</TableRow>
 								</TableHead>
@@ -139,6 +211,7 @@ export function AnswerSheetsPanel({ scope }: { scope: LearningScope }) {
 											<TableCell>{row.studentName}</TableCell>
 											<TableCell><Chip size="small" color={STATUS_COLOR[row.status]} label={row.status === "NOT_UPLOADED" ? "Not uploaded" : `${row.status.toLowerCase()} · ${row.pages}p`} /></TableCell>
 											<TableCell>{row.totalMarks ?? "—"}</TableCell>
+											<TableCell>{registerText(row)}</TableCell>
 											<TableCell align="right">
 												{canWrite && (row.status === "NOT_UPLOADED" || row.status === "UPLOADED") && (
 													<Button component="label" size="small" disabled={busy}>
@@ -158,6 +231,15 @@ export function AnswerSheetsPanel({ scope }: { scope: LearningScope }) {
 					)}
 				</Stack>
 			</Paper>
+			<ConfirmDialog
+				open={confirmPost}
+				title="Copy totals to the marks register?"
+				message={`This enters marks for ${readyToPost} ${readyToPost === 1 ? "student" : "students"}. Marks already in the register are not changed.`}
+				confirmLabel="Copy"
+				destructive={false}
+				onConfirm={handlePost}
+				onClose={() => setConfirmPost(false)}
+			/>
 			{marking != null && <MarkingDialog sheetId={marking} canWrite={canWrite} onClose={() => { setMarking(null); if (scheduleId !== "") refreshRoster(scheduleId); }} />}
 		</Stack>
 	);

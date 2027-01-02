@@ -43,13 +43,14 @@ import {
 	type QuizResultRow,
 } from "../../api/learning";
 import { QuestionForm } from "./QuestionForm";
+import { TabActions } from "./TabActions";
 
 function formatWhen(iso: string): string {
 	return new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 }
 
 /** Quiz authoring, scheduling, results and the reusable question bank (#227). */
-export function QuizzesPanel({ scope }: { scope: LearningScope }) {
+export function QuizzesPanel({ scope, campusId = null, academicYearId = null }: { scope: LearningScope; campusId?: number | null; academicYearId?: number | null }) {
 	const [view, setView] = useState<"quizzes" | "bank">("quizzes");
 	const [quizzes, setQuizzes] = useState<QuizResponse[]>([]);
 	const [error, setError] = useState<string | null>(null);
@@ -57,6 +58,8 @@ export function QuizzesPanel({ scope }: { scope: LearningScope }) {
 	const [managing, setManaging] = useState<QuizResponse | null>(null);
 	const [results, setResults] = useState<QuizResponse | null>(null);
 	const canAuthor = scope.sections.some((s) => s.writableSubjectIds.length > 0);
+	// scope.sections is already limited to the selected campus and academic year.
+	const shownQuizzes = campusId === null && academicYearId === null ? quizzes : quizzes.filter((q) => scope.sections.some((s) => s.sectionId === q.sectionId));
 
 	function refresh() {
 		listQuizzes()
@@ -68,7 +71,7 @@ export function QuizzesPanel({ scope }: { scope: LearningScope }) {
 
 	return (
 		<Stack spacing={2}>
-			<Stack direction="row" sx={{ justifyContent: "space-between", alignItems: "center" }}>
+			<TabActions>
 				<ToggleButtonGroup size="small" exclusive value={view} onChange={(_, next) => next && setView(next)}>
 					<ToggleButton value="quizzes">Quizzes</ToggleButton>
 					<ToggleButton value="bank">Question bank</ToggleButton>
@@ -76,15 +79,15 @@ export function QuizzesPanel({ scope }: { scope: LearningScope }) {
 				{canAuthor && view === "quizzes" && (
 					<Button variant="contained" startIcon={<AddIcon />} onClick={() => setCreating(true)}>New quiz</Button>
 				)}
-			</Stack>
+			</TabActions>
 			{error && <Alert severity="error" onClose={() => setError(null)}>{error}</Alert>}
 
 			{view === "bank" && <QuestionBank scope={scope} />}
 
 			{view === "quizzes" && (
 				<Paper sx={{ p: 3 }}>
-					{quizzes.length === 0 && <Alert severity="info">No quizzes yet.</Alert>}
-					{quizzes.length > 0 && (
+					{shownQuizzes.length === 0 && <Alert severity="info">No quizzes yet.</Alert>}
+					{shownQuizzes.length > 0 && (
 						<TableContainer>
 							<Table size="small">
 								<TableHead>
@@ -98,7 +101,7 @@ export function QuizzesPanel({ scope }: { scope: LearningScope }) {
 									</TableRow>
 								</TableHead>
 								<TableBody>
-									{quizzes.map((quiz) => {
+									{shownQuizzes.map((quiz) => {
 										const canWrite = scope.sections.find((s) => s.sectionId === quiz.sectionId)?.writableSubjectIds.includes(quiz.subjectId) ?? false;
 										return (
 											<TableRow key={quiz.id}>

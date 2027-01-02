@@ -44,14 +44,14 @@ afterEach(() => vi.restoreAllMocks());
 describe("SalaryComponentsPanel RBAC (PAYROLL_MANAGE)", () => {
 	it("shows Add component and Deactivate to a payroll manager", async () => {
 		grant("PAYROLL_VIEW", "PAYROLL_MANAGE");
-		render(<SalaryComponentsPanel />);
+		render(<SalaryComponentsPanel />, { wrapper: MemoryRouter });
 		expect(await screen.findByRole("button", { name: "Deactivate" })).toBeInTheDocument();
 		expect(screen.getByRole("button", { name: "Add component" })).toBeInTheDocument();
 	});
 
 	it("hides the write controls for a view-only caller but still lists components", async () => {
 		grant("PAYROLL_VIEW");
-		render(<SalaryComponentsPanel />);
+		render(<SalaryComponentsPanel />, { wrapper: MemoryRouter });
 		expect(await screen.findByText("Basic")).toBeInTheDocument();
 		expect(screen.queryByRole("button", { name: "Deactivate" })).not.toBeInTheDocument();
 		expect(screen.queryByRole("button", { name: "Add component" })).not.toBeInTheDocument();

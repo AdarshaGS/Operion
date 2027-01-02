@@ -11,7 +11,6 @@ import TableCell from "@mui/material/TableCell";
 import TableHead from "@mui/material/TableHead";
 import TableRow from "@mui/material/TableRow";
 import TextField from "@mui/material/TextField";
-import Typography from "@mui/material/Typography";
 import { Can } from "../../auth/Can";
 import { ApiError } from "../../api/client";
 import {
@@ -22,6 +21,7 @@ import {
 	type ComponentType,
 	type SalaryComponentResponse,
 } from "../../api/payroll";
+import { PayrollPageHeader } from "./PayrollPageHeader";
 
 /** The org's own catalog of earnings/deductions (#222) - starts empty, nothing is pre-named after a
  * country's statutory scheme. Type and basis can't change once created; retire via Deactivate. */
@@ -65,7 +65,7 @@ export function SalaryComponentsPanel() {
 	return (
 		<Paper sx={{ p: 3 }}>
 			<Stack spacing={2}>
-				<Typography variant="h6">Salary components</Typography>
+				<PayrollPageHeader title="Salary components" />
 				{error && <Alert severity="error">{error}</Alert>}
 				<Can anyOf={["PAYROLL_MANAGE"]}>
 					<Stack component="form" direction="row" spacing={2} onSubmit={handleCreate} sx={{ flexWrap: "wrap", gap: 2 }}>

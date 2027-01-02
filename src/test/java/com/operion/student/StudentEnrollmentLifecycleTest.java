@@ -508,6 +508,19 @@ class StudentEnrollmentLifecycleTest {
 	}
 
 	@Test
+	void aSecondExitFromAnOutOfDateCopyIsRefused() {
+		PromotionWorld w = promotionWorld("double-exit-school");
+		Student student = admitAndEnroll("ADM-X-2", w.ay1(), w.from5A(), 1);
+		Student outOfDate = studentRepository.findById(student.getId()).orElseThrow();
+		studentService.recordExit(student, StudentExitType.WITHDRAWAL, LocalDate.of(2026, 3, 1), "Relocation", null, null);
+
+		assertThat(outOfDate.getStatus()).isEqualTo(StudentStatus.ACTIVE);
+		assertThatThrownBy(() -> studentService.recordExit(outOfDate, StudentExitType.GRADUATION, LocalDate.of(2026, 4, 1), "Graduated", null, null))
+				.isInstanceOf(IllegalStateException.class).hasMessageContaining("active student");
+		assertThat(studentExitRepository.findByStudentId(student.getId())).hasSize(1);
+	}
+
+	@Test
 	void theCurrentMarkerFollowsPromoteExitAndReEnrol() {
 		PromotionWorld w = promotionWorld("current-marker-school");
 		Student student = admitAndEnroll("ADM-C-2", w.ay1(), w.from5A(), 1);

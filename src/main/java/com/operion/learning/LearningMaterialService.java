@@ -27,9 +27,12 @@ public class LearningMaterialService {
 	private final SectionRepository sectionRepository;
 	private final SubjectRepository subjectRepository;
 	private final PersonRepository personRepository;
+	private final SyllabusTopicRepository topicRepository;
 
 	public LearningMaterialService(LearningMaterialRepository materialRepository, SchoolClassRepository schoolClassRepository,
-			SectionRepository sectionRepository, SubjectRepository subjectRepository, PersonRepository personRepository) {
+			SectionRepository sectionRepository, SubjectRepository subjectRepository, PersonRepository personRepository,
+			SyllabusTopicRepository topicRepository) {
+		this.topicRepository = topicRepository;
 		this.materialRepository = materialRepository;
 		this.schoolClassRepository = schoolClassRepository;
 		this.sectionRepository = sectionRepository;
@@ -39,6 +42,11 @@ public class LearningMaterialService {
 
 	public LearningMaterial add(LearningActor actor, Long classId, Long subjectId, String title, String description,
 			MaterialKind kind, String attachmentRef, String url) {
+		return add(actor, classId, subjectId, title, description, kind, attachmentRef, url, null);
+	}
+
+	public LearningMaterial add(LearningActor actor, Long classId, Long subjectId, String title, String description,
+			MaterialKind kind, String attachmentRef, String url, Long syllabusTopicId) {
 		if (title == null || title.isBlank()) {
 			throw new InvalidRequestException("Title is required");
 		}
@@ -73,8 +81,11 @@ public class LearningMaterialService {
 		Subject subject = subjectId == null ? null : subjectRepository.findById(subjectId)
 				.orElseThrow(() -> new IllegalArgumentException("Subject not found: " + subjectId));
 		requireCanWriteClass(actor, classId, subjectId);
-		return materialRepository.save(new LearningMaterial(schoolClass, subject, title.trim(), blankToNull(description), kind,
-				cleanRef, cleanUrl, personRepository.findById(actor.personId()).orElseThrow()));
+		SyllabusTopic topic = SyllabusLinks.resolve(topicRepository, syllabusTopicId, classId, subjectId, null);
+		LearningMaterial material = new LearningMaterial(schoolClass, subject, title.trim(), blankToNull(description), kind,
+				cleanRef, cleanUrl, personRepository.findById(actor.personId()).orElseThrow());
+		material.linkTopic(topic);
+		return materialRepository.save(material);
 	}
 
 	public LearningMaterial archive(LearningActor actor, Long materialId) {
@@ -90,6 +101,10 @@ public class LearningMaterialService {
 		List<LearningMaterial> all;
 		if (actor.seesAllSections()) {
 			all = materialRepository.findAllByOrderByIdDesc();
+			if (actor.allowedSectionIds() != null) {
+				Set<Long> allowedClasses = allowedClassIds(actor, all.stream().map(m -> m.getSchoolClass().getId()).collect(Collectors.toSet()));
+				all = all.stream().filter(m -> allowedClasses.contains(m.getSchoolClass().getId())).toList();
+			}
 		} else {
 			all = materialRepository.findBySchoolClassIdInOrderByIdDesc(teachingClassIds(actor));
 		}
@@ -103,10 +118,10 @@ public class LearningMaterialService {
 				enrollment.getSection().getSchoolClass().getId(), MaterialStatus.ACTIVE);
 	}
 
-	/** A manager may write anywhere; a teacher needs an assignment in some section of the class,
+	/** A manager may write anywhere within their campus limit; a teacher needs an assignment in some section of the class,
 	 * for the given subject (any subject when the material is class-wide, or they're homeroom). */
 	private void requireCanWriteClass(LearningActor actor, Long classId, Long subjectId) {
-		if (actor.manager()) {
+		if (actor.manager() && (actor.allowedSectionIds() == null || !allowedClassIds(actor, Set.of(classId)).isEmpty())) {
 			return;
 		}
 		boolean allowed = sectionRepository.findBySchoolClassId(classId).stream().anyMatch(section -> subjectId == null
@@ -115,6 +130,15 @@ public class LearningMaterialService {
 		if (!allowed) {
 			throw new AuthorizationDeniedException("You are not assigned to teach this class and subject");
 		}
+	}
+
+	/** Of these classes, the ones with at least one section inside the caller's campus limit (one query). */
+	private Set<Long> allowedClassIds(LearningActor actor, Set<Long> classIds) {
+		if (classIds.isEmpty()) {
+			return Set.of();
+		}
+		return sectionRepository.findBySchoolClassIdIn(classIds).stream().filter(s -> actor.allowsSection(s.getId()))
+				.map(s -> s.getSchoolClass().getId()).collect(Collectors.toSet());
 	}
 
 	private Set<Long> teachingClassIds(LearningActor actor) {

@@ -26,6 +26,7 @@ import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import AddIcon from "@mui/icons-material/Add";
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
+import EditIcon from "@mui/icons-material/Edit";
 import MoreVertIcon from "@mui/icons-material/MoreVert";
 import RemoveCircleIcon from "@mui/icons-material/RemoveCircle";
 import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
@@ -34,17 +35,21 @@ import { Can } from "../../auth/Can";
 import { useAuth } from "../../auth/AuthContext";
 import { useCan } from "../../auth/useCan";
 import { useStaffByPerson } from "./useStaffByPerson";
-import { UserSessionsSection } from "./UserSessionsSection";
-import { ResetPasswordButton } from "./ResetPasswordButton";
+import { UserSessionsDialog } from "./UserSessionsDialog";
+import { ResetPasswordDialog } from "./ResetPasswordDialog";
+import { PersonalDetailsCard } from "../hr/PersonalDetailsCard";
+import { JobDetailsCard } from "../hr/JobDetailsCard";
 import { MemberStatusChip } from "../../components/MemberStatusChip";
 import { getAuditLogs, type AuditLogResponse } from "../../api/auditLogs";
 import { ApiError } from "../../api/client";
 import { listCampuses, type CampusResponse } from "../../api/campuses";
 import { listDepartments, type DepartmentResponse } from "../../api/departments";
+import { listDesignations, type DesignationResponse } from "../../api/designations";
 import { grantMembership, listMemberships, revokeMembership, type MembershipResponse } from "../../api/memberships";
 import { listPersons, type PersonResponse } from "../../api/persons";
 import { listRoles, type RoleResponse } from "../../api/roles";
 import { changeUserStatus, getUser, updateUser, type UserResponse } from "../../api/users";
+import { DialogErrorAlert } from "../../components/DialogErrorAlert";
 import { SHOW_EMPTY_OPTION } from "../../components/showEmptyOption";
 
 /** Mirrors RoleController's status pattern (see RoleController.changeStatus) - the same
@@ -85,10 +90,14 @@ export function UserDetailPage() {
 	const navigate = useNavigate();
 	const [searchParams, setSearchParams] = useSearchParams();
 	const canManageMembers = useCan("MEMBERSHIP_MANAGE");
-	const { session } = useAuth();
+	const canViewMembers = useCan("MEMBERSHIP_VIEW");
+	const canManageStaff = useCan("HR_STAFF_MANAGE");
+	const { session, hasAnyPermission } = useAuth();
+	// The backend lets any of these edit a person's personal details.
+	const canEditPerson = hasAnyPermission(["STUDENT_MANAGE", "GUARDIAN_MANAGE", "HR_STAFF_MANAGE", "MEMBERSHIP_MANAGE"]);
 	// The backend refuses any role grant to your own login (even for the Owner); hide the action here too.
 	const isSelf = session?.userId === Number(userId);
-	const { byPersonId: staffByPerson } = useStaffByPerson();
+	const { byPersonId: staffByPerson, staff: staffRoster, reload: reloadStaff } = useStaffByPerson();
 	// Back always goes one level up, to the users list (/members now redirects there too).
 
 	const [user, setUser] = useState<UserResponse | null>(null);
@@ -97,6 +106,7 @@ export function UserDetailPage() {
 	const [roles, setRoles] = useState<RoleResponse[]>([]);
 	const [campuses, setCampuses] = useState<CampusResponse[]>([]);
 	const [departments, setDepartments] = useState<DepartmentResponse[]>([]);
+	const [designations, setDesignations] = useState<DesignationResponse[]>([]);
 	const [activity, setActivity] = useState<AuditLogResponse[]>([]);
 	const [error, setError] = useState<string | null>(null);
 	const [loading, setLoading] = useState(true);
@@ -114,6 +124,10 @@ export function UserDetailPage() {
 	const [editEmail, setEditEmail] = useState("");
 	const [editPhone, setEditPhone] = useState("");
 	const [editSubmitting, setEditSubmitting] = useState(false);
+	const [editError, setEditError] = useState<string | null>(null);
+	const [resetOpen, setResetOpen] = useState(false);
+	const [sessionsOpen, setSessionsOpen] = useState(false);
+	const [notice, setNotice] = useState<string | null>(null);
 
 	useEffect(() => {
 		if (!userId) return;
@@ -125,6 +139,7 @@ export function UserDetailPage() {
 		listRoles().then(setRoles).catch(() => undefined);
 		listCampuses().then(setCampuses).catch(() => undefined);
 		listDepartments().then(setDepartments).catch(() => undefined);
+		listDesignations().then(setDesignations).catch(() => undefined);
 		getAuditLogs({ entityType: "User", entityId: Number(userId), size: 5 })
 			.then((page) => setActivity(page.content))
 			.catch(() => undefined);
@@ -203,6 +218,7 @@ export function UserDetailPage() {
 	function openEdit() {
 		setEditEmail(user?.email ?? "");
 		setEditPhone(user?.phone ?? "");
+		setEditError(null);
 		setEditOpen(true);
 	}
 
@@ -210,11 +226,12 @@ export function UserDetailPage() {
 		event.preventDefault();
 		if (!userId) return;
 		setEditSubmitting(true);
+		setEditError(null);
 		try {
 			setUser(await updateUser(Number(userId), { email: editEmail, phone: editPhone || null }));
 			setEditOpen(false);
 		} catch (err) {
-			setError(err instanceof ApiError ? err.message : "Failed to update member");
+			setEditError(err instanceof ApiError ? err.message : "Failed to update login details");
 		} finally {
 			setEditSubmitting(false);
 		}
@@ -229,9 +246,15 @@ export function UserDetailPage() {
 	}
 
 	const status = computeStatus(user, memberships);
-	const personName = memberships[0]?.personName ?? `Member #${userId}`;
+	// The member's person: among their memberships prefer the one with an HR staff profile, else the first.
+	const primaryMembership = memberships.find((m) => staffByPerson.has(m.personId)) ?? memberships[0];
+	const person = primaryMembership ? (persons.find((p) => p.id === primaryMembership.personId) ?? null) : null;
+	const staffProfile = primaryMembership ? (staffByPerson.get(primaryMembership.personId) ?? null) : null;
+	const personName = person ? `${person.firstName} ${person.lastName}` : (primaryMembership?.personName ?? `Member #${userId}`);
 	// Staff ID is the HR staff profile's employee code (the membership copy is no longer written).
-	const memberId = (memberships[0] ? staffByPerson.get(memberships[0].personId)?.employeeCode ?? memberships[0].memberId : undefined) ?? "—";
+	const memberId = (primaryMembership ? staffProfile?.employeeCode ?? primaryMembership.memberId : undefined) ?? "—";
+	const canResetPassword = canManageMembers && !!user && user.id !== session?.userId;
+	const showActions = !!user && (canManageMembers || canViewMembers);
 	const overflowActions = user ? (OVERFLOW_STATUS_ACTIONS[user.status] ?? []) : [];
 	const primaryStatusAction =
 		user?.status === "DISABLED" ? { label: "Reactivate member", nextStatus: "ACTIVE" } : { label: "Disable member", nextStatus: "DISABLED" };
@@ -257,8 +280,8 @@ export function UserDetailPage() {
 						<StatusMark status={status} />
 					</Stack>
 				</Box>
-				{user && (
-					<Can anyOf={["MEMBERSHIP_MANAGE"]}>
+				{showActions && (
+					<>
 						<Tooltip title="Member actions">
 							<span>
 								<IconButton aria-label="Member actions" disabled={statusSubmitting} onClick={(e) => setStatusMenuAnchor(e.currentTarget)}>
@@ -267,42 +290,86 @@ export function UserDetailPage() {
 							</span>
 						</Tooltip>
 						<Menu anchorEl={statusMenuAnchor} open={statusMenuAnchor !== null} onClose={() => setStatusMenuAnchor(null)}>
-							<MenuItem
-								onClick={() => {
-									setStatusMenuAnchor(null);
-									openEdit();
-								}}
-							>
-								Edit member
-							</MenuItem>
-							<Divider />
-							<MenuItem
-								onClick={() => handleStatusChange(primaryStatusAction.nextStatus)}
-								sx={primaryStatusAction.nextStatus === "DISABLED" ? { color: "error.main" } : undefined}
-							>
-								{primaryStatusAction.label}
-							</MenuItem>
-							{overflowActions.map((action) => (
-								<MenuItem key={action.nextStatus} onClick={() => handleStatusChange(action.nextStatus)}>
-									{action.label}
-								</MenuItem>
-							))}
+							{[
+								canManageMembers && (
+									<MenuItem
+										key="edit"
+										onClick={() => {
+											setStatusMenuAnchor(null);
+											openEdit();
+										}}
+									>
+										Edit login details
+									</MenuItem>
+								),
+								canResetPassword && (
+									<MenuItem
+										key="reset"
+										onClick={() => {
+											setStatusMenuAnchor(null);
+											setResetOpen(true);
+										}}
+									>
+										Reset password
+									</MenuItem>
+								),
+								(canManageMembers || canViewMembers) && (
+									<MenuItem
+										key="sessions"
+										onClick={() => {
+											setStatusMenuAnchor(null);
+											setSessionsOpen(true);
+										}}
+									>
+										Sessions &amp; sign-ins
+									</MenuItem>
+								),
+								canManageMembers && <Divider key="divider" />,
+								canManageMembers && (
+									<MenuItem
+										key="primary-status"
+										onClick={() => handleStatusChange(primaryStatusAction.nextStatus)}
+										sx={primaryStatusAction.nextStatus === "DISABLED" ? { color: "error.main" } : undefined}
+									>
+										{primaryStatusAction.label}
+									</MenuItem>
+								),
+								...(canManageMembers
+									? overflowActions.map((action) => (
+											<MenuItem key={action.nextStatus} onClick={() => handleStatusChange(action.nextStatus)}>
+												{action.label}
+											</MenuItem>
+										))
+									: []),
+							]}
 						</Menu>
-					</Can>
+					</>
 				)}
 			</Box>
 
-			{error && <Alert severity="error">{error}</Alert>}
+			{error && <Alert severity="error" onClose={() => setError(null)}>{error}</Alert>}
+			{notice && (
+				<Alert severity="success" onClose={() => setNotice(null)}>
+					{notice}
+				</Alert>
+			)}
 
 			<Grid container spacing={2}>
 				<Grid size={{ xs: 12, md: 6 }}>
 					<Paper sx={{ p: 3, height: "100%" }}>
-						<Typography variant="h6" sx={{ mb: 2 }}>
-							Account
-						</Typography>
+						<Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", mb: 2 }}>
+							<Typography variant="h6">Account</Typography>
+							{canManageMembers && user && (
+								<Tooltip title="Edit">
+									<IconButton size="small" aria-label="Edit login details" onClick={openEdit}>
+										<EditIcon fontSize="small" />
+									</IconButton>
+								</Tooltip>
+							)}
+						</Box>
 						<Grid container spacing={2}>
-							<AccountField label="Email" value={user?.email ?? "—"} />
-							<AccountField label="Phone" value={user?.phone ?? "No phone on file"} />
+							<AccountField label="Login email" value={user?.email ?? "—"} />
+							<AccountField label="Login phone" value={user?.phone ?? "No phone on file"} />
 							<AccountField label="Staff ID" value={memberId} />
 							<AccountField label="Status" value={<MemberStatusChip status={status} />} />
 							<AccountField label="Invitation date" value={user ? new Date(user.invitedAt).toLocaleDateString() : "—"} />
@@ -346,6 +413,26 @@ export function UserDetailPage() {
 					</Paper>
 				</Grid>
 			</Grid>
+
+			<PersonalDetailsCard
+				person={person}
+				canEdit={canEditPerson}
+				contactLabelPrefix="Contact "
+				onSaved={(saved) => setPersons((all) => all.map((p) => (p.id === saved.id ? saved : p)))}
+			/>
+
+			{staffProfile && (
+				<JobDetailsCard
+					profile={staffProfile}
+					staff={staffRoster}
+					persons={persons}
+					campuses={campuses}
+					departments={departments}
+					designations={designations}
+					canEdit={canManageStaff}
+					onSaved={reloadStaff}
+				/>
+			)}
 
 			<Paper sx={{ p: 3 }}>
 				<Stack spacing={2}>
@@ -493,20 +580,32 @@ export function UserDetailPage() {
 				</DialogActions>
 			</Dialog>
 
-			<Can anyOf={["MEMBERSHIP_MANAGE"]}>
-				{user && user.id !== session?.userId && <ResetPasswordButton userId={user.id} email={user.email} />}
-			</Can>
+			{user && canResetPassword && (
+				<ResetPasswordDialog
+					open={resetOpen}
+					onClose={() => setResetOpen(false)}
+					userId={user.id}
+					email={user.email}
+					onNotice={(message) => {
+						setError(null);
+						setNotice(message);
+					}}
+					onError={(message) => {
+						setNotice(null);
+						setError(message);
+					}}
+				/>
+			)}
 
-			<Can anyOf={["MEMBERSHIP_VIEW", "MEMBERSHIP_MANAGE"]}>
-				{user && <UserSessionsSection userId={user.id} />}
-			</Can>
+			{user && showActions && <UserSessionsDialog open={sessionsOpen} onClose={() => setSessionsOpen(false)} userId={user.id} />}
 
 			<Dialog open={editOpen} onClose={() => setEditOpen(false)} component="form" onSubmit={handleEditSave} fullWidth maxWidth="xs">
-				<DialogTitle>Edit member</DialogTitle>
+				<DialogTitle>Edit login details</DialogTitle>
 				<DialogContent>
 					<Stack spacing={2} sx={{ mt: 1 }}>
+						{editError && <DialogErrorAlert>{editError}</DialogErrorAlert>}
 						<TextField
-							label="Email"
+							label="Login email"
 							type="email"
 							value={editEmail}
 							onChange={(e) => setEditEmail(e.target.value)}
@@ -514,7 +613,7 @@ export function UserDetailPage() {
 							autoFocus
 							fullWidth
 						/>
-						<TextField label="Phone" value={editPhone} onChange={(e) => setEditPhone(e.target.value)} fullWidth />
+						<TextField label="Login phone" value={editPhone} onChange={(e) => setEditPhone(e.target.value)} fullWidth />
 					</Stack>
 				</DialogContent>
 				<DialogActions>

@@ -52,9 +52,19 @@ public class BookController {
 		return BookResponse.from(book);
 	}
 
+	/** {@code campusId} limits the list to one campus; without it, titles at every campus are returned. */
 	@GetMapping
-	public List<BookResponse> list() {
-		return bookRepository.findByStatus(BookStatus.ACTIVE).stream().map(BookResponse::from).toList();
+	public List<BookResponse> list(@RequestParam(defaultValue = "false") boolean availableOnly,
+			@RequestParam(required = false) Long campusId) {
+		List<Book> books;
+		if (availableOnly) {
+			books = bookRepository.findIssuable(campusId);
+		} else if (campusId != null) {
+			books = bookRepository.findActiveForCampus(campusId);
+		} else {
+			books = bookRepository.findByStatus(BookStatus.ACTIVE);
+		}
+		return books.stream().map(BookResponse::from).toList();
 	}
 
 	@PutMapping("/{id}")
