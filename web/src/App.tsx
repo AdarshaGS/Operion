@@ -54,6 +54,7 @@ import { ItemDetailPage } from "./modules/inventory/ItemDetailPage";
 import { InventoryPage } from "./modules/inventory/InventoryPage";
 import { BookDetailPage } from "./modules/library/BookDetailPage";
 import { LibraryPage } from "./modules/library/LibraryPage";
+import { HomeworkTrackingPage } from "./modules/learning/HomeworkTrackingPage";
 import { LearningPage } from "./modules/learning/LearningPage";
 import { ChildLearningPage } from "./portal/ChildLearningPage";
 import { MessagingPage } from "./modules/messaging/MessagingPage";
@@ -153,6 +154,7 @@ function App() {
 								<Route path="/portal/teacher/timetable" element={<MyTimetablePage />} />
 								<Route path="/portal/guardian/children/:studentId/timetable" element={<ChildTimetablePage />} />
 								<Route path="/portal/teaching" element={<LearningPage />} />
+								<Route path="/portal/teaching/homework/:homeworkId" element={<HomeworkTrackingPage />} />
 								<Route path="/portal/guardian/children/:studentId/learning" element={<ChildLearningPage />} />
 								<Route path="/portal/payslips" element={<MyPayslipsPage />} />
 								<Route path="/portal/payslips/:payslipId" element={<MyPayslipPage />} />
@@ -196,6 +198,7 @@ function App() {
 							<Route path="/transport/vehicles/:vehicleId" element={<VehicleDetailPage />} />
 							<Route path="/library" element={<LibraryPage />} />
 							<Route path="/learning" element={<LearningPage />} />
+							<Route path="/learning/homework/:homeworkId" element={<HomeworkTrackingPage />} />
 							<Route path="/library/books/:bookId" element={<BookDetailPage />} />
 							<Route path="/inventory" element={<InventoryPage />} />
 							<Route path="/inventory/items/:itemId" element={<ItemDetailPage />} />

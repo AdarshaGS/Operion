@@ -64,6 +64,13 @@ public class Homework extends TenantScopedEntity {
 		this.status = HomeworkStatus.ACTIVE;
 	}
 
+	public void edit(String title, String description, LocalDate dueDate, String attachmentRef) {
+		this.title = title;
+		this.description = description;
+		this.dueDate = dueDate;
+		this.attachmentRef = attachmentRef;
+	}
+
 	public void cancel() {
 		this.status = HomeworkStatus.CANCELLED;
 	}

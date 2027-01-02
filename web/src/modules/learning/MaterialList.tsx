@@ -2,9 +2,11 @@ import Chip from "@mui/material/Chip";
 import Link from "@mui/material/Link";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
-import type { MaterialResponse } from "../../api/learning";
+import type { MaterialKind, MaterialResponse } from "../../api/learning";
 import { AssetLink } from "../../components/AssetLink";
 import { safeHref } from "../../utils/safeUrl";
+
+const KIND_LABEL: Record<MaterialKind, string> = { FILE: "File", LINK: "Link", NOTE: "Note" };
 
 /** The open/download affordance for one material, shared by the teacher table and the guardian list. */
 export function MaterialAction({ material }: { material: MaterialResponse }) {
@@ -38,9 +40,12 @@ export function MaterialSummary({ material }: { material: MaterialResponse }) {
 		<Stack spacing={0.5}>
 			<Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
 				<Typography variant="subtitle2">{material.title}</Typography>
-				<Chip size="small" label={material.kind} variant="outlined" />
+				<Chip size="small" label={KIND_LABEL[material.kind]} variant="outlined" />
 				{material.subjectName && <Chip size="small" label={material.subjectName} />}
 			</Stack>
+			{material.syllabusTopicTitle && (
+				<Typography variant="caption" color="text.secondary">Topic: {material.syllabusTopicTitle}</Typography>
+			)}
 			{material.description && (
 				<Typography variant="body2" color="text.secondary" sx={{ whiteSpace: "pre-wrap" }}>
 					{material.description}

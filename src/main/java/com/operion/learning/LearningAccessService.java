@@ -6,7 +6,9 @@ import java.util.Set;
 import com.operion.academic.TeacherAssignment;
 import com.operion.academic.TeacherAssignmentRepository;
 import com.operion.academic.TeacherAssignmentStatus;
+import com.operion.academic.SectionRepository;
 import com.operion.authorization.AuthorizationDeniedException;
+import com.operion.authorization.CampusScope;
 import com.operion.authorization.MembershipStatus;
 import com.operion.authorization.OrganisationMembership;
 import com.operion.authorization.OrganisationMembershipRepository;
@@ -19,8 +21,13 @@ public class LearningAccessService {
 	private final OrganisationMembershipRepository membershipRepository;
 	private final TeacherAssignmentRepository teacherAssignmentRepository;
 
+	private final CampusScope campusScope;
+	private final SectionRepository sectionRepository;
+
 	public LearningAccessService(OrganisationMembershipRepository membershipRepository,
-			TeacherAssignmentRepository teacherAssignmentRepository) {
+			TeacherAssignmentRepository teacherAssignmentRepository, CampusScope campusScope, SectionRepository sectionRepository) {
+		this.campusScope = campusScope;
+		this.sectionRepository = sectionRepository;
 		this.membershipRepository = membershipRepository;
 		this.teacherAssignmentRepository = teacherAssignmentRepository;
 	}
@@ -49,7 +56,11 @@ public class LearningAccessService {
 		if (!viewer && !reviewer && teaching.isEmpty()) {
 			throw new AuthorizationDeniedException("You have no learning access: not a teacher and missing LEARNING_VIEW");
 		}
-		return new LearningActor(userId, personId, manager, viewer, reviewer, teaching);
+		Set<Long> allowedSectionIds = null;
+		if ((manager || viewer || reviewer) && !campusScope.isUnrestricted()) {
+			allowedSectionIds = Set.copyOf(sectionRepository.findIdsByCampusIds(campusScope.campusIdsForQuery()));
+		}
+		return new LearningActor(userId, personId, manager, viewer, reviewer, teaching, allowedSectionIds);
 	}
 
 	private LearningActor.Teaching toTeaching(TeacherAssignment assignment) {

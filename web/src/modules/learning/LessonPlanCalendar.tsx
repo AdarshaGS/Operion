@@ -22,13 +22,22 @@ function iso(date: Date): string {
 	return `${date.getFullYear()}-${month}-${day}`;
 }
 
+/** The first of the month `date` falls in, or of this month when there is no date. */
+function monthOf(date: string | undefined): Date {
+	const day = date ? new Date(`${date}T00:00:00`) : new Date();
+	return new Date(day.getFullYear(), day.getMonth(), 1);
+}
+
 /** Month grid of approved lesson plans (#229). The caller supplies the feed - teachers/admins use the
- * learning API, guardians the per-child one - so the same calendar serves all three. */
-export function LessonPlanCalendar({ fetchPlans, showSection = true }: { fetchPlans: (from: string, to: string) => Promise<LessonPlanResponse[]>; showSection?: boolean }) {
-	const [month, setMonth] = useState(() => {
-		const now = new Date();
-		return new Date(now.getFullYear(), now.getMonth(), 1);
-	});
+ * learning API, guardians the per-child one - so the same calendar serves all three. `date` (YYYY-MM-DD, the top-bar
+ * date) picks the month shown, and a new date moves to its month; without it the calendar starts on this month. */
+export function LessonPlanCalendar({ fetchPlans, showSection = true, date }: { fetchPlans: (from: string, to: string) => Promise<LessonPlanResponse[]>; showSection?: boolean; date?: string }) {
+	const [month, setMonth] = useState(() => monthOf(date));
+	const [shownFor, setShownFor] = useState(date);
+	if (shownFor !== date) {
+		setShownFor(date);
+		setMonth(monthOf(date));
+	}
 	const [plans, setPlans] = useState<LessonPlanResponse[]>([]);
 	const [error, setError] = useState<string | null>(null);
 	const [open, setOpen] = useState<LessonPlanResponse | null>(null);

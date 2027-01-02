@@ -39,7 +39,7 @@ public class MaterialController {
 	public MaterialResponse create(@RequestBody CreateMaterialRequest request) {
 		var actor = accessService.resolve(TenantContext.getActorId());
 		return MaterialResponse.from(materialService.add(actor, request.classId(), request.subjectId(), request.title(),
-				request.description(), request.kind(), request.attachmentRef(), request.url()), storage);
+				request.description(), request.kind(), request.attachmentRef(), request.url(), request.syllabusTopicId()), storage);
 	}
 
 	@PostMapping("/{id}/archive")

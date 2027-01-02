@@ -3,8 +3,9 @@ body {
 }
 
 @media print {
+	/* Components set their own display, so this has to win outright. */
 	.no-print {
-		display: none;
+		display: none !important;
 	}
 }
 
@@ -13,6 +14,8 @@ body {
 @media print {
 	body.printing-area * {
 		visibility: hidden;
+		/* Without this, anything that animates (the tab underline) is still visible when the page is captured. */
+		transition: none !important;
 	}
 	body.printing-area .print-area,
 	body.printing-area .print-area * {

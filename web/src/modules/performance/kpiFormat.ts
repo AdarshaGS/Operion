@@ -1,7 +1,10 @@
 import type { KpiMetricConfig, KpiUnit } from "../../api/performance";
 
 export function isoDate(date: Date): string {
-	return date.toISOString().slice(0, 10);
+	// Local calendar day: toISOString is UTC and gives yesterday early in the morning in India.
+	const month = String(date.getMonth() + 1).padStart(2, "0");
+	const day = String(date.getDate()).padStart(2, "0");
+	return `${date.getFullYear()}-${month}-${day}`;
 }
 
 export function defaultFrom(): string {

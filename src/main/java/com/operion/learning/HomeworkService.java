@@ -35,12 +35,27 @@ import org.springframework.transaction.annotation.Transactional;
 public class HomeworkService {
 
 	/** Class-level rollup: how many of the section's currently enrolled students have submitted. */
-	public record HomeworkView(Homework homework, int enrolled, int submitted, int reviewed) {
+	public record HomeworkView(Homework homework, int enrolled, int submitted, int reviewed, int done, int lateDone,
+			int notDone) {
 	}
 
-	/** One row of the per-homework tracking sheet; submission is null for a student who hasn't submitted. */
-	public record TrackingRow(StudentEnrollment enrollment, HomeworkSubmission submission) {
+	/**
+	 * One row of the per-homework tracking sheet; submission is null for a student who hasn't submitted. feeBlocked means
+	 * the admission fee rule refuses any check for this student.
+	 */
+	public record TrackingRow(StudentEnrollment enrollment, HomeworkSubmission submission, HomeworkCheck check,
+			boolean feeBlocked) {
 	}
+
+	/** One teacher-recorded check; a null result clears the student's existing check. */
+	public record CheckInput(Long studentId, HomeworkCheckResult result, String note) {
+	}
+
+	static final int MAX_CHECKS = 200;
+	static final int MAX_SECTIONS = 50;
+	static final int MAX_NOTE = 200;
+	static final int MAX_TITLE = 250;
+	static final int MAX_DESCRIPTION = 4000;
 
 	private final HomeworkRepository homeworkRepository;
 	private final HomeworkSubmissionRepository submissionRepository;
@@ -51,11 +66,14 @@ public class HomeworkService {
 	private final StudentEnrollmentRepository enrollmentRepository;
 	private final ClassSubjectRepository classSubjectRepository;
 	private final AdmissionFeeGate admissionFeeGate;
+	private final HomeworkCheckRepository checkRepository;
 
 	public HomeworkService(HomeworkRepository homeworkRepository, HomeworkSubmissionRepository submissionRepository,
 			SectionRepository sectionRepository, SubjectRepository subjectRepository, PersonRepository personRepository,
 			StudentRepository studentRepository, StudentEnrollmentRepository enrollmentRepository,
-			ClassSubjectRepository classSubjectRepository, AdmissionFeeGate admissionFeeGate) {
+			ClassSubjectRepository classSubjectRepository, AdmissionFeeGate admissionFeeGate,
+			HomeworkCheckRepository checkRepository) {
+		this.checkRepository = checkRepository;
 		this.admissionFeeGate = admissionFeeGate;
 		this.classSubjectRepository = classSubjectRepository;
 		this.homeworkRepository = homeworkRepository;
@@ -69,12 +87,7 @@ public class HomeworkService {
 
 	public Homework assign(LearningActor actor, Long sectionId, Long subjectId, String title, String description,
 			LocalDate dueDate, String attachmentRef) {
-		if (title == null || title.isBlank()) {
-			throw new InvalidRequestException("Title is required");
-		}
-		if (dueDate == null) {
-			throw new InvalidRequestException("Due date is required");
-		}
+		validateContent(title, description, dueDate);
 		if (sectionId == null || subjectId == null) {
 			throw new InvalidRequestException("A section and a subject are required");
 		}
@@ -94,10 +107,99 @@ public class HomeworkService {
 				blankToNull(attachmentRef), assignedBy));
 	}
 
+	/** One homework per section, all or nothing (the whole call is one transaction and any failure rolls it back). */
+	public List<Homework> assignToSections(LearningActor actor, List<Long> sectionIds, Long subjectId, String title,
+			String description, LocalDate dueDate, String attachmentRef) {
+		if (sectionIds == null || sectionIds.isEmpty()) {
+			throw new InvalidRequestException("Choose at least one section");
+		}
+		if (sectionIds.stream().anyMatch(java.util.Objects::isNull)) {
+			throw new InvalidRequestException("A section is required");
+		}
+		List<Long> distinct = sectionIds.stream().distinct().toList();
+		if (distinct.size() > MAX_SECTIONS) {
+			throw new InvalidRequestException("Choose at most " + MAX_SECTIONS + " sections at a time");
+		}
+		return distinct.stream().map(id -> assign(actor, id, subjectId, title, description, dueDate, attachmentRef)).toList();
+	}
+
+	public Homework update(LearningActor actor, Long homeworkId, String title, String description, LocalDate dueDate,
+			String attachmentRef) {
+		validateContent(title, description, dueDate);
+		Homework homework = requireWritable(actor, homeworkId);
+		requireActive(homework);
+		homework.edit(title.trim(), blankToNull(description), dueDate, blankToNull(attachmentRef));
+		return homework;
+	}
+
+	/**
+	 * Upserts the teacher's checks for one homework and returns the refreshed tracking rows. All or nothing: any invalid
+	 * entry (including a student not currently in the homework's section) rejects the whole request.
+	 */
+	public List<TrackingRow> saveChecks(LearningActor actor, Long homeworkId, List<CheckInput> checks) {
+		Homework homework = requireWritable(actor, homeworkId);
+		requireActive(homework);
+		if (checks == null) {
+			throw new InvalidRequestException("Checks are required");
+		}
+		if (checks.size() > MAX_CHECKS) {
+			throw new InvalidRequestException("Record at most " + MAX_CHECKS + " students at a time");
+		}
+		Map<Long, StudentEnrollment> enrolled = enrollmentRepository.findBySectionIdAndCurrentTrue(homework.getSection().getId())
+				.stream().collect(Collectors.toMap(e -> e.getStudent().getId(), Function.identity()));
+		java.util.Set<Long> seen = new java.util.HashSet<>();
+		java.util.List<String> notes = new java.util.ArrayList<>();
+		for (CheckInput check : checks) {
+			if (check == null || check.studentId() == null) {
+				throw new InvalidRequestException("A student is required for every check");
+			}
+			if (!seen.add(check.studentId())) {
+				throw new InvalidRequestException("A student appears more than once");
+			}
+			if (!enrolled.containsKey(check.studentId())) {
+				throw new InvalidRequestException("Every student must be enrolled in this homework's section");
+			}
+			String note = blankToNull(check.note());
+			if (note != null && note.length() > MAX_NOTE) {
+				throw new InvalidRequestException("A note must be " + MAX_NOTE + " characters or fewer");
+			}
+			notes.add(note);
+		}
+		admissionFeeGate.requireAllowed(checks.stream().map(c -> enrolled.get(c.studentId())).toList(), "record homework");
+		Map<Long, HomeworkCheck> existing = checkRepository.findByHomeworkId(homeworkId).stream()
+				.collect(Collectors.toMap(c -> c.getStudent().getId(), Function.identity()));
+		Person by = personRepository.findById(actor.personId()).orElseThrow();
+		Instant now = Instant.now();
+		List<HomeworkCheck> toDelete = new java.util.ArrayList<>();
+		List<HomeworkCheck> toSave = new java.util.ArrayList<>();
+		for (int i = 0; i < checks.size(); i++) {
+			CheckInput input = checks.get(i);
+			HomeworkCheck current = existing.get(input.studentId());
+			if (input.result() == null) {
+				if (current != null) {
+					toDelete.add(current);
+				}
+			} else if (current != null) {
+				current.record(input.result(), notes.get(i), by, now);
+			} else {
+				toSave.add(new HomeworkCheck(homework, enrolled.get(input.studentId()).getStudent(), input.result(),
+						notes.get(i), by, now));
+			}
+		}
+		checkRepository.deleteAll(toDelete);
+		checkRepository.saveAll(toSave);
+		return tracking(actor, homeworkId);
+	}
+
 	/** The create response reports the same rollup the list does, so a new row and a refreshed one agree. */
 	@Transactional(readOnly = true)
 	public HomeworkView viewOf(Homework homework) {
 		return rollup(List.of(homework)).get(0);
+	}
+
+	@Transactional(readOnly = true)
+	public List<HomeworkView> viewsOf(List<Homework> homework) {
+		return rollup(homework);
 	}
 
 	public Homework cancel(LearningActor actor, Long homeworkId) {
@@ -114,7 +216,8 @@ public class HomeworkService {
 			actor.requireReadSection(sectionId);
 			homework = homeworkRepository.findBySectionIdOrderByDueDateDescIdDesc(sectionId);
 		} else if (actor.seesAllSections()) {
-			homework = homeworkRepository.findAllByOrderByDueDateDescIdDesc();
+			homework = homeworkRepository.findAllByOrderByDueDateDescIdDesc().stream()
+					.filter(h -> actor.allowsSection(h.getSection().getId())).toList();
 		} else {
 			homework = homeworkRepository.findBySectionIdInOrderByDueDateDescIdDesc(actor.teachingSectionIds());
 		}
@@ -128,9 +231,16 @@ public class HomeworkService {
 		actor.requireReadSection(homework.getSection().getId());
 		Map<Long, HomeworkSubmission> byStudent = submissionRepository.findByHomeworkId(homeworkId).stream()
 				.collect(Collectors.toMap(s -> s.getStudent().getId(), Function.identity()));
-		return enrollmentRepository.findBySectionIdAndCurrentTrue(homework.getSection().getId()).stream()
+		Map<Long, HomeworkCheck> checks = checkRepository.findByHomeworkId(homeworkId).stream()
+				.collect(Collectors.toMap(c -> c.getStudent().getId(), Function.identity()));
+		List<StudentEnrollment> enrollments = enrollmentRepository.findBySectionIdAndCurrentTrue(homework.getSection().getId());
+		// Only someone who can mark needs to know whose admission fee is unpaid.
+		List<Long> feeBlocked = actor.canWrite(homework.getSection().getId(), homework.getSubject().getId())
+				? admissionFeeGate.blockedEnrollmentIds(enrollments) : List.of();
+		return enrollments.stream()
 				.sorted(Comparator.comparing(e -> e.getRollNumber() == null ? Integer.MAX_VALUE : e.getRollNumber()))
-				.map(e -> new TrackingRow(e, byStudent.get(e.getStudent().getId())))
+				.map(e -> new TrackingRow(e, byStudent.get(e.getStudent().getId()), checks.get(e.getStudent().getId()),
+						feeBlocked.contains(e.getId())))
 				.toList();
 	}
 
@@ -204,17 +314,49 @@ public class HomeworkService {
 		if (homework.isEmpty()) {
 			return List.of();
 		}
-		Map<Long, List<HomeworkSubmission>> submissions = submissionRepository
-				.findByHomeworkIdIn(homework.stream().map(Homework::getId).toList()).stream()
+		List<Long> homeworkIds = homework.stream().map(Homework::getId).toList();
+		Map<Long, List<HomeworkSubmission>> submissions = submissionRepository.findByHomeworkIdIn(homeworkIds).stream()
 				.collect(Collectors.groupingBy(s -> s.getHomework().getId()));
-		Map<Long, Integer> enrolledBySection = homework.stream().map(h -> h.getSection().getId()).distinct()
-				.collect(Collectors.toMap(Function.identity(),
-						id -> enrollmentRepository.findBySectionIdAndCurrentTrue(id).size()));
+		Map<Long, List<HomeworkCheck>> checks = checkRepository.findByHomeworkIdIn(homeworkIds).stream()
+				.collect(Collectors.groupingBy(c -> c.getHomework().getId()));
+		List<Long> sectionIds = homework.stream().map(h -> h.getSection().getId()).distinct().toList();
+		Map<Long, java.util.Set<Long>> enrolledBySection = enrollmentRepository.findBySectionIdInAndCurrentTrue(sectionIds).stream()
+				.collect(Collectors.groupingBy(e -> e.getSection().getId(),
+						Collectors.mapping(e -> e.getStudent().getId(), Collectors.toSet())));
 		return homework.stream().map(h -> {
 			List<HomeworkSubmission> subs = submissions.getOrDefault(h.getId(), List.of());
 			int reviewed = (int) subs.stream().filter(s -> s.getStatus() == HomeworkSubmissionStatus.REVIEWED).count();
-			return new HomeworkView(h, enrolledBySection.get(h.getSection().getId()), subs.size(), reviewed);
+			java.util.Set<Long> enrolled = enrolledBySection.getOrDefault(h.getSection().getId(), java.util.Set.of());
+			List<HomeworkCheck> current = checks.getOrDefault(h.getId(), List.of()).stream()
+					.filter(c -> enrolled.contains(c.getStudent().getId())).toList();
+			return new HomeworkView(h, enrolled.size(), subs.size(), reviewed, countOf(current, HomeworkCheckResult.DONE),
+					countOf(current, HomeworkCheckResult.LATE), countOf(current, HomeworkCheckResult.NOT_DONE));
 		}).toList();
+	}
+
+	private static int countOf(List<HomeworkCheck> checks, HomeworkCheckResult result) {
+		return (int) checks.stream().filter(c -> c.getResult() == result).count();
+	}
+
+	private static void requireActive(Homework homework) {
+		if (homework.getStatus() != HomeworkStatus.ACTIVE) {
+			throw new IllegalStateException("This homework has been cancelled");
+		}
+	}
+
+	private static void validateContent(String title, String description, LocalDate dueDate) {
+		if (title == null || title.isBlank()) {
+			throw new InvalidRequestException("Title is required");
+		}
+		if (title.trim().length() > MAX_TITLE) {
+			throw new InvalidRequestException("Title must be " + MAX_TITLE + " characters or fewer");
+		}
+		if (description != null && description.trim().length() > MAX_DESCRIPTION) {
+			throw new InvalidRequestException("Description must be " + MAX_DESCRIPTION + " characters or fewer");
+		}
+		if (dueDate == null) {
+			throw new InvalidRequestException("Due date is required");
+		}
 	}
 
 	private static String blankToNull(String value) {

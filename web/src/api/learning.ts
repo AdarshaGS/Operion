@@ -2,6 +2,8 @@ import { api } from "./client";
 
 export interface SectionOption {
 	sectionId: number;
+	campusId: number;
+	academicYearId?: number;
 	classId: number;
 	className: string;
 	sectionName: string;
@@ -19,6 +21,12 @@ export interface LearningScope {
 	reviewer: boolean;
 	sections: SectionOption[];
 	subjects: SubjectOption[];
+	/** The organisation has switched quizzes on. */
+	quizzesEnabled: boolean;
+	/** The organisation has switched leaderboards on. */
+	leaderboardsEnabled: boolean;
+	/** May see the principal's overview. */
+	overviewVisible: boolean;
 }
 
 /** What the caller may pick in learning forms - all sections for admins, own assignments for teachers. */
@@ -30,6 +38,8 @@ export function getLearningScope(): Promise<LearningScope> {
 
 export interface HomeworkResponse {
 	id: number;
+	campusId: number;
+	academicYearId?: number;
 	sectionId: number;
 	className: string;
 	sectionName: string;
@@ -45,10 +55,16 @@ export interface HomeworkResponse {
 	enrolled: number;
 	submitted: number;
 	reviewed: number;
+	/** Teacher-recorded: done on time, done late, not done. */
+	done: number;
+	lateDone: number;
+	notDone: number;
 }
 
-export interface CreateHomeworkRequest {
-	sectionId: number;
+export type HomeworkCheckResult = "DONE" | "LATE" | "NOT_DONE";
+
+export interface AssignHomeworkSectionsRequest {
+	sectionIds: number[];
 	subjectId: number;
 	title: string;
 	description?: string | null;
@@ -56,7 +72,25 @@ export interface CreateHomeworkRequest {
 	attachmentRef?: string | null;
 }
 
+export interface UpdateHomeworkRequest {
+	title: string;
+	description: string | null;
+	dueDate: string;
+	attachmentRef: string | null;
+}
+
+export interface HomeworkCheckInput {
+	studentId: number;
+	/** null clears the check. */
+	result: HomeworkCheckResult | null;
+	note: string | null;
+}
+
 export interface HomeworkTrackingRow {
+	checkResult: HomeworkCheckResult | null;
+	checkNote: string | null;
+	/** The school blocks academic records until this student's admission fee is paid, so a mark would be refused. */
+	feeBlocked: boolean;
 	studentId: number;
 	studentName: string;
 	rollNumber: number | null;
@@ -73,8 +107,16 @@ export function listHomework(sectionId?: number): Promise<HomeworkResponse[]> {
 	return api.get<HomeworkResponse[]>(`/api/v1/learning/homework${sectionId ? `?sectionId=${sectionId}` : ""}`);
 }
 
-export function createHomework(request: CreateHomeworkRequest): Promise<HomeworkResponse> {
-	return api.post<HomeworkResponse>("/api/v1/learning/homework", request);
+export function assignHomeworkToSections(request: AssignHomeworkSectionsRequest): Promise<HomeworkResponse[]> {
+	return api.post<HomeworkResponse[]>("/api/v1/learning/homework/sections", request);
+}
+
+export function updateHomework(id: number, request: UpdateHomeworkRequest): Promise<HomeworkResponse> {
+	return api.put<HomeworkResponse>(`/api/v1/learning/homework/${id}`, request);
+}
+
+export function saveHomeworkChecks(id: number, checks: HomeworkCheckInput[]): Promise<HomeworkTrackingRow[]> {
+	return api.put<HomeworkTrackingRow[]>(`/api/v1/learning/homework/${id}/checks`, { checks });
 }
 
 export function cancelHomework(id: number): Promise<HomeworkResponse> {
@@ -121,6 +163,8 @@ export type MaterialKind = "FILE" | "LINK" | "NOTE";
 
 export interface MaterialResponse {
 	id: number;
+	campusId: number;
+	academicYearId?: number;
 	classId: number;
 	className: string;
 	subjectId: number | null;
@@ -132,6 +176,8 @@ export interface MaterialResponse {
 	url: string | null;
 	uploadedByName: string;
 	status: "ACTIVE" | "ARCHIVED";
+	syllabusTopicId: number | null;
+	syllabusTopicTitle: string | null;
 }
 
 export interface CreateMaterialRequest {
@@ -142,6 +188,7 @@ export interface CreateMaterialRequest {
 	kind: MaterialKind;
 	attachmentRef?: string | null;
 	url?: string | null;
+	syllabusTopicId?: number | null;
 }
 
 export function listMaterials(classId?: number): Promise<MaterialResponse[]> {
@@ -166,6 +213,8 @@ export type LessonPlanStatus = "DRAFT" | "SUBMITTED" | "APPROVED" | "REJECTED";
 
 export interface LessonPlanResponse {
 	id: number;
+	campusId: number;
+	academicYearId?: number;
 	sectionId: number;
 	className: string;
 	sectionName: string;
@@ -182,6 +231,8 @@ export interface LessonPlanResponse {
 	reviewNote: string | null;
 	reviewedByName: string | null;
 	reviewedAt: string | null;
+	syllabusTopicId: number | null;
+	syllabusTopicTitle: string | null;
 }
 
 export interface LessonPlanRequest {
@@ -192,6 +243,11 @@ export interface LessonPlanRequest {
 	objectives?: string | null;
 	activities?: string | null;
 	resources?: string | null;
+	syllabusTopicId?: number | null;
+}
+
+export function copyLessonPlan(id: number, request: { sectionId: number; planDate: string }): Promise<LessonPlanResponse> {
+	return api.post<LessonPlanResponse>(`/api/v1/learning/lesson-plans/${id}/copy`, request);
 }
 
 export function listLessonPlans(status?: LessonPlanStatus): Promise<LessonPlanResponse[]> {
@@ -408,6 +464,8 @@ export type AnnotationKind = "TICK" | "CROSS" | "MARKS" | "COMMENT";
 
 export interface AnswerSheetSchedule {
 	id: number;
+	campusId: number;
+	academicYearId?: number;
 	examName: string;
 	className: string;
 	sectionName: string | null;
@@ -427,6 +485,20 @@ export interface AnswerSheetRosterRow {
 	status: "NOT_UPLOADED" | "UPLOADED" | "MARKED" | "RELEASED";
 	pages: number;
 	totalMarks: number | null;
+	/** The exam's marks register already has an entry for this student. */
+	registerEntered: boolean;
+	/** The mark in that entry; null when there is none or the student is recorded absent. */
+	registerMarks: number | null;
+	/** The unpaid-admission-fee rule refuses marks for this student. */
+	feeBlocked: boolean;
+}
+
+/** Students left out of a copy to the marks register, by reason. */
+export interface PostMarksResult {
+	posted: number;
+	alreadyEntered: number;
+	feeBlocked: number;
+	notMarked: number;
 }
 
 export interface SheetAnnotation {
@@ -477,6 +549,11 @@ export function releaseAnswerSheet(id: number): Promise<AnswerSheet> {
 	return api.post<AnswerSheet>(`/api/v1/learning/answer-sheets/${id}/release`);
 }
 
+/** Copies marked totals into the exam's draft marks register; never changes a mark that is already there. */
+export function postAnswerSheetMarks(scheduleId: number): Promise<PostMarksResult> {
+	return api.post<PostMarksResult>(`/api/v1/learning/answer-sheets/schedules/${scheduleId}/post-marks`);
+}
+
 export function getChildAnswerSheets(studentId: number): Promise<AnswerSheet[]> {
 	return api.get<AnswerSheet[]>(`/api/v1/me/children/${studentId}/answer-sheets`);
 }
@@ -492,17 +569,6 @@ export interface StudentLeaderboardEntry {
 	studentName: string;
 	rollNumber: number | null;
 	score: number;
-}
-
-export interface TeacherLeaderboardEntry {
-	rank: number;
-	teacherName: string;
-	points: number;
-	homeworkAssigned: number;
-	quizzesPublished: number;
-	materialsShared: number;
-	lessonPlansApproved: number;
-	sheetsReleased: number;
 }
 
 export interface Reward {
@@ -526,10 +592,6 @@ export function getStudentLeaderboard(sectionId: number, track: LeaderboardTrack
 	return api.get<StudentLeaderboardEntry[]>(`/api/v1/learning/leaderboard/students?sectionId=${sectionId}&track=${track}`);
 }
 
-export function getTeacherLeaderboard(): Promise<TeacherLeaderboardEntry[]> {
-	return api.get<TeacherLeaderboardEntry[]>("/api/v1/learning/leaderboard/teachers");
-}
-
 export function listSectionRewards(sectionId: number): Promise<Reward[]> {
 	return api.get<Reward[]>(`/api/v1/learning/rewards?sectionId=${sectionId}`);
 }
@@ -551,4 +613,144 @@ export interface SectionStudent {
 
 export function listSectionStudents(sectionId: number): Promise<SectionStudent[]> {
 	return api.get<SectionStudent[]>(`/api/v1/learning/sections/students?sectionId=${sectionId}`);
+}
+
+// --- Syllabus tracker ---
+
+export interface SyllabusProgress {
+	sectionId: number;
+	completedOn: string;
+	markedByName: string;
+}
+
+export interface SyllabusTopic {
+	id: number;
+	chapter: string;
+	title: string;
+	ordinal: number;
+	plannedDate: string | null;
+	progress: SyllabusProgress[];
+}
+
+export interface Syllabus {
+	classId: number;
+	subjectId: number;
+	canEdit: boolean;
+	topics: SyllabusTopic[];
+}
+
+export interface SyllabusTopicInput {
+	chapter: string;
+	title: string;
+	plannedDate: string | null;
+}
+
+export interface SyllabusSummaryRow {
+	sectionId: number;
+	classId: number;
+	className: string;
+	sectionName: string;
+	campusId: number;
+	academicYearId?: number;
+	subjectId: number;
+	subjectName: string;
+	total: number;
+	completed: number;
+	behind: number;
+}
+
+export function getSyllabus(classId: number, subjectId: number): Promise<Syllabus> {
+	return api.get<Syllabus>(`/api/v1/learning/syllabus?classId=${classId}&subjectId=${subjectId}`);
+}
+
+export function addSyllabusTopics(classId: number, subjectId: number, topics: SyllabusTopicInput[]): Promise<Syllabus> {
+	return api.post<Syllabus>("/api/v1/learning/syllabus/topics", { classId, subjectId, topics });
+}
+
+export function updateSyllabusTopic(id: number, request: SyllabusTopicInput): Promise<Syllabus> {
+	return api.put<Syllabus>(`/api/v1/learning/syllabus/topics/${id}`, request);
+}
+
+export function reorderSyllabus(classId: number, subjectId: number, topicIds: number[]): Promise<Syllabus> {
+	return api.put<Syllabus>("/api/v1/learning/syllabus/order", { classId, subjectId, topicIds });
+}
+
+export function archiveSyllabusTopic(id: number): Promise<Syllabus> {
+	return api.post<Syllabus>(`/api/v1/learning/syllabus/topics/${id}/archive`);
+}
+
+export function setSyllabusProgress(id: number, sectionId: number, completedOn: string | null): Promise<Syllabus> {
+	return api.put<Syllabus>(`/api/v1/learning/syllabus/topics/${id}/progress`, { sectionId, completedOn });
+}
+
+export function getSyllabusSummary(): Promise<SyllabusSummaryRow[]> {
+	return api.get<SyllabusSummaryRow[]>("/api/v1/learning/syllabus/summary");
+}
+
+// --- Class diary and principal's overview ---
+
+export interface DiaryHomework {
+	id: number;
+	title: string;
+	description: string | null;
+	dueDate: string;
+}
+
+export interface DiaryEntry {
+	subjectId: number;
+	subjectName: string;
+	canWrite: boolean;
+	taught: string | null;
+	syllabusTopicId: number | null;
+	syllabusTopicTitle: string | null;
+	writtenByName: string | null;
+	homework: DiaryHomework[];
+}
+
+export interface ClassDiary {
+	sectionId: number;
+	classId: number;
+	className: string;
+	sectionName: string;
+	date: string;
+	entries: DiaryEntry[];
+}
+
+export interface SaveDiaryRequest {
+	sectionId: number;
+	subjectId: number;
+	date: string;
+	taught: string | null;
+	syllabusTopicId: number | null;
+}
+
+export function getDiary(sectionId: number, date: string): Promise<ClassDiary> {
+	return api.get<ClassDiary>(`/api/v1/learning/diary?sectionId=${sectionId}&date=${date}`);
+}
+
+export function saveDiaryEntry(request: SaveDiaryRequest): Promise<ClassDiary> {
+	return api.put<ClassDiary>("/api/v1/learning/diary", request);
+}
+
+export interface TeacherWithoutHomework {
+	personId: number;
+	name: string;
+	sections: string[];
+	lastAssignedOn: string | null;
+}
+
+export interface LearningOverview {
+	plansAwaitingReview: number;
+	homeworkDays: number;
+	syllabusBehind: SyllabusSummaryRow[];
+	teachersWithoutHomework: TeacherWithoutHomework[];
+}
+
+/** null = every campus / every academic year. */
+export function getLearningOverview(campusId: number | null, academicYearId: number | null): Promise<LearningOverview> {
+	const params = new URLSearchParams();
+	if (campusId !== null) params.set("campusId", String(campusId));
+	if (academicYearId !== null) params.set("academicYearId", String(academicYearId));
+	const query = params.toString();
+	return api.get<LearningOverview>(`/api/v1/learning/overview${query ? `?${query}` : ""}`);
 }

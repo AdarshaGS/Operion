@@ -4,6 +4,8 @@ import java.time.Instant;
 import java.util.List;
 
 import com.operion.common.TenantContext;
+import com.operion.authorization.RequirePermission;
+import com.operion.learning.AnswerSheetMarksService;
 import com.operion.learning.AnswerSheetService;
 import com.operion.learning.LearningAccessService;
 import com.operion.learning.api.AnswerSheetResponses.MarkRequest;
@@ -26,11 +28,13 @@ import org.springframework.web.bind.annotation.RestController;
 public class AnswerSheetController {
 
 	private final AnswerSheetService sheetService;
+	private final AnswerSheetMarksService marksService;
 	private final LearningAccessService accessService;
 	private final AssetStorageService storage;
 
-	public AnswerSheetController(AnswerSheetService sheetService, LearningAccessService accessService, AssetStorageService storage) {
+	public AnswerSheetController(AnswerSheetService sheetService, AnswerSheetMarksService marksService, LearningAccessService accessService, AssetStorageService storage) {
 		this.sheetService = sheetService;
+		this.marksService = marksService;
 		this.accessService = accessService;
 		this.storage = storage;
 	}
@@ -52,6 +56,13 @@ public class AnswerSheetController {
 		var actor = accessService.resolve(TenantContext.getActorId());
 		var sheet = sheetService.upload(actor, scheduleId, request.enrollmentId(), request.pageRefs());
 		return SheetResponse.from(sheetService.detail(actor, sheet.getId()), storage);
+	}
+
+	/** Writes exam marks, so unlike the rest of this controller it also needs the permission ordinary marks entry needs. */
+	@PostMapping("/schedules/{scheduleId}/post-marks")
+	@RequirePermission("MARKS_ENTER")
+	public AnswerSheetMarksService.PostResult postMarks(@PathVariable Long scheduleId) {
+		return marksService.post(accessService.resolve(TenantContext.getActorId()), scheduleId);
 	}
 
 	@GetMapping("/{id}")

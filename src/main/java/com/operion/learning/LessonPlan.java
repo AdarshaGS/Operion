@@ -70,6 +70,11 @@ public class LessonPlan extends TenantScopedEntity {
 	@Column(name = "reviewed_at")
 	private Instant reviewedAt;
 
+	/** The syllabus topic this plan teaches; null when none. */
+	@ManyToOne
+	@JoinColumn(name = "syllabus_topic_id")
+	private SyllabusTopic syllabusTopic;
+
 	public LessonPlan(Section section, Subject subject, LocalDate planDate, String title, String objectives,
 			String activities, String resources, Person author) {
 		this.section = section;
@@ -92,6 +97,10 @@ public class LessonPlan extends TenantScopedEntity {
 		this.objectives = objectives;
 		this.activities = activities;
 		this.resources = resources;
+	}
+
+	public void linkTopic(SyllabusTopic syllabusTopic) {
+		this.syllabusTopic = syllabusTopic;
 	}
 
 	public void submit(Instant now) {

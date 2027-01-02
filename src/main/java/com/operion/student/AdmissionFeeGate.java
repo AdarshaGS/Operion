@@ -39,15 +39,20 @@ public class AdmissionFeeGate {
 
 	/** @param action what is being attempted, in the lower-case form used in the message, e.g. "enter marks". */
 	public void requireAllowed(Collection<StudentEnrollment> enrollments, String action) {
+		List<Long> blocked = blockedEnrollmentIds(enrollments);
+		if (!blocked.isEmpty()) {
+			throw new AdmissionFeePendingException(action, blocked);
+		}
+	}
+
+	/** The enrollments {@link #requireAllowed} would refuse, so a class list can leave them out of a batch up front. */
+	public List<Long> blockedEnrollmentIds(Collection<StudentEnrollment> enrollments) {
 		List<Long> pending = enrollments.stream()
 				.filter(Objects::nonNull)
 				.filter(enrollment -> enrollment.getFeeClearanceStatus() == FeeClearanceStatus.PENDING)
 				.map(StudentEnrollment::getId)
 				.toList();
-		if (pending.isEmpty() || !blocking()) {
-			return;
-		}
-		throw new AdmissionFeePendingException(action, pending);
+		return pending.isEmpty() || !blocking() ? List.of() : pending;
 	}
 
 	private boolean blocking() {

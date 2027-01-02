@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("../../api/performance", () => ({ getMyScorecard: vi.fn(async () => Promise.reject(new Error("off"))) }));
 vi.mock("../../auth/AuthContext", () => ({ useAuth: () => ({ isModuleEnabled: () => false }) }));
-vi.mock("./useLearningScope", () => ({ useLearningScope: () => ({ scope: { role: "TEACHER" }, error: null }) }));
+vi.mock("./useLearningScope", () => ({ useLearningScope: () => ({ scope: { manager: false, reviewer: false, sections: [], subjects: [], quizzesEnabled: true, leaderboardsEnabled: true, overviewVisible: false }, error: null }) }));
 vi.mock("./AnswerSheetsPanel", () => ({ AnswerSheetsPanel: () => null }));
 vi.mock("./HomeworkPanel", () => ({ HomeworkPanel: () => null }));
 vi.mock("./LeaderboardPanel", () => ({ LeaderboardPanel: () => null }));

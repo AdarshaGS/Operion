@@ -25,7 +25,7 @@ public class LearningScopeService {
 	public record SectionScope(Section section, List<Long> writableSubjectIds) {
 	}
 
-	public record Scope(boolean manager, boolean reviewer, List<SectionScope> sections, List<Subject> subjects) {
+	public record Scope(boolean manager, boolean reviewer, boolean overviewVisible, List<SectionScope> sections, List<Subject> subjects) {
 	}
 
 	private final SectionRepository sectionRepository;
@@ -46,13 +46,13 @@ public class LearningScopeService {
 			if (section.getStatus() != SectionStatus.ACTIVE) {
 				continue;
 			}
-			if (!actor.seesAllSections() && !teachingSections.contains(section.getId())) {
+			if (!(actor.seesAllSections() && actor.allowsSection(section.getId())) && !teachingSections.contains(section.getId())) {
 				continue;
 			}
-			List<Long> writable = actor.manager() ? allSubjectIds
+			List<Long> writable = actor.managesSection(section.getId()) ? allSubjectIds
 					: allSubjectIds.stream().filter(id -> actor.canWrite(section.getId(), id)).collect(Collectors.toList());
 			sections.add(new SectionScope(section, writable));
 		}
-		return new Scope(actor.manager(), actor.reviewer(), sections, subjects);
+		return new Scope(actor.manager(), actor.reviewer(), actor.manager() || actor.viewer(), sections, subjects);
 	}
 }

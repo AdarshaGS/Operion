@@ -17,27 +17,38 @@ import {
 	type Scorecard,
 } from "../../api/performance";
 import { AppraisalView } from "./AppraisalView";
-import { defaultFrom, isoDate } from "./kpiFormat";
 import { ScorecardTable } from "./ScorecardTable";
 
-/** A teacher's own scorecard and appraisals. Shown only when the organisation lets teachers see it. */
-export function MyPerformancePanel() {
-	const [from, setFrom] = useState(defaultFrom);
-	const [to, setTo] = useState(() => isoDate(new Date()));
+/** A teacher's own scorecard and appraisals. Shown only when the organisation lets teachers see it.
+ * The scorecard covers `from` to `to`, which the page picks on its tab row. */
+export function MyPerformancePanel({ from, to }: { from: string; to: string }) {
 	const [scorecard, setScorecard] = useState<Scorecard | null>(null);
 	const [cycles, setCycles] = useState<AppraisalCycle[]>([]);
 	const [cycleId, setCycleId] = useState<number | "">("");
 	const [appraisal, setAppraisal] = useState<Appraisal | null>(null);
 	const [error, setError] = useState<string | null>(null);
 
+	// The year check skips the half-typed years (0002, 0020) a date field reports while someone types.
+	const validRange = from >= "1900" && Boolean(to) && to >= from;
+
 	useEffect(() => {
-		if (!from || !to || to < from) {
+		setScorecard(null);
+		setError(null);
+		if (!validRange) {
 			return;
 		}
+		let current = true;
 		getMyScorecard(from, to)
-			.then(setScorecard)
-			.catch((err) => setError(err instanceof ApiError ? err.message : "Failed to load your scorecard"));
-	}, [from, to]);
+			.then((card) => {
+				if (current) setScorecard(card);
+			})
+			.catch((err) => {
+				if (current) setError(err instanceof ApiError ? err.message : "Failed to load your scorecard");
+			});
+		return () => {
+			current = false;
+		};
+	}, [from, to, validRange]);
 
 	useEffect(() => {
 		listMyCycles()
@@ -66,12 +77,9 @@ export function MyPerformancePanel() {
 		<Stack spacing={2}>
 			{error && <Alert severity="error">{error}</Alert>}
 			<Typography variant="h6">My scorecard</Typography>
-			<Stack direction="row" spacing={2} sx={{ alignItems: "center" }}>
-				<TextField label="From" type="date" size="small" value={from} onChange={(e) => setFrom(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
-				<TextField label="To" type="date" size="small" value={to} onChange={(e) => setTo(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
-			</Stack>
-			{scorecard && scorecard.groups.every((g) => g.metrics.length === 0) && <Alert severity="info">Your organisation is not tracking any metrics yet.</Alert>}
-			{scorecard && scorecard.groups.some((g) => g.metrics.length > 0) && <ScorecardTable scorecard={scorecard} />}
+			{!validRange && <Alert severity="info">Choose a From date that is not after the To date.</Alert>}
+			{validRange && scorecard && scorecard.groups.every((g) => g.metrics.length === 0) && <Alert severity="info">Your organisation is not tracking any metrics yet.</Alert>}
+			{validRange && scorecard && scorecard.groups.some((g) => g.metrics.length > 0) && <ScorecardTable scorecard={scorecard} />}
 
 			<Typography variant="h6">My appraisal</Typography>
 			{cycles.length === 0 && <Typography variant="body2" color="text.secondary">There are no appraisal cycles yet.</Typography>}

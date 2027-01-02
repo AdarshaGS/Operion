@@ -141,4 +141,22 @@ class AnswerSheetServiceTest extends LearningTestBase {
 		assertThat(sheetService.schedules(ashaTeachesMathsInA)).hasSize(1);
 		assertThat(sheetService.schedules(balaTeachesScienceInB)).isEmpty();
 	}
+
+	@Test
+	void managerLimitedToAnotherCampusCannotSeeOrUploadForASectionOutsideTheLimit() {
+		Exam exam = examRepository.save(new Exam(year, "Sec A", ExamType.OTHER));
+		ExamSchedule sectionAOnly = scheduleRepository
+				.save(new ExamSchedule(exam, schoolClass, sectionA, maths, LocalDate.of(2025, 9, 3), 50.0, 20.0));
+		AnswerSheet sheet = sheetService.upload(ashaTeachesMathsInA, sectionAOnly.getId(), raviEnrollment.getId(), List.of("r"));
+		var elsewhere = new LearningActor(20L, admin.personId(), true, true, true, List.of(), java.util.Set.of(sectionB.getId()));
+
+		assertThatThrownBy(() -> sheetService.roster(elsewhere, sectionAOnly.getId())).isInstanceOf(AuthorizationDeniedException.class);
+		assertThatThrownBy(() -> sheetService.upload(elsewhere, sectionAOnly.getId(), raviEnrollment.getId(), List.of("r")))
+				.isInstanceOf(AuthorizationDeniedException.class);
+		assertThatThrownBy(() -> sheetService.detail(elsewhere, sheet.getId())).isInstanceOf(AuthorizationDeniedException.class);
+		// A manager allowed this section is not affected.
+		var allowed = new LearningActor(21L, admin.personId(), true, true, true, List.of(), java.util.Set.of(sectionA.getId()));
+		assertThat(sheetService.roster(allowed, sectionAOnly.getId())).hasSize(2);
+		assertThat(sheetService.detail(allowed, sheet.getId()).pages()).hasSize(1);
+	}
 }

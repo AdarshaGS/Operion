@@ -17,7 +17,15 @@ public enum GlobalConfigKey {
 
 	STAFF_PERFORMANCE_SELF_VIEW("Staff can see their own performance",
 			"When on, staff can see their own scorecard and appraisal, rate themselves and add goals. When off, only people who manage or review performance can see them.",
-			"performance", GlobalConfigType.BOOLEAN, "false");
+			"performance", GlobalConfigType.BOOLEAN, "false"),
+
+	LEARNING_QUIZZES("Quizzes",
+			"When on, teachers can set quizzes and parents can have their children take them. Quizzes need parents to be able to sign in to the parent portal, so leave this off until they can.",
+			"learning", GlobalConfigType.BOOLEAN, "false"),
+
+	LEARNING_LEADERBOARDS("Student leaderboards and rewards",
+			"When on, teachers and admins can see student leaderboards and give rewards, and parents can see where their child stands. Leaderboards rank students within a section.",
+			"learning", GlobalConfigType.BOOLEAN, "false");
 
 	private final String label;
 	private final String description;

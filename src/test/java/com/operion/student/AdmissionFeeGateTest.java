@@ -104,6 +104,14 @@ class AdmissionFeeGateTest {
 	}
 
 	@Test
+	void listsTheBlockedEnrollmentsOnlyWhileTheRuleIsBlocking() {
+		List<StudentEnrollment> batch = List.of(enrollment(1, FeeClearanceStatus.CLEARED), enrollment(2, FeeClearanceStatus.PENDING));
+		assertThat(gate.blockedEnrollmentIds(batch)).containsExactly(2L);
+		mode(AdmissionFeeClearanceMode.TRACK);
+		assertThat(gate.blockedEnrollmentIds(batch)).isEmpty();
+	}
+
+	@Test
 	void aBatchWithNoPendingEnrollmentIsAllowedAndNullsAreIgnored() {
 		List<StudentEnrollment> batch = Arrays.asList(enrollment(1, FeeClearanceStatus.CLEARED), null, enrollment(3, FeeClearanceStatus.NOT_REQUIRED));
 		assertThatCode(() -> gate.requireAllowed(batch, "enter marks")).doesNotThrowAnyException();

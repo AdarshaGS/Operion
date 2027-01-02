@@ -34,4 +34,8 @@ public interface SectionRepository extends JpaRepository<Section, Long> {
 	/** Campus of the section's class, for campus-scope checks; empty when the section does not exist. */
 	@Query("SELECT s.schoolClass.campus.id FROM Section s WHERE s.id = :sectionId")
 	Optional<Long> findCampusIdById(@Param("sectionId") Long sectionId);
+
+	/** Ids of the sections whose class is on one of these campuses (tenant-scoped); used for campus limits. */
+	@Query("SELECT s.id FROM Section s WHERE s.schoolClass.campus.id IN :campusIds")
+	List<Long> findIdsByCampusIds(@Param("campusIds") Collection<Long> campusIds);
 }

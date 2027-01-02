@@ -22,7 +22,6 @@ import EmojiEventsIcon from "@mui/icons-material/EmojiEvents";
 import { ApiError } from "../../api/client";
 import {
 	getStudentLeaderboard,
-	getTeacherLeaderboard,
 	grantReward,
 	listSectionRewards,
 	listSectionStudents,
@@ -31,19 +30,18 @@ import {
 	type Reward,
 	type SectionStudent,
 	type StudentLeaderboardEntry,
-	type TeacherLeaderboardEntry,
 } from "../../api/learning";
+import { TabActions } from "./TabActions";
 
 const TRACK_LABEL: Record<LeaderboardTrack, string> = { QUIZ: "Quizzes", ACADEMIC: "Academic", REWARD: "Rewards" };
 const SCORE_HEADER: Record<LeaderboardTrack, string> = { QUIZ: "Avg quiz %", ACADEMIC: "Marks %", REWARD: "Points" };
 
-/** Student leaderboards per section, ranked separately for quizzes / academic assessments / rewards, plus reward granting and (admins) the activity-based teacher board (#231). */
+/** Student leaderboards per section, ranked separately for quizzes / academic assessments / rewards, plus reward granting. */
 export function LeaderboardPanel({ scope }: { scope: LearningScope }) {
 	const [sectionId, setSectionId] = useState<number | "">(scope.sections[0]?.sectionId ?? "");
 	const [track, setTrack] = useState<LeaderboardTrack>("QUIZ");
 	const [entries, setEntries] = useState<StudentLeaderboardEntry[]>([]);
 	const [rewards, setRewards] = useState<Reward[]>([]);
-	const [teachers, setTeachers] = useState<TeacherLeaderboardEntry[] | null>(null);
 	const [granting, setGranting] = useState<StudentLeaderboardEntry | "pick" | null>(null);
 	const [error, setError] = useState<string | null>(null);
 
@@ -62,12 +60,6 @@ export function LeaderboardPanel({ scope }: { scope: LearningScope }) {
 	// eslint-disable-next-line react-hooks/exhaustive-deps
 	useEffect(refresh, [sectionId, track]);
 
-	useEffect(() => {
-		if (scope.manager) {
-			getTeacherLeaderboard().then(setTeachers).catch(() => setTeachers(null));
-		}
-	}, [scope.manager]);
-
 	// Rewards are granted by managers and by teachers of the section; a view-only user can only read the boards.
 	const canGrant = scope.manager || scope.sections.some((s) => s.sectionId === sectionId && s.writableSubjectIds.length > 0);
 
@@ -76,15 +68,15 @@ export function LeaderboardPanel({ scope }: { scope: LearningScope }) {
 			{error && <Alert severity="error" onClose={() => setError(null)}>{error}</Alert>}
 			<Paper sx={{ p: 3 }}>
 				<Stack spacing={2}>
-					<Stack direction="row" spacing={2} sx={{ alignItems: "center", flexWrap: "wrap" }}>
+					<TabActions>
 						<TextField select size="small" label="Section" value={sectionId} onChange={(e) => setSectionId(Number(e.target.value))} sx={{ minWidth: 200 }}>
 							{scope.sections.map((s) => <MenuItem key={s.sectionId} value={s.sectionId}>{s.className} – {s.sectionName}</MenuItem>)}
 						</TextField>
 						<ToggleButtonGroup size="small" exclusive value={track} onChange={(_, next) => next && setTrack(next)}>
 							{(Object.keys(TRACK_LABEL) as LeaderboardTrack[]).map((t) => <ToggleButton key={t} value={t}>{TRACK_LABEL[t]}</ToggleButton>)}
 						</ToggleButtonGroup>
-						<Button startIcon={<EmojiEventsIcon />} variant="outlined" disabled={sectionId === "" || !canGrant} onClick={() => setGranting("pick")}>Grant reward</Button>
-					</Stack>
+						{canGrant && sectionId !== "" && <Button startIcon={<EmojiEventsIcon />} variant="outlined" onClick={() => setGranting("pick")}>Grant reward</Button>}
+					</TabActions>
 					{entries.length === 0 && <Alert severity="info">Nobody in this section has a {TRACK_LABEL[track].toLowerCase()} score yet.</Alert>}
 					{entries.length > 0 && (
 						<Table size="small">
@@ -119,46 +111,6 @@ export function LeaderboardPanel({ scope }: { scope: LearningScope }) {
 					)}
 				</Stack>
 			</Paper>
-
-			{teachers && (
-				<Paper sx={{ p: 3 }}>
-					<Typography variant="h6">Teacher leaderboard</Typography>
-					<Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-						Ranked by activity, not ratings: homework assigned ×2, quizzes published ×3, materials shared ×1, lesson plans approved ×3, answer sheets released ×2.
-					</Typography>
-					{teachers.length === 0 && <Alert severity="info">No teacher activity yet.</Alert>}
-					{teachers.length > 0 && (
-						<Table size="small">
-							<TableHead>
-								<TableRow>
-									<TableCell>Rank</TableCell>
-									<TableCell>Teacher</TableCell>
-									<TableCell>Points</TableCell>
-									<TableCell>Homework</TableCell>
-									<TableCell>Quizzes</TableCell>
-									<TableCell>Materials</TableCell>
-									<TableCell>Plans</TableCell>
-									<TableCell>Sheets</TableCell>
-								</TableRow>
-							</TableHead>
-							<TableBody>
-								{teachers.map((t) => (
-									<TableRow key={t.teacherName}>
-										<TableCell>{t.rank}</TableCell>
-										<TableCell>{t.teacherName}</TableCell>
-										<TableCell>{t.points}</TableCell>
-										<TableCell>{t.homeworkAssigned}</TableCell>
-										<TableCell>{t.quizzesPublished}</TableCell>
-										<TableCell>{t.materialsShared}</TableCell>
-										<TableCell>{t.lessonPlansApproved}</TableCell>
-										<TableCell>{t.sheetsReleased}</TableCell>
-									</TableRow>
-								))}
-							</TableBody>
-						</Table>
-					)}
-				</Paper>
-			)}
 
 			{granting && (
 				<GrantDialog

@@ -33,7 +33,7 @@ vi.mock("../../api/learning", () => ({
 
 import { LessonPlansPanel } from "./LessonPlansPanel";
 
-const baseScope = { manager: false, reviewer: false, sections: [], subjects: [] };
+const baseScope = { manager: false, reviewer: false, sections: [], subjects: [], quizzesEnabled: true, leaderboardsEnabled: true, overviewVisible: false };
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -53,5 +53,12 @@ describe("LessonPlansPanel review permission (scope.reviewer = LESSON_PLAN_REVIE
 		expect(await screen.findByRole("button", { name: "Close" })).toBeInTheDocument();
 		expect(screen.queryByRole("button", { name: "Approve" })).not.toBeInTheDocument();
 		expect(screen.queryByRole("button", { name: "Reject" })).not.toBeInTheDocument();
+	});
+
+	it("shows the status in plain words", async () => {
+		render(<LessonPlansPanel scope={baseScope} />);
+		await screen.findByRole("button", { name: "View" });
+		expect(screen.getAllByText("Waiting for review").length).toBeGreaterThan(0);
+		expect(screen.queryByText("SUBMITTED")).not.toBeInTheDocument();
 	});
 });

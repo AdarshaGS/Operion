@@ -5,13 +5,14 @@ import DialogContent from "@mui/material/DialogContent";
 import DialogContentText from "@mui/material/DialogContentText";
 import DialogTitle from "@mui/material/DialogTitle";
 
-/** Small confirm step for destructive actions (revoking sessions). */
+/** Small confirm step, red by default because most uses are destructive. Pass destructive={false} for one that only adds something. */
 export function ConfirmDialog({
 	open,
 	title,
 	message,
 	confirmLabel,
 	busy = false,
+	destructive = true,
 	onConfirm,
 	onClose,
 }: {
@@ -20,6 +21,7 @@ export function ConfirmDialog({
 	message: string;
 	confirmLabel: string;
 	busy?: boolean;
+	destructive?: boolean;
 	onConfirm: () => void;
 	onClose: () => void;
 }) {
@@ -31,7 +33,7 @@ export function ConfirmDialog({
 			</DialogContent>
 			<DialogActions>
 				<Button onClick={onClose}>Cancel</Button>
-				<Button color="error" variant="contained" disabled={busy} onClick={onConfirm}>
+				<Button color={destructive ? "error" : "primary"} variant="contained" disabled={busy} onClick={onConfirm}>
 					{confirmLabel}
 				</Button>
 			</DialogActions>

@@ -186,7 +186,8 @@ public class QuizService {
 			quizzes = quizRepository.findAllByOrderByOpensAtDescIdDesc().stream()
 					.filter(q -> q.getSection().getId().equals(sectionId)).toList();
 		} else if (actor.seesAllSections()) {
-			quizzes = quizRepository.findAllByOrderByOpensAtDescIdDesc();
+			quizzes = quizRepository.findAllByOrderByOpensAtDescIdDesc().stream()
+					.filter(q -> actor.allowsSection(q.getSection().getId())).toList();
 		} else {
 			quizzes = quizRepository.findBySectionIdInOrderByOpensAtDescIdDesc(actor.teachingSectionIds());
 		}

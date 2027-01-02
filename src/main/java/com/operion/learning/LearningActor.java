@@ -13,18 +13,36 @@ import com.operion.authorization.AuthorizationDeniedException;
  * endpoints, see LearningAccessService).
  */
 public record LearningActor(Long userId, Long personId, boolean manager, boolean viewer, boolean reviewer,
-		List<Teaching> teaching) {
+		List<Teaching> teaching, Set<Long> allowedSectionIds) {
+
+	/** Without a campus limit (allowedSectionIds null = every section of the organisation). */
+	public LearningActor(Long userId, Long personId, boolean manager, boolean viewer, boolean reviewer, List<Teaching> teaching) {
+		this(userId, personId, manager, viewer, reviewer, teaching, null);
+	}
 
 	/** subjectId is null for a homeroom assignment, which covers every subject in the section. */
 	public record Teaching(Long sectionId, Long subjectId) {
 	}
 
 	public boolean canReadSection(Long sectionId) {
-		return manager || viewer || teaches(sectionId);
+		return ((manager || viewer) && allowsSection(sectionId)) || teaches(sectionId);
+	}
+
+	/**
+	 * Campus limit for admin-level access: true when unrestricted, the section is on an allowed campus,
+	 * or the caller teaches it (a teacher's own assignments are never limited by campus).
+	 */
+	public boolean allowsSection(Long sectionId) {
+		return allowedSectionIds == null || allowedSectionIds.contains(sectionId) || teaches(sectionId);
+	}
+
+	/** Manager rights on this section: a manager within their campus limit. Teaching a section elsewhere gives teacher rights only. */
+	public boolean managesSection(Long sectionId) {
+		return manager && (allowedSectionIds == null || allowedSectionIds.contains(sectionId));
 	}
 
 	public boolean canWrite(Long sectionId, Long subjectId) {
-		return manager || teaching.stream().anyMatch(t -> t.sectionId().equals(sectionId)
+		return managesSection(sectionId) || teaching.stream().anyMatch(t -> t.sectionId().equals(sectionId)
 				&& (t.subjectId() == null || t.subjectId().equals(subjectId)));
 	}
 

@@ -1,0 +1,25 @@
+-- Class diary: what a teacher taught in one section and subject on one day, optionally tied to a syllabus topic.
+CREATE TABLE `class_diary_entries` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `organisation_id` bigint NOT NULL,
+  `section_id` bigint NOT NULL,
+  `subject_id` bigint NOT NULL,
+  `entry_date` date NOT NULL,
+  `taught` varchar(2000) DEFAULT NULL,
+  `syllabus_topic_id` bigint DEFAULT NULL,
+  `written_by_person_id` bigint NOT NULL,
+  `created_at` datetime(6) NOT NULL,
+  `updated_at` datetime(6) NOT NULL,
+  `created_by` bigint DEFAULT NULL,
+  `updated_by` bigint DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_class_diary_section_subject_date` (`section_id`,`subject_id`,`entry_date`),
+  KEY `idx_class_diary_organisation` (`organisation_id`),
+  KEY `idx_class_diary_subject` (`subject_id`),
+  KEY `idx_class_diary_topic` (`syllabus_topic_id`),
+  KEY `idx_class_diary_by` (`written_by_person_id`),
+  CONSTRAINT `fk_class_diary_section` FOREIGN KEY (`section_id`) REFERENCES `sections` (`id`),
+  CONSTRAINT `fk_class_diary_subject` FOREIGN KEY (`subject_id`) REFERENCES `subjects` (`id`),
+  CONSTRAINT `fk_class_diary_topic` FOREIGN KEY (`syllabus_topic_id`) REFERENCES `syllabus_topics` (`id`),
+  CONSTRAINT `fk_class_diary_by` FOREIGN KEY (`written_by_person_id`) REFERENCES `persons` (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;

@@ -53,6 +53,11 @@ public class LearningMaterial extends TenantScopedEntity {
 	@Column(nullable = false, length = 20)
 	private MaterialStatus status;
 
+	/** The syllabus topic this material supports; null when none. */
+	@ManyToOne
+	@JoinColumn(name = "syllabus_topic_id")
+	private SyllabusTopic syllabusTopic;
+
 	public LearningMaterial(SchoolClass schoolClass, Subject subject, String title, String description, MaterialKind kind,
 			String attachmentRef, String url, Person uploadedBy) {
 		this.schoolClass = schoolClass;
@@ -64,6 +69,10 @@ public class LearningMaterial extends TenantScopedEntity {
 		this.url = url;
 		this.uploadedBy = uploadedBy;
 		this.status = MaterialStatus.ACTIVE;
+	}
+
+	public void linkTopic(SyllabusTopic syllabusTopic) {
+		this.syllabusTopic = syllabusTopic;
 	}
 
 	public void archive() {

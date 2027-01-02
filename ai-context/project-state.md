@@ -265,6 +265,15 @@ The epic itself advised "don't start without a concrete customer commitment" (th
 - **Raises** (`SalaryRaiseService`, shared by appraisal raises and the general bulk raise) create a new salary structure version, all or nothing, with staff rows locked. One raise per person per cycle; only an Owner may raise someone not eligible, with a reason. Needs `PAYROLL_MANAGE`.
 - **`STAFF_PERFORMANCE_SELF_VIEW`** (off by default) decides whether staff see their own result; it is checked on the server for every `/performance/me` endpoint.
 
+### Learning rework (2026-12 to 2027-01, V112, V114, V115)
+
+- **Teachers record everything**; there are no parent or student logins for now. Quizzes and leaderboards are off by default (`LEARNING_QUIZZES`, `LEARNING_LEADERBOARDS`, enforced on the server). The teacher leaderboard is removed.
+- **Homework**: one call assigns to several sections (`POST /learning/homework/sections` replaces `POST /learning/homework`). Teachers mark each student done, late or not done (`PUT /{id}/checks`) on the homework's own page, `/learning/homework/:id` or `/portal/teaching/homework/:id`.
+- **Syllabus tracker** (topics per class and subject, progress per section), **class diary** (one entry per section, subject and day; print or copy) and a **principal's overview**. Lesson plans, materials and diary entries can link to a topic.
+- **Answer sheet totals** are copied to the marks register only on request (`POST /learning/answer-sheets/schedules/{id}/post-marks`, needs `MARKS_ENTER`) and never overwrite a mark.
+- **Access**: managers, viewers and reviewers are limited to their allowed campuses; a teacher keeps their own sections. Register marks and fee status are blank for callers who cannot mark the subject.
+- **Top bar**: lists follow the selected campus and academic year; the diary and lesson plan calendar follow the date. The teacher portal has no top bar, so nothing is filtered there.
+
 ---
 
 **Not yet decided** (surface options before picking): backfilling Academic Foundation's test gap vs. `FEE_DISCOUNT_APPROVE` vs. a production build/deploy story vs. rolling the Fees module's deeper design-system treatment out to the remaining modules vs. #354 (student-id tenant-scoping bug) vs. #191 (deferred `StorageLocation`, still backlog/no-milestone) vs. a per-button portal-nav retrofit if the portal shell ever grows more than 2-3 tiles. Check the GitHub milestones list directly for what's queued next - Examinations & Results, Fees & Finance, Library, Inventory Hardening, and Self-Service Portals are all fully closed now; Transport is the next similarly-scoped gap-closing candidate, Payroll and Timetable & Scheduling have both since shipped (payslip history is live, own-timetable tiles are now buildable). Local `main` was several commits ahead of `origin/main` and not yet pushed as of this session, with multiple concurrent sessions' work interleaved on it - coordinate before pushing.

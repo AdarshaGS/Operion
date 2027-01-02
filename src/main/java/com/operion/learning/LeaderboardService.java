@@ -13,7 +13,6 @@ import java.util.stream.Collectors;
 import com.operion.authorization.AuthorizationDeniedException;
 import com.operion.examination.MarksEntry;
 import com.operion.examination.MarksEntryRepository;
-import com.operion.identity.Person;
 import com.operion.identity.PersonRepository;
 import com.operion.student.AdmissionFeeGate;
 import com.operion.student.StudentEnrollment;
@@ -23,8 +22,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Leaderboards and reward-granting (#231). Student boards are per section and kept as separate
- * tracks (quiz vs academic assessment vs rewards) - they are never blended into one score. The
- * teacher board is activity-based (there is no rating data to rank on), with the weights below.
+ * tracks (quiz vs academic assessment vs rewards) - they are never blended into one score.
  */
 @Service
 @Transactional
@@ -43,15 +41,6 @@ public class LeaderboardService {
 	public record Standing(Integer rank, int of, Double score) {
 	}
 
-	public record TeacherEntry(Person person, int points, int homeworkAssigned, int quizzesPublished, int materialsShared,
-			int lessonPlansApproved, int sheetsReleased, int rank) {
-	}
-
-	static final int POINTS_HOMEWORK = 2;
-	static final int POINTS_QUIZ = 3;
-	static final int POINTS_MATERIAL = 1;
-	static final int POINTS_LESSON_PLAN = 3;
-	static final int POINTS_SHEET = 2;
 	static final int MAX_REWARD_POINTS = 100;
 
 	private final StudentEnrollmentRepository enrollmentRepository;
@@ -59,26 +48,17 @@ public class LeaderboardService {
 	private final QuizAttemptRepository attemptRepository;
 	private final MarksEntryRepository marksEntryRepository;
 	private final StudentRewardRepository rewardRepository;
-	private final HomeworkRepository homeworkRepository;
-	private final LearningMaterialRepository materialRepository;
-	private final LessonPlanRepository lessonPlanRepository;
-	private final AnswerSheetRepository answerSheetRepository;
 	private final PersonRepository personRepository;
 	private final AdmissionFeeGate admissionFeeGate;
 
 	public LeaderboardService(StudentEnrollmentRepository enrollmentRepository, QuizRepository quizRepository,
 			QuizAttemptRepository attemptRepository, MarksEntryRepository marksEntryRepository, StudentRewardRepository rewardRepository,
-			HomeworkRepository homeworkRepository, LearningMaterialRepository materialRepository, LessonPlanRepository lessonPlanRepository,
-			AnswerSheetRepository answerSheetRepository, PersonRepository personRepository, AdmissionFeeGate admissionFeeGate) {
+			PersonRepository personRepository, AdmissionFeeGate admissionFeeGate) {
 		this.enrollmentRepository = enrollmentRepository;
 		this.quizRepository = quizRepository;
 		this.attemptRepository = attemptRepository;
 		this.marksEntryRepository = marksEntryRepository;
 		this.rewardRepository = rewardRepository;
-		this.homeworkRepository = homeworkRepository;
-		this.materialRepository = materialRepository;
-		this.lessonPlanRepository = lessonPlanRepository;
-		this.answerSheetRepository = answerSheetRepository;
 		this.personRepository = personRepository;
 		this.admissionFeeGate = admissionFeeGate;
 	}
@@ -115,7 +95,7 @@ public class LeaderboardService {
 		if (!enrollment.isCurrent()) {
 			throw new InvalidRequestException("Rewards can only be granted to currently enrolled students");
 		}
-		if (!actor.manager() && !actor.teaches(enrollment.getSection().getId())) {
+		if (!actor.managesSection(enrollment.getSection().getId()) && !actor.teaches(enrollment.getSection().getId())) {
 			throw new AuthorizationDeniedException("You do not teach this student's section");
 		}
 		admissionFeeGate.requireAllowed(enrollment, "grant a reward");
@@ -142,41 +122,6 @@ public class LeaderboardService {
 	@Transactional(readOnly = true)
 	public List<StudentReward> rewardsOf(Long studentId) {
 		return rewardRepository.findByStudentIdOrderByGrantedAtDescIdDesc(studentId);
-	}
-
-	/** Activity-based ranking of teaching staff; admin-only, since it compares colleagues. */
-	@Transactional(readOnly = true)
-	public List<TeacherEntry> teacherBoard(LearningActor actor) {
-		if (!actor.seesAllSections()) {
-			throw new AuthorizationDeniedException("Only administrators can view the teacher leaderboard");
-		}
-		Map<Long, int[]> tally = new HashMap<>();
-		Map<Long, Person> people = new HashMap<>();
-		// index: 0 homework, 1 quizzes, 2 materials, 3 approved lesson plans, 4 released sheets
-		homeworkRepository.findAll().forEach(h -> bump(tally, people, h.getAssignedBy(), 0));
-		quizRepository.findAll().stream().filter(q -> q.getStatus() == QuizStatus.PUBLISHED).forEach(q -> bump(tally, people, q.getAuthor(), 1));
-		materialRepository.findAll().stream().filter(m -> m.getStatus() == MaterialStatus.ACTIVE).forEach(m -> bump(tally, people, m.getUploadedBy(), 2));
-		lessonPlanRepository.findAll().stream().filter(p -> p.getStatus() == LessonPlanStatus.APPROVED).forEach(p -> bump(tally, people, p.getAuthor(), 3));
-		answerSheetRepository.findAll().stream().filter(s -> s.getStatus() == AnswerSheetStatus.RELEASED && s.getMarkedBy() != null)
-				.forEach(s -> bump(tally, people, s.getMarkedBy(), 4));
-		List<TeacherEntry> unranked = new ArrayList<>();
-		tally.forEach((personId, c) -> unranked.add(new TeacherEntry(people.get(personId),
-				c[0] * POINTS_HOMEWORK + c[1] * POINTS_QUIZ + c[2] * POINTS_MATERIAL + c[3] * POINTS_LESSON_PLAN + c[4] * POINTS_SHEET,
-				c[0], c[1], c[2], c[3], c[4], 0)));
-		unranked.sort(Comparator.comparingInt(TeacherEntry::points).reversed().thenComparing(e -> e.person().getLastName()));
-		List<TeacherEntry> ranked = new ArrayList<>();
-		for (int i = 0; i < unranked.size(); i++) {
-			TeacherEntry e = unranked.get(i);
-			int rank = i > 0 && unranked.get(i - 1).points() == e.points() ? ranked.get(i - 1).rank() : i + 1;
-			ranked.add(new TeacherEntry(e.person(), e.points(), e.homeworkAssigned(), e.quizzesPublished(), e.materialsShared(),
-					e.lessonPlansApproved(), e.sheetsReleased(), rank));
-		}
-		return ranked;
-	}
-
-	private static void bump(Map<Long, int[]> tally, Map<Long, Person> people, Person person, int index) {
-		people.putIfAbsent(person.getId(), person);
-		tally.computeIfAbsent(person.getId(), k -> new int[5])[index]++;
 	}
 
 	private List<BoardEntry> board(Long sectionId, Track track) {

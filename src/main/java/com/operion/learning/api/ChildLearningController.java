@@ -12,6 +12,7 @@ import com.operion.learning.AnswerSheetService;
 import com.operion.learning.ChildAccessService;
 import com.operion.learning.HomeworkService;
 import com.operion.learning.LeaderboardService;
+import com.operion.learning.LearningFeatures;
 import com.operion.learning.LearningMaterialService;
 import com.operion.learning.LessonPlanService;
 import com.operion.learning.QuizService;
@@ -42,9 +43,11 @@ public class ChildLearningController {
 	private final AnswerSheetService answerSheetService;
 	private final LeaderboardService leaderboardService;
 	private final AssetStorageService storage;
+	private final LearningFeatures features;
 
 	public ChildLearningController(ChildAccessService childAccess, HomeworkService homeworkService,
-			LearningMaterialService materialService, LessonPlanService lessonPlanService, QuizService quizService, AnswerSheetService answerSheetService, LeaderboardService leaderboardService, AssetStorageService storage) {
+			LearningMaterialService materialService, LessonPlanService lessonPlanService, QuizService quizService, AnswerSheetService answerSheetService, LeaderboardService leaderboardService, AssetStorageService storage, LearningFeatures features) {
+		this.features = features;
 		this.childAccess = childAccess;
 		this.homeworkService = homeworkService;
 		this.materialService = materialService;
@@ -88,6 +91,7 @@ public class ChildLearningController {
 
 	@GetMapping("/quizzes")
 	public List<ChildQuizResponses.ChildQuiz> quizzes(@PathVariable Long studentId) {
+		features.requireQuizzes();
 		var child = childAccess.resolve(TenantContext.getActorId(), studentId);
 		return quizService.forChild(child.enrollment(), Instant.now()).stream().map(ChildQuizResponses.ChildQuiz::from).toList();
 	}
@@ -95,6 +99,7 @@ public class ChildLearningController {
 	/** Only while the quiz is open and not yet attempted; the DTO carries no correctness. */
 	@GetMapping("/quizzes/{quizId}/questions")
 	public List<ChildQuizResponses.AttemptQuestion> quizQuestions(@PathVariable Long studentId, @PathVariable Long quizId) {
+		features.requireQuizzes();
 		var child = childAccess.resolve(TenantContext.getActorId(), studentId);
 		return quizService.questionsToAttempt(child.enrollment(), quizId, Instant.now()).stream()
 				.map(ChildQuizResponses.AttemptQuestion::from).toList();
@@ -103,6 +108,7 @@ public class ChildLearningController {
 	@PostMapping("/quizzes/{quizId}/attempt")
 	public ChildQuizResponses.AttemptSummary attemptQuiz(@PathVariable Long studentId, @PathVariable Long quizId,
 			@RequestBody ChildQuizResponses.AttemptRequest request) {
+		features.requireQuizzes();
 		var child = childAccess.resolve(TenantContext.getActorId(), studentId);
 		Map<Long, Long> answers = new HashMap<>();
 		if (request.answers() != null) {
@@ -117,6 +123,7 @@ public class ChildLearningController {
 
 	@GetMapping("/quizzes/{quizId}/result")
 	public ChildQuizResponses.AttemptResult quizResult(@PathVariable Long studentId, @PathVariable Long quizId) {
+		features.requireQuizzes();
 		var child = childAccess.resolve(TenantContext.getActorId(), studentId);
 		return ChildQuizResponses.AttemptResult.from(quizService.attemptDetail(child.enrollment(), quizId, Instant.now()));
 	}
@@ -124,6 +131,7 @@ public class ChildLearningController {
 	/** The child's quiz history across every quiz, newest first. */
 	@GetMapping("/quiz-history")
 	public List<ChildQuizResponses.AttemptSummary> quizHistory(@PathVariable Long studentId) {
+		features.requireQuizzes();
 		childAccess.resolve(TenantContext.getActorId(), studentId);
 		return quizService.history(studentId).stream().map(ChildQuizResponses.AttemptSummary::from).toList();
 	}
@@ -137,6 +145,7 @@ public class ChildLearningController {
 
 	@GetMapping("/standing")
 	public LeaderboardResponses.ChildStandingResponse standing(@PathVariable Long studentId) {
+		features.requireLeaderboards();
 		var child = childAccess.resolve(TenantContext.getActorId(), studentId);
 		return LeaderboardResponses.ChildStandingResponse.from(leaderboardService.standing(child.enrollment()), leaderboardService.rewardsOf(studentId));
 	}
