@@ -57,8 +57,8 @@ const PAYMENT_FREQUENCY_LABEL: Record<string, string> = {
 	ONE_SHOT: "One-shot",
 };
 
-const ASSIGNMENT_STATUS_LABEL: Record<string, string> = { ACTIVE: "Active", SUPERSEDED: "Superseded" };
-const ASSIGNMENT_STATUS_COLOR: Record<string, "success" | "default"> = { ACTIVE: "success", SUPERSEDED: "default" };
+const ASSIGNMENT_STATUS_LABEL: Record<string, string> = { ACTIVE: "Active", SUPERSEDED: "Superseded", ENDED: "Ended" };
+const ASSIGNMENT_STATUS_COLOR: Record<string, "success" | "default"> = { ACTIVE: "success", SUPERSEDED: "default", ENDED: "default" };
 
 const INVOICE_STATUS_LABEL: Record<string, string> = { ISSUED: "Issued", PARTIALLY_PAID: "Partially paid", PAID: "Paid" };
 const INVOICE_STATUS_COLOR: Record<string, "success" | "warning" | "default"> = {
@@ -199,15 +199,22 @@ export function StudentFeesPanel({ studentEnrollmentId, academicYearId, schoolCl
 		}
 	}
 
-	function isTransport(feeStructureId: number): boolean {
+	function categoryTypeOf(feeStructureId: number): string | undefined {
 		const structure = structureFor(feeStructureId);
-		return !!structure && categories.find((c) => c.id === structure.feeCategoryId)?.categoryType === "TRANSPORT";
+		return structure ? categories.find((c) => c.id === structure.feeCategoryId)?.categoryType : undefined;
+	}
+	function isTransport(feeStructureId: number): boolean {
+		return categoryTypeOf(feeStructureId) === "TRANSPORT";
+	}
+	function isHostel(feeStructureId: number): boolean {
+		return categoryTypeOf(feeStructureId) === "HOSTEL";
 	}
 
 	// Transport fees are kept apart from tuition/other fees so the two can be read (and chased) separately.
 	const activeAssignments = assignments.filter((a) => a.status === "ACTIVE");
 	const transportTotal = activeAssignments.filter((a) => isTransport(a.feeStructureId)).reduce((sum, a) => sum + Number(a.effectiveAmount), 0);
-	const generalTotal = activeAssignments.filter((a) => !isTransport(a.feeStructureId)).reduce((sum, a) => sum + Number(a.effectiveAmount), 0);
+	const hostelTotal = activeAssignments.filter((a) => isHostel(a.feeStructureId)).reduce((sum, a) => sum + Number(a.effectiveAmount), 0);
+	const generalTotal = activeAssignments.filter((a) => !isTransport(a.feeStructureId) && !isHostel(a.feeStructureId)).reduce((sum, a) => sum + Number(a.effectiveAmount), 0);
 
 	function categoryName(feeCategoryId: number): string {
 		return categories.find((c) => c.id === feeCategoryId)?.name ?? `Category #${feeCategoryId}`;
@@ -482,6 +489,7 @@ export function StudentFeesPanel({ studentEnrollmentId, academicYearId, schoolCl
 							<Table size="small">
 								<TableHead>
 									<TableRow>
+										<TableCell>Fee</TableCell>
 										<TableCell>Invoice #</TableCell>
 										<TableCell>Due date</TableCell>
 										<TableCell>Total</TableCell>
@@ -494,6 +502,7 @@ export function StudentFeesPanel({ studentEnrollmentId, academicYearId, schoolCl
 								<TableBody>
 									{invoices.map((invoice) => (
 										<TableRow key={invoice.id}>
+											<TableCell>{invoice.feeCategoryName}</TableCell>
 											<TableCell>{invoice.invoiceNumber}</TableCell>
 											<TableCell>{invoice.dueDate}</TableCell>
 											<TableCell>{currency(invoice.totalAmount)}</TableCell>
@@ -543,10 +552,11 @@ export function StudentFeesPanel({ studentEnrollmentId, academicYearId, schoolCl
 						<Alert severity="info">No fee structures exist for this student's class/year yet — add one under Fee structures first.</Alert>
 					)}
 
-					{transportTotal > 0 && (
+					{(transportTotal > 0 || hostelTotal > 0) && (
 						<Stack direction="row" spacing={1}>
 							<Chip size="small" variant="outlined" label={`Tuition & other: ${currency(generalTotal)}`} />
 							<Chip size="small" variant="outlined" color="info" label={`Transport: ${currency(transportTotal)}`} />
+							{hostelTotal > 0 && <Chip size="small" variant="outlined" color="info" label={`Hostel: ${currency(hostelTotal)}`} />}
 						</Stack>
 					)}
 
@@ -573,6 +583,7 @@ export function StudentFeesPanel({ studentEnrollmentId, academicYearId, schoolCl
 												return structure ? categoryName(structure.feeCategoryId) : `Structure #${assignment.feeStructureId}`;
 											})()}
 											{isTransport(assignment.feeStructureId) && <Chip label="Transport" size="small" color="info" sx={{ ml: 1 }} />}
+											{isHostel(assignment.feeStructureId) && <Chip label="Hostel" size="small" color="info" sx={{ ml: 1 }} />}
 										</TableCell>
 											<TableCell>{PAYMENT_FREQUENCY_LABEL[assignment.paymentFrequency] ?? "—"}</TableCell>
 											<TableCell>{assignment.baseAmount}</TableCell>
@@ -586,11 +597,13 @@ export function StudentFeesPanel({ studentEnrollmentId, academicYearId, schoolCl
 												/>
 											</TableCell>
 											<TableCell>
-												<Can anyOf={["FEE_INVOICE_MANAGE"]}>
-<Button size="small" onClick={() => setInvoiceDialogAssignment(assignment)}>
-													Generate invoice
-												</Button>
-</Can>
+												{assignment.status === "ACTIVE" && (
+													<Can anyOf={["FEE_INVOICE_MANAGE"]}>
+														<Button size="small" onClick={() => setInvoiceDialogAssignment(assignment)}>
+														Generate invoice
+													</Button>
+														</Can>
+												)}
 											</TableCell>
 										</TableRow>
 									))}
@@ -715,7 +728,7 @@ export function StudentFeesPanel({ studentEnrollmentId, academicYearId, schoolCl
 					{dialogError && <DialogErrorAlert>{dialogError}</DialogErrorAlert>}
 					<Stack spacing={2} sx={{ mt: 1 }}>
 						<TextField select label="Fee structure" value={feeStructureId} onChange={(e) => setFeeStructureId(e.target.value)} required fullWidth>
-							{feeStructures.map((structure) => (
+							{feeStructures.filter((structure) => !isHostel(structure.id)).map((structure) => (
 								<MenuItem key={structure.id} value={structure.id}>
 									{structureLabel(structure)}
 								</MenuItem>

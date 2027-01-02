@@ -1,8 +1,11 @@
 package com.operion.finance;
 
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 import com.operion.academic.SchoolClass;
 import com.operion.organisation.AcademicYear;
@@ -48,7 +51,7 @@ public class FeeChargeService {
 			for (FeeStructure line : feeStructureRepository.findByFeeStructureGroupId(group.getId())) {
 				FeeCategory category = line.getFeeCategory();
 				if (line.getStatus() == FeeStructureStatus.ACTIVE && line.followsJoiners()
-						&& category.getCategoryType() != FeeCategoryType.TRANSPORT && category.getStatus() == FeeCategoryStatus.ACTIVE) {
+						&& !category.getCategoryType().isServiceCharge() && category.getStatus() == FeeCategoryStatus.ACTIVE) {
 					lines.add(line);
 				}
 			}
@@ -72,6 +75,30 @@ public class FeeChargeService {
 	public StudentFeeAssignment assignAndInvoiceAll(StudentEnrollment enrollment, FeeStructure line, List<FeeStructureInstallment> installments) {
 		StudentFeeAssignment assignment = feeService.assignFee(enrollment, line, null, null, null);
 		invoiceMissing(assignment, installments);
+		return assignment;
+	}
+
+	/**
+	 * Charges a service the student may stop using (a hostel bed): invoices what is due by {@code today} and the next
+	 * instalment after it. Later ones are left for bulk invoicing, so they stop when the service does.
+	 */
+	public StudentFeeAssignment assignAndInvoiceStarted(StudentEnrollment enrollment, FeeStructure line, LocalDate today) {
+		StudentFeeAssignment assignment = feeService.assignOrResumeFee(enrollment, line);
+		// By fee line, not by assignment: a revised fee's earlier invoices hang off the assignment it replaced.
+		Set<Long> invoiced = invoiceRepository.findByStudentFeeAssignment_StudentEnrollmentId(enrollment.getId()).stream()
+				.map(Invoice::getFeeStructureInstallment)
+				.filter(installment -> installment.getFeeStructure().getId().equals(line.getId()))
+				.map(FeeStructureInstallment::getId)
+				.collect(Collectors.toSet());
+		for (FeeStructureInstallment installment : installmentsOf(line).stream()
+				.sorted(Comparator.comparing(FeeStructureInstallment::getDueDate)).toList()) {
+			if (!invoiced.contains(installment.getId())) {
+				feeService.generateInvoice(assignment, installment, false);
+			}
+			if (installment.getDueDate().isAfter(today)) {
+				break;
+			}
+		}
 		return assignment;
 	}
 

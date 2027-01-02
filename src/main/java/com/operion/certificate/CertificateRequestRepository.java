@@ -47,6 +47,9 @@ public interface CertificateRequestRepository extends JpaRepository<CertificateR
 			+ " where t.studentEnrollment.student.id = :studentId and t.status = com.operion.transport.TransportAssignmentStatus.ACTIVE")
 	long activeTransportAssignments(@Param("studentId") Long studentId);
 
+	@Query("select count(s) from HostelStay s where s.student.id = :studentId and s.status = com.operion.hostel.HostelStayStatus.ACTIVE")
+	long activeHostelStays(@Param("studentId") Long studentId);
+
 	/** [AttendanceStatus, count] for one enrollment. */
 	@Query("select a.attendanceStatus, count(a) from StudentAttendance a where a.studentEnrollment.id = :enrollmentId group by a.attendanceStatus")
 	List<Object[]> attendanceCounts(@Param("enrollmentId") Long enrollmentId);

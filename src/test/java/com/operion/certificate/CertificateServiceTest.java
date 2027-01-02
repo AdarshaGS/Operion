@@ -64,6 +64,8 @@ import com.operion.library.BookCopyRepository;
 import com.operion.library.BookRepository;
 import com.operion.library.BorrowRecord;
 import com.operion.library.BorrowRecordRepository;
+import com.operion.modules.AppModule;
+import com.operion.modules.ModuleAccessService;
 import com.operion.organisation.AcademicYear;
 import com.operion.organisation.AcademicYearRepository;
 import com.operion.organisation.Campus;
@@ -91,7 +93,7 @@ import tools.jackson.databind.ObjectMapper;
  * guardian-requestable types can be raised from the portal.
  */
 @DataJpaTest
-@Import({ MultiTenancyConfig.class, JpaConfig.class, FeeService.class })
+@Import({ MultiTenancyConfig.class, JpaConfig.class, FeeService.class, ModuleAccessService.class })
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 class CertificateServiceTest {
 
@@ -122,6 +124,8 @@ class CertificateServiceTest {
 	@Autowired private CertificateTypeRepository typeRepository;
 	@Autowired private CertificateTypePresetRepository presetRepository;
 	@Autowired private PlatformTransactionManager transactionManager;
+
+	@Autowired private ModuleAccessService moduleAccessService;
 
 	private CertificateService service;
 	private CertificateTypeService typeService;
@@ -154,7 +158,7 @@ class CertificateServiceTest {
 		DocumentBrandingService branding = new DocumentBrandingService(brandingRepository, configurationRepository, organisationRepository, noAssets);
 		service = new CertificateService(requestRepository, typeRepository, studentRepository, exitRepository, issuedDocumentRepository,
 				organisationRepository, new CertificateMergeFields(enrollmentRepository, exitRepository, studentGuardianRepository, requestRepository),
-				branding, new DocumentHtmlRenderer(), new OpenHtmlToPdfRenderer(), new ObjectMapper(), "https://school.example.test/");
+				branding, new DocumentHtmlRenderer(), new OpenHtmlToPdfRenderer(), new ObjectMapper(), moduleAccessService, "https://school.example.test/");
 		typeService = new CertificateTypeService(typeRepository, presetRepository);
 		if (presetRepository.findByCode("TC").isEmpty()) {
 			presetRepository.save(new CertificateTypePreset("TC", "Transfer Certificate", "TRANSFER CERTIFICATE",
@@ -323,6 +327,10 @@ class CertificateServiceTest {
 				.containsExactly(org.assertj.core.groups.Tuple.tuple("FEES", false), org.assertj.core.groups.Tuple.tuple("LIBRARY_LOANS", false),
 						org.assertj.core.groups.Tuple.tuple("LIBRARY_FINES", true), org.assertj.core.groups.Tuple.tuple("TRANSPORT", true));
 		assertThat(clearance.items().get(0).detail()).contains("5,000.00");
+
+		moduleAccessService.setEnabled(TenantContext.getOrganisationId(), AppModule.HOSTEL, true, null);
+		assertThat(service.clearance(f.student()).items()).last()
+				.returns("HOSTEL", CertificateService.ClearanceItem::code).returns(true, CertificateService.ClearanceItem::clear);
 	}
 
 	@Test

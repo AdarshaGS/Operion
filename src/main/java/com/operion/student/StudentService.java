@@ -3,6 +3,7 @@ package com.operion.student;
 import java.time.Instant;
 import java.time.LocalDate;
 
+import java.util.List;
 import java.util.Map;
 
 import com.operion.academic.GradeLevel;
@@ -21,6 +22,7 @@ import com.operion.organisation.DocumentNumberFormatter;
 import com.operion.organisation.OrganisationBranding;
 import com.operion.organisation.OrganisationBrandingRepository;
 import org.springframework.dao.DataAccessException;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -45,6 +47,7 @@ public class StudentService {
 	private final StudentIdGenerator studentIdGenerator;
 	private final AuditLogService auditLogService;
 	private final CustomFieldService customFieldService;
+	private List<StudentExitListener> exitListeners = List.of();
 
 	/** entityType key this module registers its custom fields under - see
 	 * CustomFieldDefinition's class comment. */
@@ -67,6 +70,12 @@ public class StudentService {
 		this.studentIdGenerator = studentIdGenerator;
 		this.auditLogService = auditLogService;
 		this.customFieldService = customFieldService;
+	}
+
+	/** A setter, not a constructor argument, because there may be no listener and the service is built by hand in many tests. */
+	@Autowired(required = false)
+	void setExitListeners(List<StudentExitListener> exitListeners) {
+		this.exitListeners = exitListeners;
 	}
 
 	/** {@code admissionNumber} is auto-generated from the org's configured format (#142) when null/blank;
@@ -350,8 +359,12 @@ public class StudentService {
 
 	/** Records the exit event, closes the current enrollment (if any), and transitions the student's own status - one atomic action. */
 	@Transactional
-	public StudentExit recordExit(Student student, StudentExitType exitType, LocalDate exitDate, String reason,
+	public StudentExit recordExit(Student leaving, StudentExitType exitType, LocalDate exitDate, String reason,
 			String destinationSchool, Long initiatedBy) {
+		// Locked before any other read or write, and used instead of the caller's copy: what follows then sees a bed allotment
+		// or another exit that we waited for.
+		Student student = studentRepository.findByIdForUpdate(leaving.getId())
+				.orElseThrow(() -> new IllegalArgumentException("No student with id " + leaving.getId()));
 		if (exitDate.isBefore(student.getAdmissionDate())) {
 			throw new InvalidRequestException("exitDate cannot be before the admission date (" + student.getAdmissionDate() + ")");
 		}
@@ -367,6 +380,7 @@ public class StudentService {
 		StudentStatus previousStatus = student.getStatus();
 		student.exit(toStudentExitStatus(exitType));
 		studentRepository.save(student);
+		exitListeners.forEach(listener -> listener.studentLeft(student, exitDate));
 		auditLogService.record("Student", student.getId(), "STUDENT_EXITED", previousStatus, student.getStatus());
 		return exit;
 	}

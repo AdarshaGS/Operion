@@ -2,6 +2,7 @@ package com.operion.billing.pricing.api;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 
@@ -40,15 +41,17 @@ public final class PriceListDtos {
 	public record SlabResponse(int minStudents, BigDecimal discountPercent) {
 	}
 
+	/** availableModules is every module, so one added since this list was published can still be put in a pack. */
 	public record PriceListResponse(int listVersion, Instant publishedAt, String publishedByEmail, String changeNote,
 			BigDecimal minimumAnnualAmount, BigDecimal setupFee, int termsPerYear, String quoteTerms, List<PackResponse> packs,
-			List<SlabResponse> discountSlabs) {
+			List<SlabResponse> discountSlabs, List<ModuleRef> availableModules) {
 
 		public static PriceListResponse from(PriceList l, String publishedByEmail) {
 			return new PriceListResponse(l.getListVersion(), l.getPublishedAt(), publishedByEmail, l.getChangeNote(), l.getMinimumAnnualAmount(),
 					l.getSetupFee(), l.getTermsPerYear(), l.getQuoteTerms(), l.getPacks().stream().map(PackResponse::from).toList(),
 					l.getDiscountSlabs().stream().sorted(Comparator.comparingInt(PriceList.DiscountSlab::minStudents))
-							.map(s -> new SlabResponse(s.minStudents(), s.discountPercent())).toList());
+							.map(s -> new SlabResponse(s.minStudents(), s.discountPercent())).toList(),
+					Arrays.stream(AppModule.values()).map(module -> new ModuleRef(module.name(), module.label())).toList());
 		}
 	}
 

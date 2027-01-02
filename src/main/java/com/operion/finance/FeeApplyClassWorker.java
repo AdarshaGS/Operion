@@ -107,7 +107,9 @@ public class FeeApplyClassWorker {
 			}
 		}
 
-		List<StudentEnrollment> targets = command.studentIds() == null
+		// A hostel fee is only priced for the class: nobody is charged until they are given a bed.
+		boolean priceOnly = category.getCategoryType().isServiceCharge();
+		List<StudentEnrollment> targets = priceOnly ? List.of() : command.studentIds() == null
 				? studentEnrollmentRepository.findCurrentOfActiveStudentsInClass(year.getId(), schoolClass.getId())
 				: studentEnrollmentRepository.findCurrentOfActiveStudentsByIds(year.getId(), command.studentIds()).stream()
 						.filter(e -> e.getSection().getSchoolClass().getId().equals(schoolClass.getId())).toList();
@@ -129,8 +131,10 @@ public class FeeApplyClassWorker {
 		if (line == null) {
 			PaymentFrequency frequency = command.installments().size() == 1 ? PaymentFrequency.ONE_SHOT : PaymentFrequency.MONTHLY;
 			line = feeService.createFeeStructure(group, category, command.amount(), command.installments(), frequency, null);
-			line.widenAppliesTo(command.appliesTo());
-		} else if (command.appliesTo() != FeeAppliesTo.STUDENT && line.widenAppliesTo(command.appliesTo())) {
+			if (!priceOnly) {
+				line.widenAppliesTo(command.appliesTo());
+			}
+		} else if (!priceOnly && command.appliesTo() != FeeAppliesTo.STUDENT && line.widenAppliesTo(command.appliesTo())) {
 			feeStructureRepository.save(line);
 		}
 		List<FeeStructureInstallment> installments = feeChargeService.installmentsOf(line);

@@ -11,6 +11,7 @@ import AssignmentIcon from "@mui/icons-material/Assignment";
 import CampaignIcon from "@mui/icons-material/Campaign";
 import ChatIcon from "@mui/icons-material/Chat";
 import DirectionsBusIcon from "@mui/icons-material/DirectionsBus";
+import HotelIcon from "@mui/icons-material/Hotel";
 import MenuBookIcon from "@mui/icons-material/MenuBook";
 import AutoStoriesIcon from "@mui/icons-material/AutoStories";
 import Inventory2Icon from "@mui/icons-material/Inventory2";
@@ -101,6 +102,7 @@ const NAV_GROUPS: NavGroup[] = [
 				setupGate: { field: "studentsAdded", message: "Add students first" },
 			},
 			{ label: "Transport", path: "/transport", icon: <DirectionsBusIcon />, built: true, requiredPermissions: ["TRANSPORT_VIEW"] },
+			{ label: "Hostel", path: "/hostel", icon: <HotelIcon />, built: true, requiredPermissions: ["HOSTEL_VIEW"] },
 			{ label: "Communication", path: "/communication", icon: <CampaignIcon />, built: true, requiredPermissions: ["COMMUNICATION_VIEW"] },
 			{ label: "Messaging", path: "/messaging", icon: <ChatIcon />, built: true, requiredPermissions: ["COMMUNICATION_VIEW"] },
 			{ label: "Inventory", path: "/inventory", icon: <Inventory2Icon />, built: true, requiredPermissions: ["INVENTORY_VIEW"] },

@@ -41,7 +41,8 @@ public enum AppModule {
 	HR("HR", "com.operion.hr"),
 	PAYROLL("Payroll", "com.operion.payroll"),
 	COMPLIANCE("Regulatory & Privacy", "com.operion.regulatory", "com.operion.privacy"),
-	PERFORMANCE("Performance", "com.operion.performance");
+	PERFORMANCE("Performance", "com.operion.performance"),
+	HOSTEL("Hostel", "com.operion.hostel");
 
 	private final String label;
 	private final String[] packages;
@@ -90,6 +91,7 @@ public enum AppModule {
 			case "hr" -> HR;
 			case "payroll" -> PAYROLL;
 			case "performance" -> PERFORMANCE;
+			case "hostel" -> HOSTEL;
 			default -> null;
 		});
 	}
@@ -116,6 +118,7 @@ public enum AppModule {
 			case PAYROLL -> List.of("/payroll");
 			case COMPLIANCE -> List.of();
 			case PERFORMANCE -> List.of("/performance");
+			case HOSTEL -> List.of("/hostel");
 		};
 	}
 
@@ -129,7 +132,7 @@ public enum AppModule {
 		return switch (this) {
 			case ATTENDANCE, EXAMINATIONS -> EnumSet.of(STUDENTS, ACADEMICS);
 			case LEARNING -> EnumSet.of(STUDENTS, ACADEMICS, EXAMINATIONS);
-			case FEES, LIBRARY, COMPLIANCE -> EnumSet.of(STUDENTS);
+			case FEES, LIBRARY, COMPLIANCE, HOSTEL -> EnumSet.of(STUDENTS);
 			case TRANSPORT -> EnumSet.of(STUDENTS, FEES);
 			case PURCHASE, SALES -> EnumSet.of(INVENTORY);
 			case PAYROLL -> EnumSet.of(HR);

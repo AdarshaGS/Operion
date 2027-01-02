@@ -18,6 +18,16 @@ class AppModuleDependencyTest {
 	}
 
 	@Test
+	void hostelNeedsOnlyStudentsAndIsOffByDefault() {
+		assertThat(AppModule.HOSTEL.requires()).containsExactly(AppModule.STUDENTS);
+		assertThat(AppModule.withDependencies(EnumSet.of(AppModule.HOSTEL))).containsExactlyInAnyOrder(AppModule.HOSTEL, AppModule.STUDENTS);
+		assertThat(AppModule.HOSTEL.defaultEnabled()).isFalse();
+		assertThat(AppModule.HOSTEL.routes()).containsExactly("/hostel");
+		assertThat(AppModule.forPermissionGroup("hostel")).contains(AppModule.HOSTEL);
+		assertThat(AppModule.STUDENTS.dependents()).contains(AppModule.HOSTEL);
+	}
+
+	@Test
 	void noModuleRequiresItselfDirectlyOrThroughACycle() {
 		for (AppModule module : AppModule.values()) {
 			for (AppModule required : module.requires()) {

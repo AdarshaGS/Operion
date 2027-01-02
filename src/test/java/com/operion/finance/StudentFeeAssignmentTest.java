@@ -87,6 +87,9 @@ class StudentFeeAssignmentTest {
 	private StudentFeeAssignmentRepository studentFeeAssignmentRepository;
 
 	@Autowired
+	private InvoiceRepository invoiceRepository;
+
+	@Autowired
 	private FeeStructureInstallmentRepository feeStructureInstallmentRepository;
 
 	@Autowired
@@ -160,6 +163,26 @@ class StudentFeeAssignmentTest {
 		StudentFeeAssignment assignment = feeService.assignFee(
 				fixture.enrollment(), fixture.feeStructure(), new BigDecimal("1000.00"), "Sibling discount", 42L);
 		assertThat(assignment.getEffectiveAmount()).isEqualByComparingTo("9000.00");
+	}
+
+	@Test
+	void endingKeepsInvoicesBlocksFurtherInvoicingIsIdempotentAndAllowsReassigning() {
+		Fixture fixture = setUpFixture("fee-assignment-end-school", "ADM-301");
+		StudentFeeAssignment assignment = feeService.assignFee(fixture.enrollment(), fixture.feeStructure(), null, null, null);
+		FeeStructureInstallment installment =
+				feeStructureInstallmentRepository.findByFeeStructureIdOrderByInstallmentNumber(fixture.feeStructure().getId()).get(0);
+		Invoice invoice = feeService.generateInvoice(assignment, installment);
+
+		StudentFeeAssignment ended = feeService.endAssignment(assignment);
+		assertThat(ended.getStatus()).isEqualTo(StudentFeeAssignmentStatus.ENDED);
+		assertThat(feeService.endAssignment(ended).getStatus()).isEqualTo(StudentFeeAssignmentStatus.ENDED);
+		assertThat(invoiceRepository.existsByStudentFeeAssignmentId(assignment.getId())).isTrue();
+		assertThat(invoiceRepository.findById(invoice.getId())).isPresent();
+		assertThatThrownBy(() -> feeService.generateInvoice(ended, installment)).isInstanceOf(IllegalStateException.class);
+
+		StudentFeeAssignment again = feeService.assignFee(fixture.enrollment(), fixture.feeStructure(), null, null, null);
+		assertThat(again.getId()).isNotEqualTo(assignment.getId());
+		assertThat(again.getStatus()).isEqualTo(StudentFeeAssignmentStatus.ACTIVE);
 	}
 
 	@Test

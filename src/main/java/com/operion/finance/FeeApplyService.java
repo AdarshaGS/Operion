@@ -87,6 +87,10 @@ public class FeeApplyService {
 		if (category.getCategoryType() == FeeCategoryType.TRANSPORT) {
 			throw new InvalidRequestException("Transport fees are charged through transport assignment, not here");
 		}
+		// For whole classes a hostel fee only gets its amount here (see FeeApplyClassWorker); students are charged by allotment.
+		if (category.getCategoryType() == FeeCategoryType.HOSTEL && scope == FeeAppliesTo.STUDENT) {
+			throw new InvalidRequestException("A student is charged the hostel fee through hostel bed allotment. Set its amount for a class here.");
+		}
 		AcademicYear year = academicYearRepository.findById(request.academicYearId())
 				.orElseThrow(() -> new InvalidRequestException("The academic year was not found"));
 		if (year.isClosed()) {

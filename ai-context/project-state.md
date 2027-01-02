@@ -265,6 +265,13 @@ The epic itself advised "don't start without a concrete customer commitment" (th
 - **Raises** (`SalaryRaiseService`, shared by appraisal raises and the general bulk raise) create a new salary structure version, all or nothing, with staff rows locked. One raise per person per cycle; only an Owner may raise someone not eligible, with a reason. Needs `PAYROLL_MANAGE`.
 - **`STAFF_PERFORMANCE_SELF_VIEW`** (off by default) decides whether staff see their own result; it is checked on the server for every `/performance/me` endpoint.
 
+### Hostel, phase 1 (2027-01-02, V113)
+
+`com.operion.hostel`; design and differences as built in `docs/architecture/hostel-module-design.md`. Off for every school until the
+platform admin switches it on. Switching any module on now also switches on what it needs; switching off is refused while another
+enabled module depends on it. Gotchas: a `HOSTEL` fee category is priced per class but charged only when a bed is allotted, so class-wide
+fee code must skip `FeeCategoryType.isServiceCharge()`. Locks go bed, student, stay. Student exit frees the bed through `StudentExitListener`.
+
 ### Learning rework (2026-12 to 2027-01, V112, V114, V115)
 
 - **Teachers record everything**; there are no parent or student logins for now. Quizzes and leaderboards are off by default (`LEARNING_QUIZZES`, `LEARNING_LEADERBOARDS`, enforced on the server). The teacher leaderboard is removed.

@@ -22,7 +22,7 @@ class ArchitectureBoundaryTest {
 	private static final String[] VERTICAL_PACKAGES = {
 			"com.operion.academic..", "com.operion.student..", "com.operion.parent..", "com.operion.attendance..",
 			"com.operion.finance..", "com.operion.examination..", "com.operion.communication..", "com.operion.library..",
-			"com.operion.transport..", "com.operion.hr.."
+			"com.operion.transport..", "com.operion.hr..", "com.operion.hostel.."
 	};
 
 	@Test

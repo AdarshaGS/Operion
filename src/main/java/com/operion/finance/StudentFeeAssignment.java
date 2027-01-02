@@ -124,4 +124,20 @@ public class StudentFeeAssignment extends TenantScopedEntity {
 		}
 		this.status = StudentFeeAssignmentStatus.SUPERSEDED;
 	}
+
+	/** The service (e.g. a hostel bed) stopped: no more invoices; existing ones stay as they are. */
+	public void end() {
+		if (status != StudentFeeAssignmentStatus.ACTIVE) {
+			throw new IllegalStateException("Fee assignment " + getId() + " is not ACTIVE, cannot end");
+		}
+		this.status = StudentFeeAssignmentStatus.ENDED;
+	}
+
+	/** The service started again in the same year: carries on with the same terms and invoices. */
+	public void resume() {
+		if (status != StudentFeeAssignmentStatus.ENDED) {
+			throw new IllegalStateException("Fee assignment " + getId() + " is not ENDED, cannot resume");
+		}
+		this.status = StudentFeeAssignmentStatus.ACTIVE;
+	}
 }

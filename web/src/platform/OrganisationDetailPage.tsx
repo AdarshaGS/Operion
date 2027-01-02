@@ -161,8 +161,9 @@ export function OrganisationDetailPage() {
 
 	async function handleToggleModule(code: string, enabled: boolean) {
 		try {
-			const updated = await setOrganisationModuleEnabled(orgId, code, enabled);
-			setModules((prev) => prev.map((module) => (module.code === code ? updated : module)));
+			await setOrganisationModuleEnabled(orgId, code, enabled);
+			// Switching one on can switch its prerequisites on too, so reload the whole list.
+			setModules(await listOrganisationModules(orgId));
 		} catch (err) {
 			setError(err instanceof PlatformApiError ? err.message : "Failed to update feature");
 		}

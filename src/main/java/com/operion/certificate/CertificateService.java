@@ -35,6 +35,8 @@ import com.operion.document.pdf.MoneyText;
 import com.operion.document.pdf.PageFormat;
 import com.operion.document.pdf.PdfRenderer;
 import com.operion.document.pdf.QrCodes;
+import com.operion.modules.AppModule;
+import com.operion.modules.ModuleAccessService;
 import com.operion.organisation.DocumentNumberFormatter;
 import com.operion.organisation.OrganisationRepository;
 import com.operion.student.Student;
@@ -99,12 +101,13 @@ public class CertificateService {
 	private final DocumentHtmlRenderer htmlRenderer;
 	private final PdfRenderer pdfRenderer;
 	private final ObjectMapper objectMapper;
+	private final ModuleAccessService moduleAccessService;
 	private final String frontendBaseUrl;
 
 	public CertificateService(CertificateRequestRepository requestRepository, CertificateTypeRepository typeRepository,
 			StudentRepository studentRepository, StudentExitRepository exitRepository, IssuedDocumentRepository issuedDocumentRepository,
 			OrganisationRepository organisationRepository, CertificateMergeFields mergeFields, DocumentBrandingService brandingService,
-			DocumentHtmlRenderer htmlRenderer, PdfRenderer pdfRenderer, ObjectMapper objectMapper,
+			DocumentHtmlRenderer htmlRenderer, PdfRenderer pdfRenderer, ObjectMapper objectMapper, ModuleAccessService moduleAccessService,
 			@Value("${app.frontend.base-url:http://localhost:5173}") String frontendBaseUrl) {
 		this.requestRepository = requestRepository;
 		this.typeRepository = typeRepository;
@@ -117,6 +120,7 @@ public class CertificateService {
 		this.htmlRenderer = htmlRenderer;
 		this.pdfRenderer = pdfRenderer;
 		this.objectMapper = objectMapper;
+		this.moduleAccessService = moduleAccessService;
 		this.frontendBaseUrl = frontendBaseUrl.endsWith("/") ? frontendBaseUrl.substring(0, frontendBaseUrl.length() - 1) : frontendBaseUrl;
 	}
 
@@ -197,6 +201,10 @@ public class CertificateService {
 				fines.signum() <= 0 ? "None pending" : MoneyText.format(fines, currency) + " pending"));
 		long transport = requestRepository.activeTransportAssignments(student.getId());
 		items.add(new ClearanceItem("TRANSPORT", "Transport", transport == 0, transport == 0 ? "Not assigned" : "Still assigned to a route"));
+		if (moduleAccessService.isEnabled(TenantContext.getOrganisationId(), AppModule.HOSTEL)) {
+			long hostel = requestRepository.activeHostelStays(student.getId());
+			items.add(new ClearanceItem("HOSTEL", "Hostel", hostel == 0, hostel == 0 ? "No bed allotted" : "Still has a hostel bed"));
+		}
 		return new Clearance(items.stream().allMatch(ClearanceItem::clear), items);
 	}
 

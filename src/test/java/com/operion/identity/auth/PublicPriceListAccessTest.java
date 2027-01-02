@@ -34,7 +34,7 @@ class PublicPriceListAccessTest {
 					"Prices exclude GST.", "internal note", java.util.List.of(
 							new PriceListService.PackInput("CORE", "Core", null, true, new java.math.BigDecimal("100"), 1,
 									java.util.List.of("DASHBOARD", "STUDENTS", "ACADEMICS", "ATTENDANCE", "COMPLIANCE", "EXAMINATIONS", "LEARNING",
-											"LIBRARY", "FEES", "TRANSPORT", "COMMUNICATION", "MESSAGING", "REPORTS", "INVENTORY", "PURCHASE", "SALES",
+											"LIBRARY", "FEES", "TRANSPORT", "HOSTEL", "COMMUNICATION", "MESSAGING", "REPORTS", "INVENTORY", "PURCHASE", "SALES",
 											"HR", "PAYROLL", "PERFORMANCE"))),
 					java.util.List.of()));
 		}

@@ -108,7 +108,7 @@ class PriceListServiceTest {
 	void aPackWhoseDependenciesLeaveItAndCoreIsRejected() {
 		// TRANSPORT needs FEES; move FEES out of FEES_OPS into STORES.
 		List<PackInput> packs = packsWith("FEES_OPS", p -> new PackInput(p.code(), p.name(), null, false, p.pricePerStudentPerYear(), 3,
-				List.of("TRANSPORT", "COMMUNICATION", "MESSAGING", "REPORTS")));
+				List.of("TRANSPORT", "HOSTEL", "COMMUNICATION", "MESSAGING", "REPORTS")));
 		packs = new ArrayList<>(packs);
 		for (int i = 0; i < packs.size(); i++) {
 			PackInput p = packs.get(i);

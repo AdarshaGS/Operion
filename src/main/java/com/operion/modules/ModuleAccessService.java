@@ -4,6 +4,7 @@ import java.util.Arrays;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 import com.operion.organisation.OrganisationRepository;
 import org.springframework.stereotype.Service;
@@ -58,14 +59,40 @@ public class ModuleAccessService {
 		return Arrays.stream(AppModule.values()).map(module -> new ModuleState(module, !disabled.contains(module))).toList();
 	}
 
-	/** A no-op (no row written) when the module is already in the requested state, so history only records real changes. */
+	/**
+	 * A no-op (no row written) when the module is already in the requested state, so history only records real changes.
+	 * Switching on also switches on whatever the module needs (one history row each, same transaction); switching off is
+	 * refused while an enabled module needs this one, so nothing is ever left running without its prerequisite.
+	 */
 	@PlatformTransactional
 	public ModuleState setEnabled(Long organisationId, AppModule module, boolean enabled, String note) {
 		requireOrganisation(organisationId);
-		if (isEnabled(organisationId, module) != enabled) {
-			settingRepository.save(new OrganisationModuleSetting(organisationId, module, enabled, note));
+		Set<AppModule> disabled = disabledModules(organisationId);
+		if (disabled.contains(module) != enabled) {
+			return new ModuleState(module, enabled);
 		}
+		if (enabled) {
+			for (AppModule needed : AppModule.withDependencies(EnumSet.of(module))) {
+				if (needed != module && disabled.contains(needed)) {
+					settingRepository.save(new OrganisationModuleSetting(organisationId, needed, true, dependencyNote(module, note)));
+				}
+			}
+		} else {
+			String blocking = module.dependents().stream().filter(dependent -> !disabled.contains(dependent))
+					.map(AppModule::label).sorted().collect(Collectors.joining(", "));
+			if (!blocking.isEmpty()) {
+				throw new IllegalStateException("Switch off " + blocking + " first: it needs " + module.label());
+			}
+		}
+		settingRepository.save(new OrganisationModuleSetting(organisationId, module, enabled, note));
 		return new ModuleState(module, enabled);
+	}
+
+	/** The history note column holds 255 characters, so the caller's note is trimmed to fit after the reason. */
+	private static String dependencyNote(AppModule requester, String note) {
+		String reason = "Needed by " + requester.label();
+		String full = note == null || note.isBlank() ? reason : reason + " (" + note + ")";
+		return full.length() <= 255 ? full : full.substring(0, 255);
 	}
 
 	@PlatformTransactional(readOnly = true)

@@ -53,6 +53,10 @@ import { StaffDetailPage } from "./modules/hr/StaffDetailPage";
 import { ItemDetailPage } from "./modules/inventory/ItemDetailPage";
 import { InventoryPage } from "./modules/inventory/InventoryPage";
 import { BookDetailPage } from "./modules/library/BookDetailPage";
+import { AllotStudentsPage } from "./modules/hostel/AllotStudentsPage";
+import { HostelDetailPage } from "./modules/hostel/HostelDetailPage";
+import { HostelPage } from "./modules/hostel/HostelPage";
+import { RoomPage } from "./modules/hostel/RoomPage";
 import { LibraryPage } from "./modules/library/LibraryPage";
 import { HomeworkTrackingPage } from "./modules/learning/HomeworkTrackingPage";
 import { LearningPage } from "./modules/learning/LearningPage";
@@ -196,6 +200,10 @@ function App() {
 							<Route path="/transport" element={<TransportPage />} />
 							<Route path="/transport/routes/:routeId" element={<RouteDetailPage />} />
 							<Route path="/transport/vehicles/:vehicleId" element={<VehicleDetailPage />} />
+							<Route path="/hostel" element={<HostelPage />} />
+							<Route path="/hostel/:id" element={<HostelDetailPage />} />
+							<Route path="/hostel/:id/allot" element={<AllotStudentsPage />} />
+							<Route path="/hostel/:id/rooms" element={<RoomPage />} />
 							<Route path="/library" element={<LibraryPage />} />
 							<Route path="/learning" element={<LearningPage />} />
 							<Route path="/learning/homework/:homeworkId" element={<HomeworkTrackingPage />} />

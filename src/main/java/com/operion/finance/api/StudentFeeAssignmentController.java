@@ -3,7 +3,9 @@ package com.operion.finance.api;
 import java.math.BigDecimal;
 import java.util.List;
 
+import com.operion.common.InvalidRequestException;
 import com.operion.authorization.RequirePermission;
+import com.operion.finance.FeeCategoryType;
 import com.operion.finance.FeeReminderService;
 import com.operion.finance.FeeService;
 import com.operion.finance.FeeStructure;
@@ -62,6 +64,9 @@ public class StudentFeeAssignmentController {
 				.orElseThrow(() -> new IllegalArgumentException("No student enrollment with id " + request.studentEnrollmentId()));
 		FeeStructure feeStructure = feeStructureRepository.findById(request.feeStructureId())
 				.orElseThrow(() -> new IllegalArgumentException("No fee structure with id " + request.feeStructureId()));
+		if (feeStructure.getFeeCategory().getCategoryType() == FeeCategoryType.HOSTEL) {
+			throw new InvalidRequestException("Hostel fees are charged through hostel bed allotment, not here");
+		}
 
 		requireDiscountSignOff(request.discountAmount());
 		feeApproverPolicy.requireEligible(request.approvedBy());

@@ -5,7 +5,7 @@ window.OPERION_MAP = {
 	nav: [
 		{ group: null, items: ["dashboard"] },
 		{ group: "Academics", items: ["students", "admissions", "academics", "attendance", "examinations", "library", "learning"] },
-		{ group: "Operations", items: ["fees", "transport", "communication", "messaging", "inventory", "purchase", "sales", "reports"] },
+		{ group: "Operations", items: ["fees", "hostel", "transport", "communication", "messaging", "inventory", "purchase", "sales", "reports"] },
 		{ group: "Administration", items: ["hr", "payroll", "performance", "members", "settings"] },
 	],
 
@@ -134,6 +134,17 @@ window.OPERION_MAP = {
 			],
 		},
 
+		hostel: {
+			name: "Hostel", route: "/hostel", perm: ["HOSTEL_VIEW"],
+			what: "Hostel buildings, rooms, beds and wardens, and which student stays in which bed. Off until the platform admin switches it on for the school.",
+			needs: ["Hostel switched on in platform admin", "Students placed in a class", "A fee category of type Hostel with an amount per class, if the hostel is charged"],
+			subs: [
+				{ key: "list", label: "Hostel list", path: "/hostel", desc: "Each hostel with its campus, who it is for, and occupied and total beds. Add, edit or close one." },
+				{ key: "detail", label: "Rooms, residents and wardens", path: "/hostel", desc: "Open a hostel for its rooms by floor, its current residents and its wardens. Rooms can be added several at a time." },
+				{ key: "allot", label: "Allot students", path: "/hostel", desc: "Give beds to several students at once, with an optional hostel fee. The fee is invoiced straight away: what is already due plus the next instalment." },
+				{ key: "room", label: "Edit room", path: "/hostel", desc: "One room at a time: change a student's bed, vacate it, add a bed, or take a bed out of use." },
+			],
+		},
 		transport: {
 			name: "Transport", route: "/transport", perm: ["TRANSPORT_VIEW"],
 			what: "Vehicles with documents and licence expiry, routes with stops and timings, crew, and which students ride which route.",

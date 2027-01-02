@@ -15,6 +15,7 @@ const PATH_MODULES: ReadonlyArray<readonly [string, string]> = [
 	["/attendance", "ATTENDANCE"],
 	["/examinations", "EXAMINATIONS"],
 	["/library", "LIBRARY"],
+	["/hostel", "HOSTEL"],
 	["/learning", "LEARNING"],
 	["/fees", "FEES"],
 	["/transport", "TRANSPORT"],

@@ -32,7 +32,7 @@ class ModuleAccessServiceTest {
 
 	private static final AppModule[] DEFAULT_OFF = { AppModule.LIBRARY, AppModule.LEARNING, AppModule.TRANSPORT, AppModule.MESSAGING,
 			AppModule.INVENTORY, AppModule.PURCHASE, AppModule.SALES, AppModule.REPORTS, AppModule.PAYROLL, AppModule.COMPLIANCE,
-			AppModule.PERFORMANCE };
+			AppModule.PERFORMANCE, AppModule.HOSTEL };
 
 	@Autowired
 	private OrganisationRepository organisationRepository;
@@ -90,6 +90,70 @@ class ModuleAccessServiceTest {
 		service.setEnabled(orgA.getId(), AppModule.LIBRARY, true, null);
 		service.setEnabled(orgA.getId(), AppModule.LIBRARY, true, null);
 		assertThat(service.history(orgA.getId())).hasSize(1);
+	}
+
+	@Test
+	void hostelIsOffByDefault() {
+		assertThat(service.isEnabled(orgA.getId(), AppModule.HOSTEL)).isFalse();
+		assertThat(AppModule.HOSTEL.defaultEnabled()).isFalse();
+	}
+
+	@Test
+	void switchingOnPullsInWhatItNeedsWithOneHistoryRowEach() {
+		// Dependents first: Students cannot go off while Attendance, Examinations or Fees still need it.
+		service.setEnabled(orgA.getId(), AppModule.ATTENDANCE, false, "off");
+		service.setEnabled(orgA.getId(), AppModule.EXAMINATIONS, false, "off");
+		service.setEnabled(orgA.getId(), AppModule.FEES, false, "off");
+		service.setEnabled(orgA.getId(), AppModule.STUDENTS, false, "off");
+		int before = service.history(orgA.getId()).size();
+
+		service.setEnabled(orgA.getId(), AppModule.TRANSPORT, true, "requested");
+
+		assertThat(service.isEnabled(orgA.getId(), AppModule.STUDENTS)).isTrue();
+		assertThat(service.isEnabled(orgA.getId(), AppModule.FEES)).isTrue();
+		assertThat(service.isEnabled(orgA.getId(), AppModule.TRANSPORT)).isTrue();
+		// Students, Fees and Transport: one row each, and the dependency rows say who needed them.
+		assertThat(service.history(orgA.getId())).hasSize(before + 3);
+		assertThat(service.history(orgA.getId()).stream().filter(row -> row.isEnabled() && row.getModule() != AppModule.TRANSPORT
+				&& row.getNote() != null && row.getNote().contains("Transport")).count()).isEqualTo(2);
+	}
+
+	@Test
+	void switchingHostelOnPullsStudentsInWhenItIsOff() {
+		// Students has default-on dependents, so seed every module off directly rather than switching them off one by one.
+		settingRepository.deleteAll();
+		for (AppModule module : AppModule.values()) {
+			settingRepository.save(new OrganisationModuleSetting(orgA.getId(), module, false, "seed"));
+		}
+
+		service.setEnabled(orgA.getId(), AppModule.HOSTEL, true, "go");
+
+		assertThat(service.isEnabled(orgA.getId(), AppModule.HOSTEL)).isTrue();
+		assertThat(service.isEnabled(orgA.getId(), AppModule.STUDENTS)).isTrue();
+		assertThat(service.isEnabled(orgA.getId(), AppModule.FEES)).isFalse();
+		assertThat(service.history(orgA.getId())).hasSize(AppModule.values().length + 2);
+	}
+
+	@Test
+	void switchingOffIsRefusedWhileAnEnabledModuleNeedsItAndWritesNothing() {
+		service.setEnabled(orgA.getId(), AppModule.HOSTEL, true, "go");
+		int before = service.history(orgA.getId()).size();
+
+		assertThatThrownBy(() -> service.setEnabled(orgA.getId(), AppModule.STUDENTS, false, "x"))
+				.isInstanceOf(IllegalStateException.class).hasMessageContaining("Hostel").hasMessageContaining("Students & Admissions");
+		assertThat(service.isEnabled(orgA.getId(), AppModule.STUDENTS)).isTrue();
+		assertThat(service.history(orgA.getId())).hasSize(before);
+	}
+
+	@Test
+	void switchingOffWorksOnceTheDependentIsOff() {
+		service.setEnabled(orgA.getId(), AppModule.TRANSPORT, true, "go");
+		assertThatThrownBy(() -> service.setEnabled(orgA.getId(), AppModule.FEES, false, "x")).isInstanceOf(IllegalStateException.class)
+				.hasMessage("Switch off Transport first: it needs Fees");
+
+		service.setEnabled(orgA.getId(), AppModule.TRANSPORT, false, "done");
+		service.setEnabled(orgA.getId(), AppModule.FEES, false, "x");
+		assertThat(service.isEnabled(orgA.getId(), AppModule.FEES)).isFalse();
 	}
 
 	@Test

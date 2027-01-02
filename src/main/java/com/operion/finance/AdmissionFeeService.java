@@ -219,7 +219,7 @@ public class AdmissionFeeService implements AdmissionEnrollmentPort {
 				FeeCategory category = structure.getFeeCategory();
 				if (structure.getStatus() == FeeStructureStatus.ACTIVE && category.isRequiredAtAdmission()
 							&& structure.getAppliesTo() != FeeAppliesTo.STUDENT
-						&& category.getCategoryType() != FeeCategoryType.TRANSPORT
+						&& !category.getCategoryType().isServiceCharge()
 						&& category.getStatus() == FeeCategoryStatus.ACTIVE) {
 					structures.add(structure);
 				}

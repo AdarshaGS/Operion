@@ -91,6 +91,7 @@ export function FeeCategoriesPanel({ version, onChanged }: FeeCategoriesPanelPro
 									<TableCell>
 										{category.name}
 										{category.categoryType === "TRANSPORT" && <Chip label="Transport" size="small" color="info" sx={{ ml: 1 }} />}
+										{category.categoryType === "HOSTEL" && <Chip label="Hostel" size="small" color="info" sx={{ ml: 1 }} />}
 										{category.requiredAtAdmission && <Chip label="Admission" size="small" sx={{ ml: 1 }} />}
 									</TableCell>
 									<TableCell>{category.description ?? "—"}</TableCell>

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import AddIcon from "@mui/icons-material/Add";
 import DeleteIcon from "@mui/icons-material/Delete";
 import Alert from "@mui/material/Alert";
@@ -42,12 +42,6 @@ interface SlabDraft {
 	discountPercent: string;
 }
 
-/** Every module the platform can switch on. Each module sits in exactly one pack, so the current list's
- * packs already name them all. */
-function moduleCatalogue(list: PriceListResponse): { code: string; label: string }[] {
-	return list.packs.flatMap((p) => p.modules);
-}
-
 export function PriceListEditor({
 	current,
 	onCancel,
@@ -59,7 +53,7 @@ export function PriceListEditor({
 	onPublished: (list: PriceListResponse) => void;
 	onReload: () => void;
 }) {
-	const catalogue = useMemo(() => moduleCatalogue(current), [current]);
+	const catalogue = current.availableModules;
 	const [packs, setPacks] = useState<PackDraft[]>(() =>
 		[...current.packs]
 			.sort((a, b) => a.sortOrder - b.sortOrder)

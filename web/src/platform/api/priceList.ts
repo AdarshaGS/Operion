@@ -26,6 +26,8 @@ export interface PriceListResponse {
 	quoteTerms: string;
 	packs: PriceListPackResponse[];
 	discountSlabs: DiscountSlab[];
+	/** Every module, including any added since this list was published. */
+	availableModules: { code: string; label: string }[];
 }
 
 export interface PublishPackRequest {

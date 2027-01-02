@@ -32,6 +32,7 @@ function appliesToLabel(structure: FeeStructureResponse, category: FeeCategoryRe
 		case "STUDENT":
 			return "Student";
 		default:
+			if (category?.categoryType === "HOSTEL") return "Students given a bed";
 			return category?.requiredAtAdmission ? "At admission" : "Assigned manually";
 	}
 }

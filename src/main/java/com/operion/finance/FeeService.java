@@ -265,6 +265,38 @@ public class FeeService {
 		return studentFeeAssignmentRepository.save(assignment);
 	}
 
+	/**
+	 * Ends an assignment when its service stops. Idempotent. No AcademicYearGuard: a bed must stay
+	 * releasable after a year closes; invoices already raised are untouched.
+	 */
+	@Transactional
+	public StudentFeeAssignment endAssignment(StudentFeeAssignment assignment) {
+		if (assignment.getStatus() != StudentFeeAssignmentStatus.ACTIVE) {
+			return assignment;
+		}
+		assignment.end();
+		return studentFeeAssignmentRepository.save(assignment);
+	}
+
+	/**
+	 * Assigns a service's fee, or carries on with the one that ended earlier in the same enrollment, so a student who
+	 * comes back is not charged again for what was already invoiced.
+	 */
+	@Transactional
+	public StudentFeeAssignment assignOrResumeFee(StudentEnrollment studentEnrollment, FeeStructure feeStructure) {
+		List<StudentFeeAssignment> earlier = studentFeeAssignmentRepository.findByStudentEnrollmentId(studentEnrollment.getId()).stream()
+				.filter(a -> a.getFeeStructure().getId().equals(feeStructure.getId()))
+				.toList();
+		StudentFeeAssignment ended = earlier.stream().filter(a -> a.getStatus() == StudentFeeAssignmentStatus.ENDED)
+				.max(Comparator.comparing(StudentFeeAssignment::getId)).orElse(null);
+		if (ended == null || earlier.stream().anyMatch(a -> a.getStatus() == StudentFeeAssignmentStatus.ACTIVE)) {
+			return assignFee(studentEnrollment, feeStructure, null, null, null);
+		}
+		AcademicYearGuard.requireOpen(studentEnrollment.getAcademicYear(), "assigning a fee");
+		ended.resume();
+		return studentFeeAssignmentRepository.save(ended);
+	}
+
 	/** One invoice per (assignment, installment) - rejects a second generation for the same pair. */
 	@Transactional
 	public Invoice generateInvoice(StudentFeeAssignment assignment, FeeStructureInstallment installment) {
